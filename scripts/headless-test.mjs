@@ -94,7 +94,9 @@ if (process.env.DESKTOP) {
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `try { sessionStorage.setItem("partsong-threads-reload", "done"); } catch {}` });
 }
 else {
-  await send("Emulation.setDeviceMetricsOverride", { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });
+  // LANDSCAPE=1: the same phone held sideways.
+  const side = process.env.LANDSCAPE;
+  await send("Emulation.setDeviceMetricsOverride", { width: side ? 915 : 412, height: side ? 412 : 915, deviceScaleFactor: 2, mobile: true, screenOrientation: side ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 } });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 }
 // CPU_THROTTLE=4 slows the page down to roughly phone speed.

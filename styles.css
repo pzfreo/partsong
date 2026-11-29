@@ -422,7 +422,9 @@ details { margin-top: 24px; }
 .view-toggle svg { width: 20px; height: 20px; }
 .view-toggle .i-pages, .view-toggle.on-read .i-read { display: none; }
 .view-toggle.on-read .i-pages { display: block; }
-.follow { margin-top: 12px; }
+/* Pinching the music zooms the pages alone (app.js setZoom), not the page with
+   its controls; zoomed in, they scroll across here. */
+.follow { margin-top: 12px; overflow-x: auto; touch-action: pan-x pan-y; }
 .read-view { margin-top: 12px; }
 .read-view .muted { margin: 0 0 8px; }
 .read-page { position: relative; cursor: pointer; }
@@ -460,3 +462,34 @@ summary { cursor: pointer; min-height: 32px; }
 
 /* Share Partsong, under the home screen's intro. */
 .share-app-row { margin: -4px 0 14px; }
+
+/* Landscape view: while practising, the music fills the screen (no header,
+   title or side margins), for following it on a phone held sideways. */
+.big-hint { display: none; margin: 4px 0 8px; text-align: center; }
+body.big header, body.big .title-row, body.big #share-status, body.big #tap-hint, body.big #read-note { display: none; }
+body.big main { max-width: none; padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); }
+body.big .follow { margin-top: 0; }
+#big[aria-pressed="true"] { background: var(--mine); border-color: var(--gold); }
+@media (orientation: portrait) and (pointer: coarse) { body.big .big-hint { display: block; } }
+/* A sideways phone is short: the controls go down the right-hand side, so the
+   music has the whole height (the music's size comes from the width). */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.big { --side-w: calc(64px + env(safe-area-inset-right)); --transport-h: 0px; }
+  body.big main { padding-right: calc(var(--side-w) + 4px); padding-bottom: env(safe-area-inset-bottom); }
+  body.big .transport {
+    left: auto; top: 0; width: var(--side-w); height: auto;
+    flex-direction: column; gap: 6px;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    border-top: 0; border-left: 1px solid var(--border);
+  }
+  body.big .icon-round { width: 44px; height: 44px; }
+  body.big #play { width: 50px; height: 50px; }
+  body.big .position { min-width: 0; font-size: 0.85rem; }
+  body.big .panel { right: var(--side-w); max-height: calc(100dvh - 32px); }
+}
+/* Six buttons across a narrow phone. */
+@media (max-width: 400px) {
+  .transport { gap: 6px; }
+  .icon-round { width: 44px; height: 44px; }
+  .position { min-width: 52px; }
+}

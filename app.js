@@ -140,6 +140,8 @@ function show(name, nav = "push") {
   for (const s of screens) $(s).hidden = s !== name;
   $("back").hidden = name === "home";
   if (name !== "practice") {
+    setBig(false);
+    resetZoom();
     player?.stop();
     endMarkup(false);
     releasePhotos("practice");
@@ -2749,10 +2751,12 @@ function openScore(entry, nav = "push") {
   resumeAt = null;
   $("osmd").replaceChildren();
   osmdFor = null;
+  resetZoom();
   show("practice", nav);
-  // New scans (no part chosen yet) and photo-less scores start with settings open.
+  // New scans (no part chosen yet) and photo-less scores start with settings
+  // open, until the score has been played once: after that it opens on the music.
   $("panel").hidden = $("panel-backdrop").hidden = true;
-  setPanel(!partChosen || !entry.images?.length);
+  setPanel(!entry.played && (!partChosen || !entry.images?.length));
   renderFollow();
   // Pages (photos) when there are any to follow along on; otherwise the read score.
   $("view-toggle").hidden = $("follow").hidden;
@@ -2838,7 +2842,7 @@ function follow(beat, playing = true) {
     const r = padded(bar.area, view);
     showEl(view.bar, { x: r.x, y: r.y, width: r.w, height: r.h, rx: view.w * 0.006 });
     followedBar = bar;
-    if (playing) keepInView(view.bar);
+    scrollDue = playing ? beat : null;
   }
   if (!playing) return;
 
@@ -2849,15 +2853,22 @@ function follow(beat, playing = true) {
   const to = onsets[i + 1] ?? { t: bar.start + bar.length, x: r.x + r.w };
   const x = from.x + ((to.x - from.x) * (beat - from.t)) / Math.max(1e-6, to.t - from.t);
   showEl(view.playhead, { x1: x, x2: x, y1: r.y, y2: r.y + r.h });
+  keepAcross(view.playhead);
 
   const mine = myLineAt(beat);
   const note = mine != null && score.lines[mine]?.notes.find((n) => n.t <= beat + 1e-6 && beat < n.t + n.dur);
+  // (A note held over from the bar before may be on the system before.)
+  const ownNote = note?.pos && note.pos.page === bar.page && note.t >= bar.start - 1e-6;
   if (note?.pos && note.pos.page === bar.page) {
     // Across the bar, the onset's average position is steadier than one note's.
     const cx = onsets.find((o) => Math.abs(o.t - note.t) < 1e-6)?.x ?? note.pos.x;
     showEl(view.note, { cx, cy: note.pos.y, r: view.w * 0.011 });
   } else hide(view.note);
+  // Once a bar. In a bar too tall to show whole, it waits for the singer's own
+  // note (their part may rest at first), until halfway through the bar.
+  if (scrollDue != null && keepInView(view.bar, ownNote ? view.note : null, beat - scrollDue < bar.length / 2)) scrollDue = null;
 }
+let scrollDue = null; // the beat the bar was reached at, until it's been scrolled to
 
 function showBar(beat) {
   followedBar = null;
@@ -2866,14 +2877,91 @@ function showBar(beat) {
   followRead(beat, false);
 }
 
-function keepInView(el) {
+// Scrolls the playing bar into view. A bar taller than the space (a big system
+// on a phone held sideways, in landscape view) can't all show: then it keeps the
+// singer's own note (`mine`, when shown) in view, a little above the middle so
+// the words under it show too.
+// Returns false (nothing done) when `wait`ing for the note in a tall bar.
+function keepInView(el, mine, wait = false) {
   const r = el.getBoundingClientRect();
   const top = document.querySelector("header").offsetHeight;
+  const bar = document.querySelector(".transport").getBoundingClientRect(); // (down the side in landscape view)
   const bottom = $("panel").hidden
-    ? window.innerHeight - document.querySelector(".transport").offsetHeight
+    ? (bar.width < window.innerWidth / 2 ? window.innerHeight : bar.top)
     : $("panel").getBoundingClientRect().top;
-  if (r.top >= top && r.bottom <= bottom) return;
+  const space = bottom - top;
+  if (r.height > space && mine && mine.style.display !== "none") {
+    const m = mine.getBoundingClientRect();
+    const y = (m.top + m.bottom) / 2;
+    if (y < top + space * 0.2 || y > bottom - space * 0.4) window.scrollBy({ top: y - (top + space * 0.4), behavior: "smooth" });
+    return true;
+  }
+  if (r.height > space && wait) return false;
+  if (r.top >= top && r.bottom <= bottom) return true;
   window.scrollBy({ top: r.top - top - Math.max(0, (bottom - top - r.height) / 3), behavior: "smooth" });
+  return true;
+}
+
+// Zoomed in, the music is wider than the screen: keep the playhead in view
+// across as well, moving on when it nears the right (or jumps back to the
+// start of the next system). It's called every frame: a smooth scroll that
+// is started again each frame never gets going, so one already heading for
+// the same place is left to finish.
+function keepAcross(el) {
+  const f = $("follow");
+  if (f.scrollWidth <= f.clientWidth + 1) return;
+  const x = el.getBoundingClientRect().left - f.getBoundingClientRect().left;
+  if (x >= f.clientWidth * 0.1 && x <= f.clientWidth * 0.75) return;
+  const left = Math.max(0, Math.min(f.scrollWidth - f.clientWidth, f.scrollLeft + x - f.clientWidth * 0.25));
+  const to = f.acrossTo; // (on the element: resetZoom, which show() runs as the app starts, clears it)
+  if (to != null && Math.abs(left - to) < f.clientWidth * 0.2 && Math.abs(f.scrollLeft - to) > 1) return;
+  f.acrossTo = left;
+  f.scrollTo({ left, behavior: "smooth" });
+}
+
+// Zooming the music: pinching the pages zooms them alone (1–4 times), so the
+// controls stay the same size; the point between the fingers stays put. On a
+// computer, a trackpad pinch (or Ctrl + wheel) over the music does the same.
+// Leaving the score sets it back.
+function setZoom(z, mx, my) {
+  const f = $("follow"), list = $("photo-list");
+  const was = Number(list.dataset.zoom || 1);
+  z = Math.min(4, Math.max(1, z));
+  if (Math.abs(z - was) < 0.001) return;
+  const fr = f.getBoundingClientRect(), lr = list.getBoundingClientRect();
+  const k = z / was;
+  list.dataset.zoom = z;
+  list.style.width = z === 1 ? "" : `${z * 100}%`;
+  f.scrollLeft = (mx - lr.left) * k - (mx - fr.left);
+  window.scrollBy(0, (my - lr.top) * k - (my - lr.top));
+}
+function resetZoom() {
+  delete $("photo-list").dataset.zoom;
+  $("photo-list").style.width = "";
+  $("follow").scrollLeft = 0;
+  $("follow").acrossTo = null;
+}
+{
+  let pinch = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const f = $("follow");
+  f.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2) pinch = { d: dist(e.touches) || 1, z: Number($("photo-list").dataset.zoom || 1) };
+  }, { passive: true });
+  f.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    const [a, b] = e.touches;
+    setZoom((pinch.z * dist(e.touches)) / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+  }, { passive: false });
+  const end = (e) => { if (e.touches.length < 2) pinch = null; };
+  f.addEventListener("touchend", end);
+  f.addEventListener("touchcancel", end);
+  f.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    setZoom(Number($("photo-list").dataset.zoom || 1) * Math.exp(-e.deltaY / 300), e.clientX, e.clientY);
+  }, { passive: false });
 }
 
 // Tap position in the photo's coordinates.
@@ -3448,9 +3536,16 @@ function startPlayback(offset = 0) {
   player.play(playSegments(), offset, $("loop").checked);
 }
 
+// While playing, the screen stays on: a phone that dimmed and locked itself
+// would hide the page, and that pauses (see "visibilitychange" by Play).
 function setPlaying(on) {
   $("play").classList.toggle("playing", on);
   $("play").setAttribute("aria-label", on ? "Pause" : "Play");
+  if (on && !setPlaying.lock) setPlaying.lock = navigator.wakeLock?.request("screen").catch(() => null);
+  if (!on && setPlaying.lock) {
+    setPlaying.lock.then((l) => l?.release().catch(() => {}));
+    setPlaying.lock = null;
+  }
 }
 
 // nav=false when responding to the back button (history already moved).
@@ -3507,6 +3602,11 @@ $("panel-backdrop").onclick = () => setPanel(false);
   head.addEventListener("pointercancel", end);
 }
 
+// Switching to another app pauses (as the pause button does, so Play carries
+// on from there). Locking the phone does the same: the page can't tell them apart.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && player?.playing) $("play").click();
+});
 $("play").onclick = () => {
   if (player.playing) {
     player.stop();
@@ -3520,6 +3620,10 @@ $("play").onclick = () => {
   if (!playTracked) track("play", hasMarks() ? "play (marked)" : "play");
   if (!current?.sample) try { localStorage.setItem(PLAYED, "1"); } catch {} // a score of the singer's own, or shared to them
   playTracked = true;
+  if (!current.played) {
+    current.played = true;
+    db.update(current.id, { played: true }).catch(() => {});
+  }
   if (current.received && !current.receivedPlayed) {
     current.receivedPlayed = true;
     db.update(current.id, { receivedPlayed: true }).catch(() => {});
@@ -3712,6 +3816,38 @@ function setView(view) {
   }
   revealCurrentBar();
 }
+// Landscape view: the music fills the screen, for following it on a phone held
+// sideways (the controls go down the side). A phone or tablet also goes full screen, and an Android phone turns
+// sideways by itself; an iPhone can't do either, so it says to turn the phone.
+// Leaving full screen (Esc, Back) or the score turns it off.
+function setBig(on) {
+  if (document.body.classList.contains("big") === on) return;
+  document.body.classList.toggle("big", on);
+  $("big").setAttribute("aria-pressed", on);
+  if (on && matchMedia("(pointer: coarse)").matches) {
+    document.documentElement
+      .requestFullscreen?.({ navigationUI: "hide" })
+      .then(() => screen.orientation?.lock?.("landscape"))
+      .catch(() => {});
+  }
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  // "As read" is drawn at the width there was: draw it again at the new one.
+  if (osmdFor) {
+    osmdFor = null;
+    if (!$("practice").hidden && !$("read-view").hidden) setView("read");
+  }
+}
+$("big").onclick = () => {
+  const on = !document.body.classList.contains("big");
+  setBig(on);
+  if (on) track("landscape view");
+};
+// Leaving full screen with Esc or Back turns it off; switching apps (which
+// leaves full screen on Android) doesn't.
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && document.visibilityState === "visible") setBig(false);
+});
+
 $("view-toggle").onclick = () => setView($("read-view").hidden ? "read" : "pages");
 
 // Scrolls the highlighted bar of the visible view into the middle of the screen.
