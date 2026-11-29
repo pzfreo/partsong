@@ -76,7 +76,10 @@ async function goatHits(env, ctx, days) {
   for (let w = 0; w < days / 7; w++) {
     for (const h of await week(env, ctx, day(-7 * w - 6), day(-7 * w + 1), w ? 3600 : CACHE_SECS)) {
       const row = byPath.get(h.path) || { path: h.path, days: {} };
-      Object.assign(row.days, h.days);
+      // Only the week's own days: the next week's fetch ends at its first day, which
+      // GoatCounter returns too (empty, or nearly), and that overwrote the real count.
+      const start = day(-7 * w - 6), end = day(-7 * w + 1);
+      for (const [d, n] of Object.entries(h.days)) if (d >= start && d < end) row.days[d] = n;
       byPath.set(h.path, row);
     }
   }
