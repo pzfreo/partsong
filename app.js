@@ -2273,6 +2273,28 @@ async function shareScore(id, button, status, label) {
 
 $("share").onclick = () => current && shareScore(current.id, $("share"), $("share-status"));
 
+// Partsong itself, from the home screen and About: the share sheet on
+// phones, the link copied on computers. Said on the button for a moment.
+const APP_LINK = "https://partsong.app/";
+for (const b of document.querySelectorAll(".share-app")) {
+  const label = b.textContent; // once: a tap within the 4 s would take the message for it
+  b.onclick = async () => {
+    clearTimeout(b.revert);
+    b.disabled = true; // the share sheet open: a second tap would copy as well
+    let how;
+    try {
+      how = await shareLink(APP_LINK, "Partsong – practise your part in choral music");
+      // Refused straight after the tap (not a tap that ran out, as a score's
+      // link can): sharing is blocked here, so copy instead of "tap again" for ever.
+      if (how === "retry" && navigator.userActivation?.isActive) { await navigator.clipboard.writeText(APP_LINK); how = "copied"; }
+    } catch { how = "failed"; }
+    b.disabled = false;
+    if (how === "shared" || how === "copied") track(`share-app: ${how}`);
+    b.textContent = { copied: "Link copied ✓", shared: "Shared ✓", retry: "Tap again to share", failed: "Couldn't share: the address is partsong.app" }[how] ?? label;
+    if (how !== "retry") b.revert = setTimeout(() => (b.textContent = label), 4000);
+  };
+}
+
 // A link couldn't be made: the reason, with Try again and Send as a PDF
 // instead, until one is tapped (it doesn't fade like other share messages).
 function linkFailed(id, button, status, label, { file, title, why }) {

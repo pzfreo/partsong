@@ -457,3 +457,6 @@ body.fixing .photo-list .page + .page-label { margin-top: 8px; padding-top: 12px
 summary { cursor: pointer; min-height: 32px; }
 #osmd { background: #fff; border-radius: 8px; overflow-x: auto; }
 #pages img { cursor: zoom-in; }
+
+/* Share Partsong, under the home screen's intro. */
+.share-app-row { margin: -4px 0 14px; }
