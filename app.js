@@ -1354,8 +1354,13 @@ async function addPage(image, from, mine) {
   // Our own copy: iOS can stop letting Safari read a picked photo later (e.g.
   // after the app was in the background), and an upright photo is kept as is.
   const copy = new Blob([await image.arrayBuffer()], { type: image.type });
+  // Photos are turned upright when sideways. PDF pages are kept as drawn: the
+  // PDF says which way up they go, and the sideways check could get an upright
+  // scan wrong (a hymnbook page with the spine's shadow down one side was
+  // turned onto its side, and "doesn't look like sheet music", v376).
   // (Test switch ?noupright: as taken, to tell the reader's reading from the turning.)
-  const blob = new URLSearchParams(location.search).has("noupright") ? copy : await uprightPhoto(copy);
+  const keep = from === "PDF" || new URLSearchParams(location.search).has("noupright");
+  const blob = keep ? copy : await uprightPhoto(copy);
   if (mine !== scan) return false;
   const p = { blob, url: URL.createObjectURL(blob), from };
   scan.pages.push(p);
