@@ -2622,10 +2622,25 @@ async function offerImport(entry, done = () => {}) {
 // A score file asks first, as from its page's link, and stays in the inbox
 // until answered: Android can launch the app twice for one share, and the
 // second launch reloads the page.
-async function openInbox() {
-  const cache = await caches.open("partscanner-inbox");
-  const keys = await cache.keys();
-  if (!keys.length) return;
+// False when there's nothing to open. Loud: just launched by a share, so a
+// failure to look is said (the singer is waiting for the file).
+async function openInbox(loud = false) {
+  let cache, keys;
+  try {
+    cache = await caches.open("partscanner-inbox");
+    keys = await cache.keys();
+  } catch (e) {
+    if (loud) throw e;
+    // Safari can fail just looking, on waking after hours in the background
+    // ("TypeError: Internal error", iPhone, 30 Nov). A shared file stays in the
+    // inbox for the next look, so this isn't shown to the singer.
+    remember(recentErrors, `Couldn't look for shared files: ${e.message}`, 10);
+    // Counted once a visit, to see whether this was the iPhone's "Internal error".
+    if (!openInbox.failed) track(`inbox-look-failed (${deviceTag}): ${e.message}`);
+    openInbox.failed = true;
+    return false;
+  }
+  if (!keys.length) return false;
   const scans = [];
   const others = [];
   let waiting = false;
@@ -4001,7 +4016,7 @@ if (location.hash.startsWith("#s=")) {
 } else if (new URLSearchParams(location.search).has("inbox")) {
   history.replaceState(null, "", location.pathname);
   renderLibrary()
-    .then(openInbox)
+    .then(() => openInbox(true))
     .catch((e) => showError(`Couldn't open the shared file: ${e.message}`));
 } else if (new URLSearchParams(location.search).has("open-file")) {
   // The files themselves come through launchQueue (above).
@@ -4009,7 +4024,7 @@ if (location.hash.startsWith("#s=")) {
   renderLibrary();
 } else {
   // A share whose launch never finished (e.g. stuck offline) is still waiting.
-  renderLibrary().then(async () => ((await (await caches.open("partscanner-inbox")).keys()).length ? openInbox() : resumeUnfinished()));
+  renderLibrary().then(async () => (await openInbox()) === false && resumeUnfinished());
 }
 prefetchReader();
 countReturn();
