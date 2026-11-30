@@ -51,6 +51,6 @@ const r = {
 };
 // The old line 2#1/1 upper was called a piano but is the top staff's music in
 // its systems, so it's Part 1 upper now; the real piano's four lines stay off.
-r.ok = r.linesBefore === 20 && r.linesNow === 10 && r.layout === 4 && r.mineKeepsNotes === 1 && r.mine === "Part 1 upper 1#0/1 upper" && r.mark === r.mine && r.markedStaffHasLine && r.offBefore === 8
+r.ok = r.linesBefore === 20 && r.linesNow === 10 && r.layout === 5 && r.mineKeepsNotes === 1 && r.mine === "Part 1 upper 1#0/1 upper" && r.mark === r.mine && r.markedStaffHasLine && r.offBefore === 8
   && r.offAfter === "Part 1 upper 1#0/1 upper,Part 5 lower 1#4/1 lower,Part 5 upper 1#4/1 upper,Part 6 lower 1#5/1 lower,Part 6 upper 1#5/1 upper";
 window.result = r;

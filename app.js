@@ -2691,27 +2691,36 @@ let score;
 // the parts, so the saved part choices (line ids) move to the same music.
 // Layout 4: the parts are numbered from the top, by staff or by voice
 // (score.js numberParts), which can merge and reorder them: the same again.
-const LAYOUT = 4;
+// Layout 5: a part short of bars in a system is filled (score.js alignSegment),
+// which can change where systems break: marks keyed by system move with them.
+const LAYOUT = 5;
 function migrateLayout(entry) {
   const was = entry.layout ?? 1;
   if (was >= LAYOUT) return;
   entry.layout = LAYOUT;
   const refs = [entry.manual, entry.markedStaff, entry.repeats].some((o) => o && Object.keys(o).length);
-  if (was < 2 && refs) {
-    const old = buildScore(entry.pages.map((x) => parsePage(x, { restaff: false })), { legacyAlign: true });
-    const sys = placeMap(old.systems, score.systems);
-    const bar = placeMap(old.measures, score.measures);
-    const move = (o, key, value = (v) => v) => {
-      if (!o) return o;
-      // Larger old systems last, so a misread one-bar system doesn't win.
-      const keys = Object.keys(o).sort((a, b) => (old.systems[a]?.bars.length ?? 0) - (old.systems[b]?.bars.length ?? 0));
-      return Object.fromEntries(keys.map((k) => [key(k), value(o[k])]).filter(([k]) => k != null));
-    };
-    entry.manual = move(entry.manual, (k) => sys.get(Number(k)));
-    entry.markedStaff = move(entry.markedStaff, (k) => sys.get(Number(k)));
-    // repeats: bar number (1-based) -> bar it goes back to (1-based)
-    const barNo = (n) => { const i = bar.get(Number(n) - 1); return i == null ? null : i + 1; };
-    entry.repeats = entry.repeats && Object.fromEntries(Object.entries(entry.repeats).map(([k, v]) => [barNo(k), barNo(v) ?? v]).filter(([k]) => k != null));
+  if (refs) {
+    const old = was < 2
+      ? buildScore(entry.pages.map((x) => parsePage(x, { restaff: false })), { legacyAlign: true })
+      : buildScore(entry.pages.map((x) => parsePage(x, { restaff: was >= 3 })), { numbers: was >= 4, fillShort: false });
+    // (Since layout 2, systems and bars stay put unless a short part was filled.)
+    const same = was >= 2 && old.measures.length === score.measures.length && old.systems.length === score.systems.length
+      && old.systems.every((x, i) => x.page === score.systems[i].page && x.bars.length === score.systems[i].bars.length);
+    if (!same) {
+      const sys = placeMap(old.systems, score.systems);
+      const bar = placeMap(old.measures, score.measures);
+      const move = (o, key, value = (v) => v) => {
+        if (!o) return o;
+        // Larger old systems last, so a misread one-bar system doesn't win.
+        const keys = Object.keys(o).sort((a, b) => (old.systems[a]?.bars.length ?? 0) - (old.systems[b]?.bars.length ?? 0));
+        return Object.fromEntries(keys.map((k) => [key(k), value(o[k])]).filter(([k]) => k != null));
+      };
+      entry.manual = move(entry.manual, (k) => sys.get(Number(k)));
+      entry.markedStaff = move(entry.markedStaff, (k) => sys.get(Number(k)));
+      // repeats: bar number (1-based) -> bar it goes back to (1-based)
+      const barNo = (n) => { const i = bar.get(Number(n) - 1); return i == null ? null : i + 1; };
+      entry.repeats = entry.repeats && Object.fromEntries(Object.entries(entry.repeats).map(([k, v]) => [barNo(k), barNo(v) ?? v]).filter(([k]) => k != null));
+    }
   }
   moveLines(entry, was); // after the marks have moved to this layout's systems
   updateEntry(entry.id, { layout: entry.layout, manual: entry.manual, markedStaff: entry.markedStaff, repeats: entry.repeats, mine: entry.mine, excluded: entry.excluded });
@@ -2723,7 +2732,7 @@ function migrateLayout(entry) {
 function moveLines(entry, was) {
   const used = entry.mine != null || entry.excluded?.length || Object.keys(entry.manual ?? {}).length;
   if (!used) return;
-  const old = buildScore(entry.pages.map((x) => parsePage(x, { restaff: was >= 3 })), { numbers: false });
+  const old = buildScore(entry.pages.map((x) => parsePage(x, { restaff: was >= 3 })), { numbers: was >= 4, fillShort: false });
   const sig = (s) => JSON.stringify(s.lines.map((l) => [l.label, l.staffKey, l.voice, l.notes.length]));
   if (sig(old) === sig(score)) return;
   const notes = score.lines.map((l) => new Set(l.notes.map((n) => `${n.t}:${n.midi}`)));

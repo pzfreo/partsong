@@ -377,7 +377,7 @@ const barX0 = (m) => {
 // extra bar in system 1 was copied into the empty bars of two parts that only
 // sing in system 2, so 9 bars outvoted the true 8, and every bar from 80 on
 // was shifted for the parts that were right).
-function alignBars(page, legacy) {
+function alignBars(page, legacy, fill) {
   const counts = page.parts.map((p) => p.measures.length);
   if (new Set(counts).size < 2) return;
   const systemsOf = (ms) => {
@@ -390,7 +390,7 @@ function alignBars(page, legacy) {
   if (legacy || n < 2 || !split.every((s) => s.length === n)) return alignBarsWholePage(page);
   const tol = barTolerance(page.parts.map((p) => p.measures));
   const aligned = page.parts.map(() => []);
-  for (let k = 0; k < n; k++) alignSegment(split.map((s) => s[k]), tol).forEach((seg, j) => aligned[j].push(...seg));
+  for (let k = 0; k < n; k++) alignSegment(split.map((s) => s[k]), tol, fill).forEach((seg, j) => aligned[j].push(...seg));
   page.parts.forEach((p, j) => (p.measures = aligned[j]));
 }
 
@@ -444,14 +444,44 @@ function barTolerance(partsBars) {
 // the commonest among parts with notes here (all parts, if none have).
 // The bars are one system, so a bar past the reference's last one that
 // starts after the previous bar is the end of that bar.
-function alignSegment(partsBars, tol) {
+function alignSegment(partsBars, tol, fill = true) {
   const withNotes = partsBars.filter((ms) => ms.some((m) => m.notes.length));
   const pool = (withNotes.length ? withNotes : partsBars).map((ms) => ms.length);
   if (new Set(partsBars.map((ms) => ms.length)).size < 2) return partsBars;
-  const mode = [...pool].sort((a, b) => pool.filter((c) => c === b).length - pool.filter((c) => c === a).length)[0];
-  const ref = (withNotes.length ? withNotes : partsBars).find((ms) => ms.length === mode).map(barX0);
+  // A tie (as between two parts) goes to the count more parts have, empty
+  // ones too (Apple tree: 5 bars, a ghost's 1 and an empty part's 5), then
+  // to the count of bars with notes in them (an extra empty bar is an
+  // artefact), then to the first part, as before.
+  const often = (list, c) => list.filter((x) => x === c).length;
+  const all = partsBars.map((ms) => ms.length);
+  const filled = (withNotes.length ? withNotes : partsBars).map((ms) => ms.filter((m) => m.notes.length).length);
+  const mode = fill
+    ? [...pool].sort((a, b) => often(pool, b) - often(pool, a) || often(all, b) - often(all, a) || often(filled, b) - often(filled, a))[0]
+    : [...pool].sort((a, b) => often(pool, b) - often(pool, a))[0];
+  const refBars = (withNotes.length ? withNotes : partsBars).find((ms) => ms.length === mode);
+  const ref = refBars.map(barX0);
   return partsBars.map((ms0) => {
     let extra = ms0.length - mode;
+    // Too few bars: filled with empty bars, so the part's later systems stay
+    // in step (they played a system early). Half the bars or fewer of a line
+    // of four or more isn't the music misread but likely not music at all, so
+    // rests instead, timed as the others: show-through from the back of the
+    // page grouped into a system (Apple tree, 30 Nov) was read as one
+    // whole-note bar where the line has a one-beat bar and four more, and
+    // held the beat up. (A part a bar or so short keeps its notes: Of a Rose's
+    // piano.) A section's end marks go to the end of the system, its start
+    // marks stay at the start. (fill false: as before layout 5.)
+    if (extra < 0 && fill) {
+      const keep = mode >= 4 && ms0.length * 2 <= mode ? [] : ms0.map((m) => ({ ...m }));
+      const blank = { repeatForward: false, repeatBackward: false, endingStart: [], endingStop: false, newSystem: false };
+      const filler = refBars.slice(keep.length).map((r) => ({ ...ms0.at(-1), ...blank, notes: [], length: r.length }));
+      if (!keep.length) Object.assign(filler[0], { newSystem: ms0[0].newSystem, repeatForward: ms0[0].repeatForward, endingStart: ms0[0].endingStart });
+      const ends = keep.length ? [keep.at(-1)] : ms0;
+      filler.at(-1).repeatBackward = ends.some((m) => m.repeatBackward);
+      filler.at(-1).endingStop = ends.some((m) => m.endingStop);
+      if (keep.length) Object.assign(keep.at(-1), { repeatBackward: false, endingStop: false });
+      return [...keep, ...filler];
+    }
     if (extra <= 0) return ms0;
     // Empty bars (no notes or rests at all, e.g. around a repeat's endings)
     // are reading artefacts: drop those first.
@@ -546,8 +576,10 @@ export function playOrder(measures, from, to, targets = {}) {
 
 // pages: array of parsePage() results, in page order. legacyAlign: bars lined
 // up across parts page by page, as before layout 2 (LAYOUT in app.js).
-export function buildScore(pages, { legacyAlign = false, numbers = true } = {}) {
-  pages.forEach((page) => alignBars(page, legacyAlign));
+// fillShort false: a part short of bars in a system isn't filled, as before
+// layout 5.
+export function buildScore(pages, { legacyAlign = false, numbers = true, fillShort = true } = {}) {
+  pages.forEach((page) => alignBars(page, legacyAlign, fillShort));
   pages.forEach(foldSplitChoir);
   // Match parts across pages by staff layout: the k-th 2-staff part on each
   // page is the same part, etc. Pages may lack a part (e.g. a solo line).
