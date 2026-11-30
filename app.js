@@ -636,9 +636,26 @@ let workerReady;
 const pending = new Map();
 const download = new Map();
 
+let readerHeld = false;
+const READER_NOT_KEPT = "partsong-reader-not-kept";
+// Said once, by a read (see checkRoom in omr-worker.js): cleared when that
+// read shows it, not when a reader starts (the scan screen starts one with
+// nobody waiting), so reading again downloads. As the page opened: a reader
+// held in this visit and then lost (Stop, out of memory) downloads again
+// without asking, as the singer is reading now.
+let notKept = (() => {
+  try {
+    return !!localStorage.getItem(READER_NOT_KEPT);
+  } catch {
+    return false;
+  }
+})();
 function startWorker() {
   if (worker) return;
   worker = new Worker("omr-worker.js", { type: "module" });
+  const born = performance.now();
+  let up = false;
+  readerHeld = false;
   workerReady = new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {
       if (data.type === "progress" && data.stage === "download") {
@@ -651,13 +668,25 @@ function startWorker() {
         const was = engineStatus.split(" · ")[0];
         setEngineStatus(`${was ? `${was} · ` : ""}Download failed (${data.why}), retrying (${data.attempt})…${inAppBrowser ? IN_APP_TIP : ""}`);
         remember(readerSetup, `Download retry ${data.attempt}: ${data.why}`, 10);
+      } else if (data.type === "held") {
+        // Models in its memory only: kept for the notes and later reads, and
+        // remembered, so the next visit asks before downloading them again.
+        readerHeld = true;
+        try {
+          localStorage.setItem(READER_NOT_KEPT, "1");
+        } catch {}
+        track(`reader-held (${deviceTag})`);
       } else if (data.type === "refetch") {
         remember(readerSetup, `Model piece ${data.name} #${data.piece} missing; downloading it again`, 10);
         track(`model-refetched (${deviceTag})`);
       } else if (data.type === "ready") {
+        up = true;
         setEngineStatus("");
         try {
-          localStorage.setItem(READER_FETCHED, "1");
+          if (!readerHeld) {
+            localStorage.setItem(READER_FETCHED, "1");
+            localStorage.removeItem(READER_NOT_KEPT);
+          }
         } catch {}
         resolve();
       } else if (data.type === "tuned") {
@@ -690,6 +719,10 @@ function startWorker() {
     // A crashed worker (e.g. the phone ran out of memory) fails everything waiting
     // on it; the next attempt starts a fresh one (downloads resume, see worker).
     worker.onerror = (e) => {
+      // What stopped it, for the report: one with no message (Linux Chrome,
+      // v377) told us nothing.
+      const at = e.filename ? ` at ${e.filename.split("/").pop()}:${e.lineno}` : "";
+      remember(readerLog, `Reader stopped: ${e.constructor?.name ?? e.type}${e.message ? ` "${e.message}"` : ""}${at}, ${up ? "started" : "not started"}, ${Math.round((performance.now() - born) / 1000)} s after it began`, 40);
       const err = new Error(e.message || "the music reader stopped (low memory?)");
       for (const p of pending.values()) p.reject(err);
       pending.clear();
@@ -703,7 +736,7 @@ function startWorker() {
   // Low memory: homr-rs's encoder for its memory, plainly (fast) unless ?exact=1.
   worker.postMessage({ type: "init", exact: exactEncoder() || lowMemory, plain: lowMemory && !exactEncoder(), noGpu: lowMemory, lowMemory,
     // Test switch (?strictsimd): the reader build without relaxed SIMD, as Safari has.
-    strictSimd: new URLSearchParams(location.search).has("strictsimd"), ios: iDevice, threads: tunedThreads(), gpu: tunedGpu(), memoryMax: memoryMaxTest() });
+    strictSimd: new URLSearchParams(location.search).has("strictsimd"), notKept, noStore: { "": "all", later: "later" }[new URLSearchParams(location.search).get("nostore")] ?? false, ios: iDevice, threads: tunedThreads(), gpu: tunedGpu(), memoryMax: memoryMaxTest() });
 }
 
 // The exact encoder's thread count, measured once on this device (see tune()
@@ -786,6 +819,7 @@ function prefetchReader() {
   let fetched = false;
   try {
     fetched = !!localStorage.getItem(READER_FETCHED);
+    if (localStorage.getItem(READER_NOT_KEPT)) return; // not downloaded again unasked
   } catch {}
   const needTune = exactEncoder() && self.crossOriginIsolated && !tunedThreads();
   if (fetched && !needTune) return;
@@ -793,12 +827,15 @@ function prefetchReader() {
   if (!fetched && (c?.saveData || c?.type === "cellular")) return;
   setTimeout(() => {
     if (worker) return; // a scan has started it already
+    try {
+      if (localStorage.getItem(READER_NOT_KEPT)) return;
+    } catch {}
     startWorker();
     const started = worker;
     workerReady.then(
       async () => {
         if (needTune && worker === started) await tuneReader();
-        if (worker === started && !reading && $("scan").hidden) resetWorker();
+        if (worker === started && !reading && $("scan").hidden && !readerHeld) resetWorker();
       },
       () => {},
     );
@@ -1128,6 +1165,14 @@ function experience() {
   try { return +(localStorage.getItem(READS) || 0) > 0 && localStorage.getItem(PLAYED) === "1" ? "experienced" : "new"; } catch { return "new"; }
 }
 const countOutcome = (outcome) => track(`read-outcome (${experience()}): ${outcome}`);
+// How many pages a read had, by how it ended and the kind of device (not the
+// version, so it adds up over releases), to find how many pages a device can
+// read: "read-pages (Android): ok, 9–12 pages". Not the sample (always 3).
+const countPages = (outcome, n, low = lowMemory) => {
+  if (!(n > 0)) return;
+  const g = group(n, [2, 3, 4, 6, 9, 13, 17, 21, 31], 1);
+  track(`read-pages (${deviceKind}${low ? ", low memory" : ""}): ${outcome}, ${g} page${g === "1" ? "" : "s"}`);
+};
 
 // A scan with no music found ("doesn't look like sheet music"): is it really
 // not music, or music the reader missed? Counted with where the page came
@@ -1285,7 +1330,8 @@ async function resumeUnfinished() {
   // (Only the first time: a tab that goes twice may be short of memory after all.)
   const slowly = !(hidden && resumes === 0 && !iDevice && deviceKind !== "Android");
   report(resumes === 2 ? "read-gave-up" : "read-restarted", at, { stage: where, reader: before?.reader, detail: { resumes, pages: n, background: hidden, carriesOnSlowly: slowly, ...before?.detail } });
-  if (resumes === 2) { if (!entry.sample) countOutcome("gave up"); return track(`read-gave-up (${deviceTag}): ${at}`); } // once
+  // (Gave up: its last try was in low memory, as each restart carries on in it.)
+  if (resumes === 2) { if (!entry.sample) { countOutcome("gave up"); countPages("gave up", n, true); } return track(`read-gave-up (${deviceTag}): ${at}`); } // once
   if (!entry.sample) countOutcome("restarted");
   track(`read-restarted (${deviceTag}): ${at}`);
   lowMemory ||= slowly; // a stored low memory stays on
@@ -1688,7 +1734,9 @@ async function checkSystems(s, stopped) {
     // 675 MB (2 photos), 1,015 -> 669 (5 photos), low memory 779 -> 586. The
     // iPhones the phone closed mid-read were closed then (problem log, 21-22
     // Nov). The models come from storage again: about a second, unseen here.
-    if (finderRan) {
+    // Not a reader holding its models in memory (storage refused them): a new
+    // one would download them again.
+    if (finderRan && !readerHeld) {
       resetWorker();
       startWorker();
     }
@@ -1824,12 +1872,18 @@ async function readScan() {
   startCrumbs(s.id);
   let saved = !s.rereading && (await db.put(scanEntry(s, true)).then(() => true, () => false));
   if (saved && reloadForThreads()) return;
+  // Pages counted (countPages) only for a read of every page in one go, once
+  // the reader had started: a carried-on read did only the rest, and a reader
+  // that never started says nothing about pages.
+  let fresh = false;
+  let started = false;
   try {
     startWorker();
     await Promise.race([workerReady, stopped]);
+    started = true;
     const t0 = performance.now();
     // Only a read of every page gives the time a whole score takes.
-    const fresh = s.pages.every((p) => !p.xml);
+    fresh = s.pages.every((p) => !p.xml);
     // Systems you've just fixed are read as they are; Read again shows them
     // to check (the reader may group them differently now).
     if (!s.settings.systemsChecked) {
@@ -1874,6 +1928,7 @@ async function readScan() {
     setPageStatus(`Done in ${duration(secs)}`);
     track("read-ok", `${s.pages.length} page${s.pages.length === 1 ? "" : "s"}`);
     track(`read-ok (${deviceTag})${lowMemory ? ": low memory" : ""}`);
+    if (fresh && !s.settings.sample) countPages("ok", s.pages.length);
     if (!s.rereading && !s.settings.sample) countOutcome("ok"); // before countRead: who the singer was when this read started
     // The usual reader finished a whole read of the singer's own pages (not the sample, a reread or the end of a resumed one).
     if (!lowMemory && fresh && !s.rereading && !s.settings.sample) try { localStorage.setItem(USUAL_OK_KEY, "1"); } catch {}
@@ -1923,6 +1978,12 @@ async function readScan() {
     // Not carried on by itself either: it would fail the same way at each
     // launch, and be counted as the phone closing the page (read-gave-up).
     if (saved) await db.update(s.id, { stopped: true }).catch(() => {});
+    if (/didn't keep the music reader/.test(e.message)) {
+      notKept = false;
+      try {
+        localStorage.removeItem(READER_NOT_KEPT);
+      } catch {}
+    }
     // onnxruntime that didn't start won't in this reader: the next read gets a new one.
     if (/no available backend found|initWasm/.test(e.message)) resetWorker();
     report(NO_MUSIC.test(e.message) ? "no-music" : "read-failed", e.message, facts);
@@ -1930,6 +1991,7 @@ async function readScan() {
     track(`read-failed (${deviceTag})`);
     track(`read-failed (${deviceTag}): ${failureReason(e)}${lowMemory ? " (low memory)" : ""}`);
     if (!s.rereading && !s.settings.sample) countOutcome(NO_MUSIC.test(e.message) ? "no music" : "failed");
+    if (started && fresh && !s.settings.sample && !NO_MUSIC.test(e.message)) countPages("failed", s.pages.length);
     if (outOfMemory || e.panic) resetWorker();
     // A long error ends with the actual error; show that first, since the
     // whole message can run off the bottom of a phone screen.
@@ -1993,7 +2055,8 @@ async function readScan() {
   if (!saved) setPageStatus("Read OK, but couldn't save it on this phone (storage full?).");
   // The reader isn't kept while the score is practised (its models and
   // working memory are hundreds of MB); the next read loads it from storage.
-  resetWorker();
+  // Kept when it holds the models itself: the next read would download them.
+  if (!readerHeld) resetWorker();
   s.id = null;
   s.rereading = false;
   // If they've gone back to the library meanwhile, it's just added there.

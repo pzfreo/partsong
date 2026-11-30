@@ -34,7 +34,10 @@ export class EncoderPool {
           const ready = value => {clearTimeout(timeout); value.error ? reject(Error(value.error)) : resolve();};
           const failed = error => {clearTimeout(timeout); reject(error);};
           if (isNode) {worker.once('message', ready); worker.once('error', failed);}
-          else {worker.onmessage = event => ready(event.data); worker.onerror = failed;}
+          // A thread's uncaught error would also reach the coordinator's own
+          // worker, and from there the page, ending it rather than failing
+          // this pool; dispatch() notices a thread that dies later.
+          else {worker.onmessage = event => ready(event.data); worker.onerror = event => {event.preventDefault(); failed(Error(event.message || `encoder worker ${rank} failed to start`));};}
           worker.postMessage({module, memory: pool.memory, control: pool.control.buffer, rank, threads, stackTop: stack + stackBytes, tlsBase});
         });
       }

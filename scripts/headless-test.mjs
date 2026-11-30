@@ -99,6 +99,9 @@ else {
   await send("Emulation.setDeviceMetricsOverride", { width: side ? 915 : 412, height: side ? 412 : 915, deviceScaleFactor: 2, mobile: true, screenOrientation: side ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 } });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 }
+// INIT_SCRIPT='…': run before the page's own scripts, e.g. to set what an
+// earlier visit left in localStorage.
+if (process.env.INIT_SCRIPT) await send("Page.addScriptToEvaluateOnNewDocument", { source: process.env.INIT_SCRIPT });
 // CPU_THROTTLE=4 slows the page down to roughly phone speed.
 if (process.env.USER_AGENT) await send("Emulation.setUserAgentOverride", { userAgent: process.env.USER_AGENT });
 if (process.env.CPU_THROTTLE) await send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.CPU_THROTTLE) });

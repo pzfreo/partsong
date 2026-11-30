@@ -67,7 +67,68 @@ const MODEL_SIZES = {
 };
 const modelUrl = (name) => new URL("models/" + name, location.href).href;
 const pieceKey = (name, i) => `${modelUrl(name)}?piece=${i}`;
-class NoRoom extends Error {} // the browser wouldn't store a downloaded piece (storage full)
+// Before downloading, whether the browser will keep the reader: there's no
+// reserving space, so the room it says is left, and one piece written and
+// removed again ("NotFoundError" on Chrome, Android and Linux, v375-377, came
+// from a write). Either failing stops the read before any download, so no data
+// is spent on a reader that can't be kept. Runs first in init, before the
+// reader's own code is fetched, and after old models are removed (their room
+// is counted as used until then).
+// notKept: this device didn't keep it last time (the app remembers "held"):
+// say so once rather than download it again unasked; reading again does.
+const noRoom = (why) => Object.assign(new Error(`the music reader couldn't be kept on this device (${why}). Free some storage space and try again`), { noRoom: true });
+async function checkRoom(notKept) {
+  await dropOldModels();
+  const cache = await caches.open(MODEL_CACHE);
+  let missing = 0;
+  for (const name of MODELS) {
+    if (await cache.match(modelUrl(name))) continue;
+    for (let i = 0; i * PIECE < MODEL_SIZES[name]; i++) {
+      if (!(await cache.match(pieceKey(name, i)))) missing += Math.min(PIECE, MODEL_SIZES[name] - i * PIECE);
+    }
+  }
+  if (!missing) return;
+  const mb = Math.ceil(missing / 1e6);
+  if (notKept) {
+    throw new Error(`this device didn't keep the music reader last time, so reading downloads it again (${mb} MB). Free some storage space, or tap Read music again to download it`);
+  }
+  const { quota, usage } = (await navigator.storage?.estimate?.().catch(() => null)) ?? {};
+  if (quota > 0 && quota - usage < missing * 1.1) {
+    throw noRoom(`it needs ${mb} MB; ${Math.max(0, Math.floor((quota - usage) / 1e6))} MB is free`);
+  }
+  const probe = new URL("models/room-check", location.href).href;
+  try {
+    if (noStore === "all") throw new DOMException("refused (?nostore)", "NotFoundError");
+    await cache.put(probe, new Response(new Uint8Array(PIECE)));
+    await cache.delete(probe);
+  } catch (e) {
+    throw noRoom(e.name || e.message);
+  }
+}
+
+// A piece the browser won't store after that check passed: tried once more
+// with the cache opened again (a cache emptied under an open one refuses
+// writes), then kept in memory rather than the data spent on it wasted. The
+// app then keeps this reader (data.type "held") for the notes and later reads,
+// not a new one that would download it again. Not on iPhones or in low
+// memory, where the extra memory would end the read anyway: stopped as before
+// (what's stored so far is kept, and the download carries on from there).
+const held = new Map(); // key -> ArrayBuffer
+let noStore = false; // test switch: ?nostore refuses every write, ?nostore=later only the pieces
+const keep = async (cache, key, buffer) => {
+  try {
+    if (noStore) throw new DOMException("refused (?nostore)", "NotFoundError");
+    await cache.put(key, new Response(buffer)).catch(async () => (await caches.open(MODEL_CACHE)).put(key, new Response(buffer)));
+  } catch (e) {
+    if (IOS || smallerPages) throw noRoom(e.name || e.message);
+    if (!held.size) {
+      post({ type: "log", msg: `Couldn't store the reader (${e.name || e.message}): kept in memory for now` });
+      post({ type: "held" });
+    }
+    held.set(key, buffer);
+  }
+};
+const stored = async (cache, key) => held.get(key) ?? (await (await cache.match(key))?.arrayBuffer());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The reader's own WebAssembly (path + this version's ?v=…). A connection that
@@ -125,31 +186,27 @@ async function fetchPiece(url, start, end) {
 
 async function downloadModel(name) {
   const cache = await caches.open(MODEL_CACHE);
-  if (await cache.match(modelUrl(name))) return; // stored whole by an earlier version
+  if (held.has(modelUrl(name)) || (await cache.match(modelUrl(name)))) return; // stored whole by an earlier version
   const size = MODEL_SIZES[name];
   let loaded = 0;
   for (let i = 0; i * PIECE < size; i++) {
     const start = i * PIECE;
     const end = Math.min(size, start + PIECE) - 1;
-    if (!(await cache.match(pieceKey(name, i)))) {
+    if (!held.has(pieceKey(name, i)) && !(await cache.match(pieceKey(name, i)))) {
       for (let attempt = 1; ; attempt++) {
         try {
           const got = await fetchPiece(modelUrl(name), start, end);
           if (got.whole) {
             if (got.whole.byteLength !== size) throw new Error("short read");
-            await cache.put(modelUrl(name), new Response(got.whole)).catch((e) => {
-              throw new NoRoom(e.name || e.message);
-            });
+            await keep(cache, modelUrl(name), got.whole);
             post({ type: "progress", stage: "download", name, loaded: size, total: MODELS_TOTAL_BYTES });
             return;
           }
-          await cache.put(pieceKey(name, i), new Response(got.piece)).catch((e) => {
-            throw new NoRoom(e.name || e.message);
-          });
+          await keep(cache, pieceKey(name, i), got.piece);
           break;
         } catch (e) {
           // Not the connection: downloading it again wouldn't help.
-          if (e instanceof NoRoom) throw new Error(`the music reader couldn't be kept on this device (${e.message}). Free some storage space and try again`);
+          if (e.noRoom) throw e;
           if (attempt >= 8) {
             throw new Error(
               `the connection keeps dropping (${e.message}). What has downloaded is kept; try again on a better connection`,
@@ -185,9 +242,9 @@ async function dropOldModels() {
 // into the reader's memory, so a phone doesn't hold a second copy.
 async function modelBytes(name, again, into = (n) => new Uint8Array(n)) {
   const cache = await caches.open(MODEL_CACHE);
-  const whole = await cache.match(modelUrl(name));
+  const whole = await stored(cache, modelUrl(name));
   if (whole) {
-    const got = new Uint8Array(await whole.arrayBuffer());
+    const got = new Uint8Array(whole);
     const bytes = into(got.byteLength);
     if (bytes.byteLength !== got.byteLength) throw new Error(`model ${name} has the wrong size`);
     bytes.set(got);
@@ -196,7 +253,7 @@ async function modelBytes(name, again, into = (n) => new Uint8Array(n)) {
   const size = MODEL_SIZES[name];
   let bytes;
   for (let i = 0; i * PIECE < size; i++) {
-    const piece = await cache.match(pieceKey(name, i));
+    const piece = await stored(cache, pieceKey(name, i));
     if (!piece) {
       if (again) throw new Error(`model piece missing: ${name} #${i}`);
       post({ type: "refetch", name, piece: i });
@@ -205,7 +262,7 @@ async function modelBytes(name, again, into = (n) => new Uint8Array(n)) {
       const given = bytes;
       return modelBytes(name, true, (n) => given ?? into(n));
     }
-    const got = new Uint8Array(await piece.arrayBuffer());
+    const got = new Uint8Array(piece);
     bytes ??= into(size);
     bytes.set(got, i * PIECE);
   }
@@ -817,7 +874,8 @@ async function recognise(page, systemsJson, packed) {
 
 // noGpu (tests, comparisons): run every model on WASM.
 let strictSimd = false; // test switch: the build Safari gets (no relaxed SIMD)
-async function init(noGpu, exact, plain, strict) {
+async function init(noGpu, exact, plain, strict, notKept) {
+  await checkRoom(notKept);
   strictSimd = !!strict;
   noGpuSetting = noGpu;
   exactEncoder = !!exact;
@@ -844,11 +902,12 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.type === "init") {
       if (typeof data.ios === "boolean") IOS = data.ios;
+      noStore = data.noStore ?? false;
       if (data.memoryMax > 0) refuseAbove = data.memoryMax;
       if (Number.isInteger(data.threads) && data.threads > 0) encoderThreads = data.threads;
       if (typeof data.gpu === "boolean") encoderGpu = data.gpu;
       smallerPages = !!data.lowMemory;
-      ready ??= init(!!data.noGpu, !!data.exact, !!data.plain, !!data.strictSimd);
+      ready ??= init(!!data.noGpu, !!data.exact, !!data.plain, !!data.strictSimd, !!data.notKept);
       await ready;
     } else if (data.type === "tune") {
       await ready;

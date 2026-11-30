@@ -6,6 +6,9 @@
 // then).
 // Run against http://localhost:8765/index.html.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The read's page count is counted (GoatCounter, caught here): "read-pages (Mac): ok, 2 pages".
+const events = [];
+window.goatcounter = { count: (e) => events.push(e.path) };
 const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch {} await sleep(200); } throw new Error("timeout waiting for " + label + " | " + $("status").textContent); };
 const EXPECT = { notes: "ebc887d3ca41e327", bars: "38", lines: 10 };
 const $ = (id) => document.getElementById(id);
@@ -29,4 +32,5 @@ const entry = await new Promise((res) => { const q = indexedDB.open("partscanner
 const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(entry.pages.join("\n")));
 const notes = [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
 const bars = $("to-bar").value;
-window.result = { order, read: !$("practice").hidden, notes, bars, lines, ok: !$("practice").hidden && order.join() === "reader started,systems found,systems found,reader started,page read,page read" && notes === EXPECT.notes && bars === EXPECT.bars && lines === EXPECT.lines };
+const pagesEvent = events.find((p) => p.startsWith("read-pages"));
+window.result = { order, read: !$("practice").hidden, notes, bars, lines, pagesEvent, ok: /^read-pages \(\w+\): ok, 2 pages$/.test(pagesEvent ?? "") && !$("practice").hidden && order.join() === "reader started,systems found,systems found,reader started,page read,page read" && notes === EXPECT.notes && bars === EXPECT.bars && lines === EXPECT.lines };
