@@ -872,7 +872,11 @@ function loadScan(images = [], xmls = [], id = null, created = null, title = "")
   startWorker();
 }
 
-$("new-scan").onclick = () => (reading ? show("scan") : loadScan());
+$("new-scan").onclick = () => {
+  firstStep("scan music");
+  if (reading) show("scan");
+  else loadScan();
+};
 
 // In an app's own browser, the home screen suggests the phone's own browser,
 // with the app's usual way there and a Copy link (the whole address, so a
@@ -1123,6 +1127,20 @@ async function countReturn() {
     // script never loaded, or the page closed first, the next open tries again.
     if (regular && (await trackSent("use: regular this week"))) localStorage.setItem(USE_DAYS, JSON.stringify({ ...use, week: weekOf(today) }));
   } catch {}
+}
+// A new device's first day, step by step until its first score is read, each
+// once a visit: most new devices leave without a score, and this shows where
+// ("first-day (iPhone): scan music", "camera opened", "photo taken"...).
+const firstSteps = new Set();
+function firstStep(step) {
+  if (firstSteps.has(step)) return;
+  try {
+    if (JSON.parse(localStorage.getItem(USE_DAYS) || "null")?.days !== 1 || +(localStorage.getItem(READS) || 0) > 0) return;
+  } catch {
+    return;
+  }
+  firstSteps.add(step);
+  track(`first-day (${deviceKind}): ${step}`);
 }
 // Like track, but says whether the count was handed over (false after about 15 s without GoatCounter's script).
 async function trackSent(name, tries = 30) {
@@ -1466,11 +1484,15 @@ async function addFiles(files, from = "photo") {
   }
 }
 
+$("camera").onclick = () => firstStep("camera opened");
+$("gallery").onclick = () => firstStep("images picker opened");
 $("camera").onchange = (e) => {
+  if (e.target.files.length) firstStep("photo taken");
   addFiles([...e.target.files], "camera");
   e.target.value = "";
 };
 $("gallery").onchange = (e) => {
+  if (e.target.files.length) firstStep("images or PDF chosen");
   addFiles([...e.target.files]);
   e.target.value = "";
 };
@@ -1604,7 +1626,11 @@ function ask(msg, transfer) {
   });
 }
 
-$("recognise").onclick = () => (reading ? stopReading?.() : readScan());
+$("recognise").onclick = () => {
+  if (reading) return stopReading?.();
+  firstStep("read music");
+  readScan();
+};
 
 // The reader's errors for a page with no music (homr-rs: "No staffs found",
 // "No noteheads or clefs found"; earlier "No noteheads found").
@@ -2069,9 +2095,11 @@ async function readScan() {
 // be picked, and openFiles says if one isn't a score, a PDF or MusicXML.
 for (const id of ["open-xml", "open-musicxml"]) {
   if (iDevice || /Android/.test(ua)) $(id).removeAttribute("accept");
+  $(id).onclick = () => firstStep(id === "open-xml" ? "open PDF" : "open MusicXML");
   $(id).onchange = async (e) => {
     const files = [...e.target.files];
     e.target.value = "";
+    if (files.length) firstStep(id === "open-xml" ? "PDF chosen" : "MusicXML chosen");
     if (files.length) openFiles(files);
   };
 }
