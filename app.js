@@ -1347,6 +1347,7 @@ async function resumeUnfinished() {
   // were that, one while waiting on the check screen, and then read slowly).
   // (Only the first time: a tab that goes twice may be short of memory after all.)
   const slowly = !(hidden && resumes === 0 && !iDevice && deviceKind !== "Android");
+  if (hidden) stayOpen(resumes === 2 ? "gave up" : "restarted");
   report(resumes === 2 ? "read-gave-up" : "read-restarted", at, { stage: where, reader: before?.reader, detail: { resumes, pages: n, background: hidden, carriesOnSlowly: slowly, ...before?.detail } });
   // (Gave up: its last try was in low memory, as each restart carries on in it.)
   if (resumes === 2) { if (!entry.sample) { countOutcome("gave up"); countPages("gave up", n, true); } return track(`read-gave-up (${deviceTag}): ${at}`); } // once
@@ -1392,6 +1393,29 @@ $("discard-scan").onclick = async () => {
 // app) or on screen (out of memory). Synchronous: a hidden page can be closed
 // at any moment.
 const READ_HIDDEN = "partsong-read-hidden";
+// Reading stops when the singer leaves the app (Android, 1 Dec: a new singer
+// left three times, 2 s into each read, and it gave up): say so when they come
+// back, once a visit. why: back (still reading), restarted, gave up.
+function stayOpen(why) {
+  if (stayOpen.shown) return;
+  stayOpen.shown = true;
+  track(`stay-open (${deviceTag}): ${why}`);
+  const phone = iDevice || deviceKind === "Android";
+  const what = deviceKind === "iPad" ? "iPad" : phone ? "phone" : "browser";
+  const away = phone ? "another app" : "another tab or app";
+  $("stay-open-text").textContent =
+    why === "gave up"
+      ? `Reading your music stopped because your ${what} closed Partsong while you were in ${away}. Tap the score to read it again, and stay on this screen until it's done.`
+      : `Partsong only reads your music while it's on screen. If you switch to ${away}, your ${what} may close it and the reading starts again. Please stay on this screen until it's done.`;
+  closeZoom(false); // (above this)
+  stayOpen.from = document.activeElement;
+  $("stay-open").hidden = false;
+  $("stay-open-ok").focus();
+}
+$("stay-open-ok").onclick = () => {
+  $("stay-open").hidden = true;
+  stayOpen.from?.focus?.();
+};
 const noteHidden = () => {
   try {
     if (document.visibilityState === "visible") localStorage.removeItem(READ_HIDDEN);
@@ -1400,8 +1424,11 @@ const noteHidden = () => {
 };
 function keepAwake() {
   let lock = null;
+  let left = false;
   const acquire = async () => {
     noteHidden();
+    if (document.visibilityState !== "visible") left = true;
+    else if (left && (iDevice || deviceKind === "Android") && $("systems-check").hidden) stayOpen("back"); // (a computer's tab reads on; the check screen is waiting for the singer)
     if (document.visibilityState === "visible") lock = await navigator.wakeLock?.request("screen").catch(() => null);
   };
   document.addEventListener("visibilitychange", acquire);
