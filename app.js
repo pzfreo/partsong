@@ -1141,6 +1141,22 @@ function firstStep(step) {
   }
   firstSteps.add(step);
   track(`first-day (${deviceKind}): ${step}`);
+  if (step.startsWith("shared ")) try { localStorage.setItem(CAME_BY_SHARE, "1"); } catch {}
+}
+// Is Partsong spreading to new choirs, or round the same few? A device's first
+// share of a score is counted once, by how the device came: by a share sent to
+// it on its first day, or on its own (search, AI, word of mouth). Devices from
+// before this was counted (1 Dec 2026) are counted apart, as how they came isn't known.
+const CAME_BY_SHARE = "partsong-came-by-share";
+const SHARED_ONCE = "partsong-shared-once";
+function firstShare() {
+  try {
+    if (localStorage.getItem(SHARED_ONCE)) return;
+    localStorage.setItem(SHARED_ONCE, "1");
+    const first = JSON.parse(localStorage.getItem(USE_DAYS) || "null")?.first ?? "";
+    const how = first < "2026-12-01" ? "device from before" : localStorage.getItem(CAME_BY_SHARE) ? "came by a share" : "came on its own";
+    track(`first-share: ${how}`);
+  } catch {}
 }
 // Like track, but says whether the count was handed over (false after about 15 s without GoatCounter's script).
 async function trackSent(name, tries = 30) {
@@ -2383,7 +2399,10 @@ async function shareScore(id, button, status, label) {
       return;
     }
     const how = await shareLink(mine.link, mine.title);
-    if (how === "shared" || how === "downloaded" || how === "copied") track("share");
+    if (how === "shared" || how === "downloaded" || how === "copied") {
+      track("share");
+      firstShare();
+    }
     if (how === "retry") prepared = mine; // kept for the tap that shares it
     else if (prepared === mine) prepared = null;
     if (how === "retry") say("ready", "Ready to share: tap again.", "Ready to share");
@@ -2435,7 +2454,10 @@ function linkFailed(id, button, status, label, { file, title, why }) {
   });
   const pdf = choice("Send as a PDF instead", async () => {
     const how = await shareFile(file, title);
-    if (how === "shared" || how === "downloaded") track("share-pdf");
+    if (how === "shared" || how === "downloaded") {
+      track("share-pdf");
+      firstShare();
+    }
     // The phone refused the share sheet (too long since the tap): tap again.
     if (how === "retry") return status.replaceChildren("Ready to share: tap again. ", pdf);
     status.replaceChildren(
