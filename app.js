@@ -2267,7 +2267,10 @@ async function importScore(entry, received = false) {
     entry.receivedPlayed = false;
   }
   await db.put(await asNewScore(entry));
-  if (received) track("receive-added");
+  if (received) {
+    track("receive-added");
+    firstStep("shared score added");
+  }
   openScore(entry);
 }
 
@@ -2555,6 +2558,7 @@ async function copyScore(id) {
 // what to do: try again, or ask for it again (a link lasts a month).
 async function receiveFromRelay() {
   track("receive: link");
+  firstStep("shared link opened"); // (do shares bring newcomers?)
   const fragment = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
   $("library-status").textContent = "Fetching the shared score…";
@@ -3775,6 +3779,7 @@ $("play").onclick = () => {
     current.receivedPlayed = true;
     db.update(current.id, { receivedPlayed: true }).catch(() => {});
     track(`play-received (${deviceKind})`);
+    firstStep("shared score played");
   }
 };
 

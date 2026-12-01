@@ -2,7 +2,9 @@
 // opened counts "receive: file" and "receive-added", its first play counts
 // "play-received (<device>)" once (not on later plays, nor after reopening);
 // a shared file declined counts "receive-cancelled"; a link the relay can't
-// supply counts "receive-failed". GoatCounter is kept out so the stand-in counts:
+// supply counts "receive-failed". On a new device's first day, before it has
+// read a score, each is a first-day step too: "shared link opened", "shared
+// score added", "shared score played" (do shares bring newcomers?). GoatCounter is kept out so the stand-in counts:
 //   CHROME_FLAGS="--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs \
 //     http://localhost:8765/index.html out.json 120 tests/drive-share-counts.js
 const share = await import("/share.js");
@@ -63,6 +65,8 @@ try {
 const one = (list, p) => list?.filter((x) => x === p).length === 1;
 r.ok =
   one(r.openFile, "receive: file") && one(r.openFile, "receive-added") &&
+  r.openFile.filter((p) => /^first-day \(\w+\): shared score (added|played)$/.test(p)).length === 2 &&
+  r.badLink.some((p) => /^first-day \(\w+\): shared link opened$/.test(p)) &&
   r.openFile.filter((p) => /^play-received \(\w+\)$/.test(p)).length === 1 &&
   r.reopened?.length === 0 &&
   one(r.declined, "receive: file") && one(r.declined, "receive-cancelled") && !r.declined.includes("receive-added") &&
