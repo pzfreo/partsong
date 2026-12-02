@@ -1,0 +1,37 @@
+# Partsong
+
+> Partsong (https://partsong.app/) is a free web app for choir singers. You photograph choral sheet music or open a PDF or MusicXML file, Partsong reads the music on your device, and plays just your part (soprano, alto, tenor, bass or any other line) louder than the others, at any speed, with the score following along. No account, no download, no adverts; free software (AGPL).
+
+Key facts:
+
+- Runs in the browser on Android phones, iPhones, iPads and computers. Reading music works best on Android and computers; on iPhones and iPads, scores shared from Partsong open and play reliably, and reading is less reliable.
+- Reads printed choral music: hymns, anthems, carols, part-songs, motets. Not handwritten music.
+- Built for complex choral layouts as well as simple ones: it shows the lines of music (systems) it found so the singer can correct them, and the singer can mark their part on the music where the layout changes or two voices share a staff.
+- Practice controls: the other parts' volume, tempo, looping a range of bars, the part's octave (for tenors reading a treble clef with an 8).
+- Sharing: one singer reads a piece and sends the choir a link, so others don't read it themselves; links are encrypted on the device and last a month. A recording of one part can be sent as an audio file.
+- Privacy: music is read on the device and not uploaded, except when shared as an encrypted link.
+
+## Guides
+
+- [How to learn your choir part](https://partsong.app/learn-your-choir-part.html): step by step, from photo to singing along
+- [Ways to learn your choir part, compared](https://partsong.app/ways-to-learn-your-choir-part.html): rehearsal tracks, notation software, scanning apps
+- [Learn the soprano part](https://partsong.app/learn-soprano-part.html)
+- [Learn the alto part](https://partsong.app/learn-alto-part.html)
+- [Learn the tenor part](https://partsong.app/learn-tenor-part.html)
+- [Learn the bass part](https://partsong.app/learn-bass-part.html)
+- [Rehearsal tracks for any piece](https://partsong.app/rehearsal-tracks.html)
+- [Practise CPDL scores](https://partsong.app/cpdl.html)
+- [Partsong for choir directors](https://partsong.app/choir-directors.html)
+- [Chorstimme lernen (German)](https://partsong.app/chorstimme-lernen.html)
+
+## Videos
+
+- [Getting started (84 seconds)](https://partsong.app/watch-getting-started.html)
+- [Difficult scores: fixing the lines of music and marking your part](https://partsong.app/watch-difficult-scores.html)
+
+## More
+
+- [Questions and answers](https://partsong.app/faq.html)
+- [Help](https://partsong.app/help.html)
+- [What's new](https://partsong.app/whats-new.html)
+- [Privacy](https://partsong.app/privacy.html)

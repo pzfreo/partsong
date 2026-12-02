@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url><loc>https://partsong.app/</loc></url>
+  <url><loc>https://partsong.app/learn-your-choir-part.html</loc></url>
+  <url><loc>https://partsong.app/rehearsal-tracks.html</loc></url>
+  <url><loc>https://partsong.app/ways-to-learn-your-choir-part.html</loc></url>
+  <url><loc>https://partsong.app/learn-soprano-part.html</loc></url>
+  <url><loc>https://partsong.app/learn-alto-part.html</loc></url>
+  <url><loc>https://partsong.app/learn-tenor-part.html</loc></url>
+  <url><loc>https://partsong.app/learn-bass-part.html</loc></url>
+  <url><loc>https://partsong.app/chorstimme-lernen.html</loc></url>
   <url>
-    <loc>https://partsong.app/learn-your-choir-part.html</loc>
+    <loc>https://partsong.app/watch-getting-started.html</loc>
     <video:video>
       <video:thumbnail_loc>https://partsong.app/video/partsong-getting-started.jpg</video:thumbnail_loc>
       <video:title>How to learn your choir part with Partsong</video:title>
@@ -12,20 +20,20 @@
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
-  <url><loc>https://partsong.app/rehearsal-tracks.html</loc></url>
-  <url><loc>https://partsong.app/choir-directors.html</loc></url>
-  <url><loc>https://partsong.app/cpdl.html</loc></url>
   <url>
-    <loc>https://partsong.app/help.html</loc>
+    <loc>https://partsong.app/watch-difficult-scores.html</loc>
     <video:video>
       <video:thumbnail_loc>https://partsong.app/video/partsong-difficult-scores.jpg</video:thumbnail_loc>
       <video:title>Difficult choir scores in Partsong: fixing the lines of music and marking your part</video:title>
-      <video:description>A 90-second walkthrough on a score that changes layout: remove and add the red lines that mark each line of music, then mark your part on the music, including the lower voice on a shared staff.</video:description>
+      <video:description>A walkthrough on a score that changes layout: remove and add the red lines that mark each line of music, then mark your part on the music, including the lower voice on a shared staff.</video:description>
       <video:content_loc>https://partsong.app/video/partsong-difficult-scores.mp4</video:content_loc>
       <video:duration>106</video:duration>
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
+  <url><loc>https://partsong.app/choir-directors.html</loc></url>
+  <url><loc>https://partsong.app/cpdl.html</loc></url>
+  <url><loc>https://partsong.app/help.html</loc></url>
   <url><loc>https://partsong.app/faq.html</loc></url>
   <url><loc>https://partsong.app/whats-new.html</loc></url>
   <url><loc>https://partsong.app/privacy.html</loc></url>
