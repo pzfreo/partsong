@@ -181,6 +181,57 @@ function page(days, { start, hits }, problems) {
   ].map(([n, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${n}</div></div>`).join("")}</div>
   <p class="note">Each device counts once a day; nothing links one device's days together. "Reached a 3rd day" counts each device once. Regular users active in the period lie between the busiest single day and the last figure. "Regular devices": a device used on 3+ days counts itself once in each calendar week (Monday to Sunday) it is opened in, so a period that doesn't run Monday to Sunday counts too few or too many at its ends, and browsers that block counting are missed. It starts from 26 Nov.</p>`;
 
+  // Sharing: what reaches people, and whether it brings new devices (from v383/v384, 1 Dec).
+  const tiles = (list) => `<div class="tiles">${list.map(([n, v, t]) => `<div class="tile"${t ? ` title="${esc(t)}"` : ""}><div class="v">${v}</div><div class="l">${n}</div></div>`).join("")}</div>`;
+  // Day-1 share counts began on 1 Dec: compare them with new devices from then on.
+  const FROM = "2026-12-01";
+  const newDevices = dayList.filter((d) => d >= FROM).reduce((n, d) => n + sum(is("use: day 1"), d), 0);
+  const firstDay = (step) => sum((p) => /^first-day \([^)]+\): /.test(p) && p.endsWith(": " + step));
+  const ofNew = (n) => `${n}${newDevices ? ` <span class="u">${pct(n, newDevices)}</span>` : ""}`;
+  const sharing = `${tiles([
+    ["Shares sent (link or PDF)", sum(is("share")) + sum(is("share-pdf"))],
+    ["Recordings made", sum(is("share-audio"))],
+    ["Links opened", sum(is("receive: link"))],
+    ["Shared scores added", sum(is("receive-added"))],
+    ["Shared scores played", sum(starts("play-received"))],
+  ])}
+  <h3>New devices that came by a share <span class="u">(% of ${newDevices} new devices${dayList[0] < FROM ? " since 1 Dec" : ""})</span></h3>${tiles([
+    ["Opened a shared link on day 1", ofNew(firstDay("shared link opened"))],
+    ["Added it", ofNew(firstDay("shared score added"))],
+    ["Played it", ofNew(firstDay("shared score played"))],
+  ])}
+  <h3>Devices sharing for the first time</h3>${tiles([
+    ["Came on their own", sum(is("first-share: came on its own")), "Search, AI, word of mouth: not by a shared link or score on their first day"],
+    ["Came by a share", sum(is("first-share: came by a share"))],
+    ["Used before 1 Dec", sum(is("first-share: device from before")), "How they came isn't known"],
+  ])}
+  <p class="note">Shares sent counts each share; links opened counts each opening (one link can be opened by several singers, or twice by one). Day-1 counts are a device's first day before it has read a score of its own. "Came on their own" sharing is Partsong spreading to a new choir; "came by a share" is a choir passing it round. From 1 Dec.</p>`;
+
+  // A device's first day, step by step, by kind of device.
+  const STEPS = ["scan music", "camera opened", "photo taken", "images picker opened", "images or PDF chosen", "open PDF", "PDF chosen", "open MusicXML", "MusicXML chosen", "read music", "shared link opened", "shared score added", "shared score played"];
+  const kinds = [...new Set(hits.map((h) => /^first-day \(([^)]+)\): /.exec(h.path)?.[1]).filter(Boolean))]
+    .sort((a, b) => sum(starts(`first-day (${b})`)) - sum(starts(`first-day (${a})`)));
+  const funnel = kinds.length
+    ? `<table><thead><tr><th>Step</th>${kinds.map((k) => `<th class="n">${esc(k)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${STEPS
+        .map((s) => [s, kinds.map((k) => sum(is(`first-day (${k}): ${s}`)))])
+        .filter(([, ns]) => ns.some(Boolean))
+        .map(([s, ns]) => `<tr><td>${esc(s)}</td>${ns.map((n) => `<td class="n">${n || ""}</td>`).join("")}<td class="n"><b>${ns.reduce((a, b) => a + b, 0)}</b></td></tr>`)
+        .join("")}</tbody></table>
+  <p class="note">Each step counts once on a device's first day, before it has read a score. New devices in the period: ${sum(is("use: day 1"))} (not split by kind). The shared steps start on 1 Dec.</p>`
+    : "<p>No first-day steps in the period.</p>";
+
+  // The site's other pages (guides, FAQ, help): are the search pages being found?
+  const pages = hits.map((h) => [h.path, total(h)]).filter(([p, n]) => n && /^\/.+\.html$/.test(p)).sort((a, b) => b[1] - a[1]);
+  const pageTable = pages.length
+    ? `<table><tbody>${pages.map(([p, n]) => `<tr><td><a href="https://partsong.app${esc(p)}">${esc(p.slice(1))}</a></td><td class="n">${n}</td></tr>`).join("")}</tbody></table>`
+    : "<p>No visits to other pages.</p>";
+
+  // The "stay on this screen" pop-up (v382): why it showed.
+  const stayOpen = tiles(["back", "restarted", "gave up"].map((why) => [
+    { back: "Came back mid-read", restarted: "Read restarted after being away", "gave up": "Read given up after being away" }[why],
+    sum((p) => /^stay-open \(/.test(p) && p.endsWith("): " + why)),
+  ]));
+
   // Everything, most first.
   const all = hits.map((h) => [h.path, total(h)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   const everything = `<details><summary>Every count (${all.length})</summary><table><tbody>${all
@@ -199,7 +250,7 @@ function page(days, { start, hits }, problems) {
 @media (prefers-color-scheme:dark){:root{--bg:#12141c;--surface:#1c1f2b;--text:#ece8df;--muted:#9d99a6;--border:#30344a;--accent:#b3b0ff;--bar:#3a3870;--bad:#ff7b6b}}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:1000px;margin:0 auto;padding:16px}
-h1{font-size:20px;margin:4px 0 2px;color:var(--accent)}h2{font-size:16px;margin:28px 0 8px}
+h1{font-size:20px;margin:4px 0 2px;color:var(--accent)}h2{font-size:16px;margin:28px 0 8px}h3{font-size:14px;margin:16px 0 8px}h3 .u,.tile .u{color:var(--muted);font-weight:400;font-size:13px}
 .sub,.note{color:var(--muted);font-size:13px}nav a{margin-right:12px;color:var(--accent)}nav a.on{font-weight:700;text-decoration:none}
 section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}th,td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
@@ -218,6 +269,10 @@ th .u{font-weight:400}tfoot th{color:var(--text)}tfoot th,tfoot td{border-top:2p
 <h2>Reads by singer</h2><section>${singers}</section>
 <h2>Reads by version</h2><section>${versions}</section>
 <h2>Coming back</h2><section>${regular}</section>
+<h2>Sharing</h2><section>${sharing}</section>
+<h2>First day</h2><section>${funnel}</section>
+<h2>Pages visited</h2><section>${pageTable}<p class="note">Visits to the site's guides and other pages (not the app). The search pages were submitted on 2 Dec.</p></section>
+<h2>Stay-on-screen pop-up</h2><section>${stayOpen}<p class="note">Shown on a phone or tablet when the singer comes back while a read is under way, or on any device after a read restarted or was given up because Partsong was in the background.</p></section>
 <h2>Problem log, last 2 days</h2><section>${log}<p class="note">In full: scripts/problem-log.sh visit &lt;visit&gt;</p></section>
 <section style="margin-top:28px">${everything}</section>
 </main></body></html>`;
