@@ -4,7 +4,7 @@ import { AUDIO_RATE, audioFile } from "./audio.js";
 import * as db from "./db.js";
 import { rotateBlob, uprightPhoto } from "./orient.js";
 import { isPdf, pdfPages } from "./pdf-pages.js";
-import { pdfDrawings } from "./pdf-drawing.js";
+import { pdfReading, pageXml } from "./pdf-drawing.js";
 import { entryFromLink, entryFromRelay, isMobile, LINK_REUSE_MS, parseScoreFile, readScoreFile, scoreFile, shareableScore, relayUrl, shareFile, shareKey, shareLink } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1484,6 +1484,23 @@ async function addPage(image, from, mine, drawing) {
   return true;
 }
 
+// A PDF read through by copyist (pdf-drawing.js): its pages' music is there
+// already, so Read music has nothing to read on them (no models, no waiting).
+// A page with no music on it (a cover) is left out, as the reader leaves one out.
+function useReading(mine, pages, xmls) {
+  if (!xmls || mine !== scan || xmls.every((x) => !x)) return;
+  pages.forEach((p, i) => {
+    if (xmls[i]) {
+      p.xml = xmls[i];
+      p.byCopyist = true;
+    } else if (scan.pages.includes(p)) {
+      URL.revokeObjectURL(p.url);
+      scan.pages.splice(scan.pages.indexOf(p), 1);
+    }
+  });
+  renderPages();
+}
+
 // Why a picked file can't be used, in words a user can act on.
 async function unreadableReason(file) {
   if (file.size === 0) return "the file is empty. If it's in Google Photos or Drive, download it to the phone first";
@@ -1509,13 +1526,19 @@ async function addFiles(files, from = "photo") {
         if (await isPdf(f)) {
           if (!$("scan-name").value.trim()) $("scan-name").value = name.replace(/\.pdf$/i, "");
           try {
-            // (Test switch ?nodrawing: staves found by segnet, as before.)
-            const drawings = new URLSearchParams(location.search).has("nodrawing") ? [] : await pdfDrawings(await f.arrayBuffer());
-            await pdfPages(f, async (blob, n, count) => {
+            // (Test switches: ?nodrawing, staves found by segnet and read by
+            // the reader, as before; ?nocopyist, read by the reader.)
+            const q = new URLSearchParams(location.search);
+            const { drawings, read } = q.has("nodrawing") ? { drawings: [] } : await pdfReading(await f.arrayBuffer());
+            const added = [];
+            const widths = [];
+            await pdfPages(f, async (blob, n, count, w, h) => {
               if (mine !== scan) throw new Stopped();
               setPageStatus(`Opening ${name}: page ${n} of ${count}`);
-              await addPage(blob, "PDF", mine, drawings[n - 1]);
+              if (await addPage(blob, "PDF", mine, drawings[n - 1])) added.push(scan.pages.at(-1));
+              widths.push(Math.round(w * Math.min(1, 4200 / Math.max(w, h)))); // as normalise() gives it to the reader
             });
+            if (read && !q.has("nocopyist") && added.length === read.pages.length) useReading(mine, added, pageXml(read, widths));
           } catch (e) {
             if (!(e instanceof Stopped)) problems.push(`Couldn't open ${name}: ${e.message}`);
           }
@@ -1959,15 +1982,22 @@ async function readScan() {
   let fresh = false;
   let started = false;
   try {
-    startWorker();
-    await Promise.race([workerReady, stopped]);
+    // Every page's music there already (a PDF copyist read through): no
+    // reader, so no models to download and nothing to wait for.
+    const byCopyist = s.pages.every((p) => p.byCopyist);
+    const needsReader = s.pages.some((p) => !p.xml);
+    if (needsReader) {
+      startWorker();
+      await Promise.race([workerReady, stopped]);
+    }
     started = true;
     const t0 = performance.now();
     // Only a read of every page gives the time a whole score takes.
     fresh = s.pages.every((p) => !p.xml);
+    if (byCopyist) track("read-by-copyist", `${s.pages.length} page${s.pages.length === 1 ? "" : "s"}`);
     // Systems you've just fixed are read as they are; Read again shows them
     // to check (the reader may group them differently now).
-    if (!s.settings.systemsChecked) {
+    if (!s.settings.systemsChecked && needsReader) {
       await checkSystems(s, stopped);
       await Promise.race([workerReady, stopped]); // the new reader (see checkSystems)
     }

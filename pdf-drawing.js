@@ -45,3 +45,146 @@ function pack(page) {
   for (const v of vlines) out.push(...v);
   return Float64Array.from(out);
 }
+
+// ---------- copyist's own reading ----------
+// For a PDF copyist reads through (every bar, none left unread), its reading
+// is used as it is: the same notes and lengths as Partsong's own reader on
+// the corpus PDFs (Dec 2026), in a fraction of a second instead of minutes on
+// a phone, and with no models to download. Everything else goes to the reader.
+
+// The PDF's drawing (as pdfDrawings) and, when copyist reads it through, its
+// reading (for pageXml once the pages' pictures are made). Never throws.
+export async function pdfReading(bytes) {
+  const drawings = await pdfDrawings(bytes);
+  let read = null;
+  try {
+    const rs = (await WebAssembly.instantiate(await module, {})).exports;
+    const p = rs.alloc(bytes.byteLength);
+    new Uint8Array(rs.memory.buffer, p, bytes.byteLength).set(new Uint8Array(bytes));
+    const ok = rs.read(p, bytes.byteLength) === 0;
+    const text = new TextDecoder().decode(new Uint8Array(rs.memory.buffer, rs.msg_ptr(), rs.msg_len()));
+    if (ok) read = JSON.parse(text);
+    if (read?.unread !== 0) read = null;
+  } catch {
+    read = null;
+  }
+  return { drawings, read };
+}
+
+// copyist's MusicXML split into its pages, each as Partsong's reader writes
+// one: the clefs, key and time restated where a page starts, and each note's
+// head (imgpos) and its staff's outline (staff-box) on the page's picture.
+// widths: the pages' pictures' widths in pixels, as the reader would get them.
+// A page with no music (a cover) is null. null when the reading and its
+// places don't fit together.
+export function pageXml(read, widths) {
+  if (widths.length !== read.pages.length) return null;
+  const doc = new DOMParser().parseFromString(read.musicxml, "application/xml");
+  if (doc.querySelector("parsererror")) return null;
+  const parts = [...doc.querySelectorAll("score-partwise > part")];
+  const measures = parts.map((p) => [...p.children].filter((m) => m.tagName === "measure"));
+  if (!parts.length || measures.some((ms) => ms.length !== read.bars.length)) return null;
+  // copyist's staves (V, V2, P.1, P.2...) top to bottom are the parts' staves in order
+  const names = read.bars.reduce((a, b) => (b.staves.length > a.length ? b.staves.map((s) => s[0]) : a), []);
+  const stavesOf = parts.map((p) => Math.max(1, ...[...p.querySelectorAll("attributes > staves")].map((s) => Number(s.textContent))));
+  if (names.length !== stavesOf.reduce((a, b) => a + b, 0)) return null;
+  const nameOf = [];
+  let k = 0;
+  for (const n of stavesOf) nameOf.push(names.slice(k, (k += n)));
+  const scale = (pg) => widths[pg] / read.pages[pg][0];
+  // each system's span across its page
+  const span = new Map();
+  for (const b of read.bars) {
+    const key = `${b.page}/${b.system}`;
+    const s = span.get(key) ?? [Infinity, -Infinity];
+    span.set(key, [Math.min(s[0], b.frame[0]), Math.max(s[1], b.frame[2])]);
+  }
+  // the heads read, per bar, staff and written pitch (letter and octave), left to right
+  const marks = new Map();
+  for (const m of read.marks) {
+    if (m.length === "grace") continue;
+    const key = `${m.bar}|${m.staff}|${m.pitch[0]}${m.pitch.match(/\d+$/)?.[0]}`;
+    if (!marks.has(key)) marks.set(key, []);
+    marks.get(key).push(m);
+  }
+  for (const l of marks.values()) l.sort((a, b) => a.at[0] - b.at[0]);
+  const comment = (el, text) => el.appendChild(doc.createComment(` ${text} `));
+  parts.forEach((part, pi) => {
+    measures[pi].forEach((measure, i) => {
+      const bar = read.bars[i];
+      const k = scale(bar.page);
+      const [sx0, sx1] = span.get(`${bar.page}/${bar.system}`);
+      const notes = new Map(); // the bar's notes per staff and pitch, in time order
+      let pos = 0;
+      let last = 0;
+      for (const el of measure.children) {
+        if (el.tagName === "backup") pos -= Number(el.querySelector("duration").textContent);
+        else if (el.tagName === "forward") pos += Number(el.querySelector("duration").textContent);
+        if (el.tagName !== "note") continue;
+        const chord = !!el.querySelector("chord");
+        const start = chord ? last : pos;
+        if (!chord && !el.querySelector("grace")) {
+          last = pos;
+          pos += Number(el.querySelector("duration")?.textContent ?? 0);
+        }
+        const staff = nameOf[pi][Number(el.querySelector("staff")?.textContent ?? 1) - 1];
+        const lines = bar.staves.find((s) => s[0] === staff);
+        if (lines) comment(el, `staff-box: ${Math.round(sx0 * k)}, ${Math.round(lines[1] * k)}, ${Math.round(sx1 * k)}, ${Math.round(lines[2] * k)}`);
+        const pitch = el.querySelector("pitch");
+        if (!pitch || el.querySelector("grace")) continue;
+        const key = `${bar.bar}|${staff}|${pitch.querySelector("step").textContent.toLowerCase()}${pitch.querySelector("octave").textContent}`;
+        if (!notes.has(key)) notes.set(key, []);
+        notes.get(key).push({ el, start });
+      }
+      for (const [key, ns] of notes) {
+        const ms = marks.get(key) ?? [];
+        ns.sort((a, b) => a.start - b.start);
+        ns.forEach((n, j) => {
+          const m = ms[Math.min(j, ms.length - 1)];
+          if (m) comment(n.el, `imgpos: ${Math.round(m.at[0] * k)}, ${Math.round(m.at[1] * k)}`);
+        });
+      }
+    });
+  });
+  // each page its own score, the attributes in force restated where it starts
+  const out = [];
+  for (let pg = 0; pg < read.pages.length; pg++) {
+    const on = read.bars.map((b, i) => (b.page === pg ? i : -1)).filter((i) => i >= 0);
+    if (!on.length) {
+      out.push(null);
+      continue;
+    }
+    const page = doc.cloneNode(true);
+    [...page.querySelectorAll("score-partwise > part")].forEach((part, pi) => {
+      const ms = [...part.children].filter((m) => m.tagName === "measure");
+      const state = attributesBefore(ms, on[0], page);
+      ms.forEach((m, i) => {
+        if (!on.includes(i)) m.remove();
+      });
+      if (on[0] > 0 && state) ms[on[0]].insertBefore(state, ms[on[0]].firstChild);
+    });
+    out.push(new XMLSerializer().serializeToString(page));
+  }
+  return out;
+}
+
+// The attributes in force at measure `at` (divisions, key, time, staves and
+// each staff's clef), as one <attributes>.
+function attributesBefore(ms, at, doc) {
+  const last = {};
+  const clefs = new Map();
+  for (const m of ms.slice(0, at)) {
+    for (const a of m.querySelectorAll(":scope > attributes")) {
+      for (const tag of ["divisions", "key", "time", "staves"]) {
+        const el = a.querySelector(`:scope > ${tag}`);
+        if (el) last[tag] = el;
+      }
+      for (const c of a.querySelectorAll(":scope > clef")) clefs.set(c.getAttribute("number") ?? "1", c);
+    }
+  }
+  if (!last.divisions) return null;
+  const out = doc.createElement("attributes");
+  for (const tag of ["divisions", "key", "time", "staves"]) if (last[tag]) out.appendChild(last[tag].cloneNode(true));
+  for (const c of [...clefs.values()]) out.appendChild(c.cloneNode(true));
+  return out;
+}

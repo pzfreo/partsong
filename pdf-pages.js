@@ -76,7 +76,7 @@ export async function pdfPages(file, onPage) {
       // instead of failing (a page is about 35 MB).
       canvas.width = canvas.height = 0;
       await checkImage(blob, n);
-      await onPage(blob, n, doc.numPages);
+      await onPage(blob, n, doc.numPages, Math.round(viewport.width), Math.round(viewport.height));
     }
   } finally {
     task.destroy();
