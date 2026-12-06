@@ -1,0 +1,18 @@
+[package]
+name = "partsong-pdf"
+version = "0.1.0"
+edition = "2021"
+description = "A program-made PDF's drawing (its staves, systems, glyphs and lines) for Partsong's reader, from copyist (fm-vector), built to WebAssembly"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fm-vector = { path = "../../ext/copyist/crates/fm-vector" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

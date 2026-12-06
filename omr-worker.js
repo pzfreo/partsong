@@ -702,7 +702,9 @@ const SMALLER_PAGE = 9.6e6;
 let smallerPages = false;
 // page.image, and its pixels, are let go once they're in the reader, so they
 // aren't kept while segnet runs (a phone's photo: about 50 MB).
-async function openPage(page, systemsJson, packed) {
+// drawing: a PDF page's drawing (pdf-drawing.js): its staves are taken from
+// that, without segnet; if it doesn't fit the page, segnet finds them.
+async function openPage(page, systemsJson, packed, drawing) {
   const rs = (pageReader ??= hooked((await WebAssembly.instantiate(wasmModule, {})).exports));
   rs.page_close();
   const mem = () => rs.memory.buffer;
@@ -721,10 +723,22 @@ async function openPage(page, systemsJson, packed) {
   page.image = null;
   lap("decode");
   const ranges = systemsJson ? JSON.parse(systemsJson).flat() : [];
-  const rgba = copyIn(img.data);
   const { width, height } = img;
-  img = null;
   const sys = copyIn(Float64Array.from(ranges));
+  if (drawing) {
+    const dp = copyIn(drawing);
+    const drawn = rs.page_open_drawn(copyIn(img.data), width, height, sys, ranges.length / 2, photoW, dp, drawing.length); // the reader takes the pixels
+    rs.dealloc(dp, drawing.byteLength);
+    if (drawn === 0) {
+      rs.dealloc(sys, ranges.length * 8);
+      lap("drawn");
+      post({ type: "log", msg: `Staffs from the PDF's drawing (page ${width}x${height})` });
+      return { rs, mem, copyIn, message, classes: null, ms, width };
+    }
+    post({ type: "log", msg: `PDF's drawing not used: ${message()}` });
+  }
+  const rgba = copyIn(img.data);
+  img = null;
   const tiles = rs.page_open(rgba, width, height, sys, ranges.length / 2, photoW); // the reader keeps rgba
   rs.dealloc(sys, ranges.length * 8);
   lap("tiles");
@@ -800,18 +814,20 @@ async function segment(rs, tiles) {
 
 // The page's systems before reading any staff (see page_layout), and its
 // segmentation to read it with later.
-async function layout(page, systemsJson) {
+async function layout(page, systemsJson, drawing) {
   const t = performance.now();
   // segnet first, then the page, as recognise() does: loading it makes
   // short-lived copies, and on top of the page's picture opening that was the
-  // peak of finding systems (Chrome, a phone photo: about 950 MB).
-  await session(MODELS[0]);
-  const { rs, message, classes, ms: open, width } = await openPage(page, systemsJson);
+  // peak of finding systems (Chrome, a phone photo: about 950 MB). (With a
+  // PDF's drawing it's loaded only if the drawing doesn't fit the page.)
+  if (!drawing) await session(MODELS[0]);
+  const { rs, message, classes, ms: open, width } = await openPage(page, systemsJson, null, drawing);
   const t1 = performance.now();
   rs.page_layout();
   const t2 = performance.now();
   const systems = JSON.parse(message());
   rs.page_close();
+  if (!classes) return { ...systems, classes: null, timing: `from the PDF's drawing: decode ${Math.round(open.decode)} ms, drawn ${Math.round(open.drawn)} ms, layout ${Math.round(t2 - t1)} ms` };
   const tagged = new Uint8Array(classes.length + 4); // the maps, then the width they were made at
   tagged.set(classes);
   new DataView(tagged.buffer).setUint32(classes.length, width, true);
@@ -821,7 +837,7 @@ async function layout(page, systemsJson) {
   return out;
 }
 
-async function recognise(page, systemsJson, packed) {
+async function recognise(page, systemsJson, packed, drawing) {
   // The models first, then the page: loading them makes short-lived copies,
   // and with the page's picture open as well that was the read's peak
   // (iPhone simulator, sample: 1.23 GB for a moment, now 0.99 GB; 0.79 GB
@@ -840,7 +856,7 @@ async function recognise(page, systemsJson, packed) {
   }
   const decoder = await rustDecoder();
   const encoder = exactEncoder ? null : await session(MODELS[1]);
-  const { rs, mem, copyIn, message } = await openPage(page, systemsJson, packed);
+  const { rs, mem, copyIn, message } = await openPage(page, systemsJson, packed, drawing);
 
   let staff = 0;
   for (;;) {
@@ -927,12 +943,12 @@ self.onmessage = async ({ data }) => {
       runTimes = [];
       const page = { image: data.image };
       data.image = null;
-      const r = await layout(page, data.systems ?? "");
+      const r = await layout(page, data.systems ?? "", data.drawing);
       const ms = Math.round(performance.now() - t0);
       const seg = runTimes[sessionIds.get(MODELS[0])] ?? { ms: 0, calls: 0 };
       post({ type: "log", msg: `Systems in ${ms} ms: segnet ${Math.round(seg.ms)} ms/${seg.calls} calls; ${r.timing}` });
       delete r.timing;
-      post({ type: "result", id: data.id, ...r }, [r.classes.buffer]);
+      post({ type: "result", id: data.id, ...r }, r.classes ? [r.classes.buffer] : []);
     } else if (data.type === "recognise") {
       await ready;
       await tuning;
@@ -940,7 +956,7 @@ self.onmessage = async ({ data }) => {
       runTimes = [];
       const page = { image: data.image };
       data.image = null;
-      const xml = await recognise(page, data.systems ?? "", data.classes);
+      const xml = await recognise(page, data.systems ?? "", data.classes, data.drawing);
       const ms = Math.round(performance.now() - t0);
       const names = [...sessionIds.keys()];
       const parts = names.map((n) => `${n.split("_")[0]} ${Math.round(runTimes[sessionIds.get(n)]?.ms ?? 0)} ms/${runTimes[sessionIds.get(n)]?.calls ?? 0} calls`);

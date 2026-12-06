@@ -4,6 +4,7 @@ import { AUDIO_RATE, audioFile } from "./audio.js";
 import * as db from "./db.js";
 import { rotateBlob, uprightPhoto } from "./orient.js";
 import { isPdf, pdfPages } from "./pdf-pages.js";
+import { pdfDrawings } from "./pdf-drawing.js";
 import { entryFromLink, entryFromRelay, isMobile, LINK_REUSE_MS, parseScoreFile, readScoreFile, scoreFile, shareableScore, relayUrl, shareFile, shareKey, shareLink } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1392,6 +1393,8 @@ function scanEntry(s, pending) {
     resumes: s.resumes,
     ...s.settings,
     ...(pending ? { found: foundLayouts(s) } : {}),
+    // (Back in settings when loaded, and onto the pages when read: readScan.)
+    ...(s.pages.some((p) => p.drawing) ? { drawings: s.pages.map((p) => p.drawing ?? null) } : {}),
   };
 }
 
@@ -1457,7 +1460,8 @@ function keepAwake() {
 }
 
 // False (and nothing added) when another scan was opened meanwhile.
-async function addPage(image, from, mine) {
+// drawing: a PDF page's drawing (pdf-drawing.js), its staves for the reader.
+async function addPage(image, from, mine, drawing) {
   // Our own copy: iOS can stop letting Safari read a picked photo later (e.g.
   // after the app was in the background), and an upright photo is kept as is.
   const copy = new Blob([await image.arrayBuffer()], { type: image.type });
@@ -1470,6 +1474,7 @@ async function addPage(image, from, mine) {
   const blob = keep ? copy : await uprightPhoto(copy);
   if (mine !== scan) return false;
   const p = { blob, url: URL.createObjectURL(blob), from };
+  if (drawing) p.drawing = drawing;
   scan.pages.push(p);
   scan.done = false; // changed: Read music reads it
   $("no-music-send").hidden = true; // the pages have changed
@@ -1504,10 +1509,12 @@ async function addFiles(files, from = "photo") {
         if (await isPdf(f)) {
           if (!$("scan-name").value.trim()) $("scan-name").value = name.replace(/\.pdf$/i, "");
           try {
+            // (Test switch ?nodrawing: staves found by segnet, as before.)
+            const drawings = new URLSearchParams(location.search).has("nodrawing") ? [] : await pdfDrawings(await f.arrayBuffer());
             await pdfPages(f, async (blob, n, count) => {
               if (mine !== scan) throw new Stopped();
               setPageStatus(`Opening ${name}: page ${n} of ${count}`);
-              await addPage(blob, "PDF", mine);
+              await addPage(blob, "PDF", mine, drawings[n - 1]);
             });
           } catch (e) {
             if (!(e instanceof Stopped)) problems.push(`Couldn't open ${name}: ${e.message}`);
@@ -1564,6 +1571,7 @@ async function rotatePage(p) {
   delete p.layout;
   delete p.parts;
   delete p.classes;
+  delete p.drawing; // drawn upright
   forgetHints(s, s.pages.indexOf(p), false);
   delete s.settings.systemsChecked;
   URL.revokeObjectURL(p.url);
@@ -1649,14 +1657,15 @@ async function pagePixels(blob, page) {
 let requestId = 0;
 // systems: the user's systems for this page ([top, bottom] ranges), if fixed.
 // classes: the page's segmentation from layoutPage, so it isn't worked out twice.
-function recognisePage(image, systems, classes) {
-  return ask({ type: "recognise", image, systems: systems?.length ? JSON.stringify(systems) : "", classes }, [image]);
+// drawing: a PDF page's drawing (pdf-drawing.js): its staves without segnet.
+function recognisePage(image, systems, classes, drawing) {
+  return ask({ type: "recognise", image, systems: systems?.length ? JSON.stringify(systems) : "", classes, drawing }, [image]);
 }
 
 // The page's systems before reading any staff: { systems: per system its
 // staves' [x0, y0, x1, y1] on the photo, classes }.
-function layoutPage(image, systems) {
-  return ask({ type: "layout", image, systems: systems?.length ? JSON.stringify(systems) : "" }, [image]);
+function layoutPage(image, systems, drawing) {
+  return ask({ type: "layout", image, systems: systems?.length ? JSON.stringify(systems) : "", drawing }, [image]);
 }
 
 function ask(msg, transfer) {
@@ -1736,7 +1745,7 @@ async function splitPage(s, i, x) {
   track("spread-split");
   renderPages();
   // The photos are stored already: the two halves now (and the music read so far, by page).
-  if (s.id && !s.rereading) await db.update(s.id, { images: s.pages.map((q) => q.blob), pages: s.pages.map((q) => q.xml ?? null), found: foundLayouts(s) }).catch(() => {});
+  if (s.id && !s.rereading) await db.update(s.id, { images: s.pages.map((q) => q.blob), pages: s.pages.map((q) => q.xml ?? null), found: foundLayouts(s), drawings: s.pages.map((q) => q.drawing ?? null) }).catch(() => {});
   return true;
 }
 const splitNote = (s) => (s.splitNotes?.length ? ` ${s.splitNotes.join(" ")}` : "");
@@ -1762,7 +1771,7 @@ async function checkSystems(s, stopped) {
       if (!s.pages[i].layout) {
         try {
           finderRan = true;
-          const r = await Promise.race([layoutPage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i]), stopped]);
+          const r = await Promise.race([layoutPage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], s.pages[i].drawing), stopped]);
           s.pages[i].layout = r.systems;
           s.pages[i].parts = r.parts;
           s.pages[i].classes = r.classes;
@@ -1922,6 +1931,9 @@ async function readScan() {
   if (reading || scan.done) return;
   reading = true;
   const s = scan; // this read's scan, whatever opens meanwhile
+  // A saved scan's PDF drawings (scanEntry) back on their pages.
+  s.settings.drawings?.forEach((d, i) => d && s.pages[i] && (s.pages[i].drawing ??= d));
+  delete s.settings.drawings;
   $("no-music-send").hidden = true;
   $("scan").classList.add("reading");
   $("recognise").textContent = "Stop reading";
@@ -1971,7 +1983,7 @@ async function readScan() {
       try {
         const classes = s.pages[i].classes;
         s.pages[i].classes = null;
-        s.pages[i].xml = await Promise.race([recognisePage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], classes), stopped]);
+        s.pages[i].xml = await Promise.race([recognisePage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], classes, s.pages[i].drawing), stopped]);
       } catch (e) {
         // A cover or words-only page: leave it out and read the rest (unless
         // it's the only page left, when the error is the answer).

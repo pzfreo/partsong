@@ -15,6 +15,7 @@ const SHELL_FILES = [
   "db.js",
   "orient.js",
   "pdf-pages.js",
+  "pdf-drawing.js",
   "share.js",
   "audio.js",
   "styles.css",

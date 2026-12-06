@@ -23,4 +23,7 @@ done
 # homr-rs's host side of the worker pool, from the same revision.
 homr=$(dirname "$(cargo metadata --format-version 1 | python3 -c 'import json,sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"]=="homr-rs"))')")
 cp "$homr/tools/encoder_pool.mjs" "$homr/tools/encoder_worker.mjs" "$homr/tools/encoder_gpu.mjs" "$homr/tools/encoder_gpu_math.mjs" "$homr/tools/encoder_gpu_kernels.mjs" ../omr/
+# copyist's reading of a PDF's drawing (pdf-drawing.js), from pdf-rs.
+(cd ../pdf-rs && RUSTFLAGS="-C target-feature=+simd128" cargo build --release --target wasm32-unknown-unknown)
+cp ../pdf-rs/target/wasm32-unknown-unknown/release/partsong_pdf.wasm ../omr/partsong_pdf.wasm
 ls -l ../omr/*.wasm

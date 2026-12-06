@@ -12,6 +12,7 @@
 //! Errors return -1 with the message in msg (homr's own messages, e.g. "No
 //! staffs found").
 
+pub mod drawn;
 pub mod layout;
 pub mod staffs;
 
@@ -105,9 +106,41 @@ impl Page {
         // preprocess(), keeping the cropped size: positions map back through it
         let (cropped, crop) = autocrop(&bgr);
         let gray = clahe(&bgr_to_gray(&resize_image(&cropped)));
+        Page::with(gray, (cropped.h, cropped.w), crop, user_ranges, shrink)
+    }
+
+    /// A program-made PDF's page (bgr: the page rendered whole), its staffs
+    /// from the PDF's drawing (drawn.rs) instead of segnet. Err when the
+    /// drawing doesn't lie on the picture or gives no staffs: read it with
+    /// segnet then.
+    pub fn open_drawn(bgr: Bgr, user_ranges: Vec<(f64, f64)>, shrink: f64, d: &drawn::Drawing) -> Result<Page, String> {
+        let k = bgr.w as f64 / d.width; // pixels per point
+        let (cropped, crop) = autocrop(&bgr);
+        drop(bgr);
+        let pre = bgr_to_gray(&resize_image(&cropped));
+        let (h, w) = (pre.h, pre.w);
+        let (sx, sy) = (w as f64 / cropped.w as f64, h as f64 / cropped.h as f64);
+        let to = |x: f64, y: f64| ((x * k - crop.0 as f64) * sx, (y * k - crop.1 as f64) * sy);
+        let ink = |x: i64, y: i64| pre.data[y as usize * w + x as usize] < 170;
+        if !drawn::on_the_page(d, &ink, h, w, &to) {
+            return Err("the drawing isn't on the page".into());
+        }
+        let classes = drawn::paint(d, &ink, h, w, &to, k * sx);
+        let gray = clahe(&pre);
+        drop(pre);
+        let mut page = Page::with(gray, (cropped.h, cropped.w), crop, user_ranges, shrink);
+        let m = postprocess(masks(&classes, h, w), &mut page.gray);
+        drop(classes);
+        page.mapping = Some(PageMapping { cropped: page.cropped, preprocessed: (h, w), crop: (crop.0 as f64, crop.1 as f64) });
+        let pm = PageMasks { h, w, notehead: &m.notehead, symbols: &m.symbols, staff: &m.staff, clefs_keys: &m.clefs_keys, stem_rests: &m.stems_rest };
+        page.multi = drawn::systems(d, &pm, &to)?;
+        Ok(page)
+    }
+
+    fn with(gray: Gray, cropped: (usize, usize), crop: (usize, usize), user_ranges: Vec<(f64, f64)>, shrink: f64) -> Page {
         let origins = tile_origins(gray.h, gray.w);
         Page {
-            cropped: (cropped.h, cropped.w),
+            cropped,
             crop,
             gray,
             origins,
@@ -298,13 +331,7 @@ pub extern "C" fn buf_ptr() -> *const f32 {
     BUF.with(|b| b.borrow().as_ptr())
 }
 
-/// The page as RGBA pixels, from alloc(w * h * 4): the reader takes them over
-/// (no dealloc), and turns them into BGR in place, not into a second copy of
-/// the photo (36 MB for a phone's 12 MP). photo_w: the photo's width, when the
-/// app sent a smaller copy (positions are given on the photo), else w or 0.
-/// systems: (top, bottom, top, bottom, ...) as f64s, the user's systems if fixed.
-#[no_mangle]
-pub unsafe extern "C" fn page_open(rgba: *mut u8, w: usize, h: usize, systems: *const f64, n_systems: usize, photo_w: usize) -> i32 {
+unsafe fn take_page(rgba: *mut u8, w: usize, h: usize, systems: *const f64, n_systems: usize, photo_w: usize) -> (Bgr, Vec<(f64, f64)>, f64) {
     let n = w * h;
     let mut data = Vec::from_raw_parts(rgba, n * 4, n * 4);
     for i in 0..n {
@@ -314,10 +341,48 @@ pub unsafe extern "C" fn page_open(rgba: *mut u8, w: usize, h: usize, systems: *
     data.truncate(n * 3);
     let shrink = if photo_w > w { w as f64 / photo_w as f64 } else { 1.0 };
     let ranges = if n_systems > 0 { std::slice::from_raw_parts(systems, n_systems * 2).chunks_exact(2).map(|c| (c[0], c[1])).collect() } else { vec![] };
-    let page = Page::open(Bgr { w, h, data }, ranges, shrink);
+    (Bgr { w, h, data }, ranges, shrink)
+}
+
+/// The page as RGBA pixels, from alloc(w * h * 4): the reader takes them over
+/// (no dealloc), and turns them into BGR in place, not into a second copy of
+/// the photo (36 MB for a phone's 12 MP). photo_w: the photo's width, when the
+/// app sent a smaller copy (positions are given on the photo), else w or 0.
+/// systems: (top, bottom, top, bottom, ...) as f64s, the user's systems if fixed.
+#[no_mangle]
+pub unsafe extern "C" fn page_open(rgba: *mut u8, w: usize, h: usize, systems: *const f64, n_systems: usize, photo_w: usize) -> i32 {
+    let (bgr, ranges, shrink) = take_page(rgba, w, h, systems, n_systems, photo_w);
+    let page = Page::open(bgr, ranges, shrink);
     let n = page.tiles();
     PAGE.with(|p| *p.borrow_mut() = Some(page));
     n as i32
+}
+
+/// page_open for a program-made PDF's page, with its drawing (drawn.rs's
+/// Drawing::parse, n f64s at drawing): its staffs are found from that, so no
+/// tiles, page_segment or segnet. 0: done (page_layout and page_step follow);
+/// -1: not usable (why in msg); the pixels are let go, so the worker copies
+/// them in again for page_open.
+#[no_mangle]
+pub unsafe extern "C" fn page_open_drawn(rgba: *mut u8, w: usize, h: usize, systems: *const f64, n_systems: usize, photo_w: usize, drawing: *const f64, n: usize) -> i32 {
+    let d = match drawn::Drawing::parse(std::slice::from_raw_parts(drawing, n)) {
+        Ok(d) => d,
+        Err(e) => {
+            set_msg(e);
+            return -1;
+        }
+    };
+    let (bgr, ranges, shrink) = take_page(rgba, w, h, systems, n_systems, photo_w);
+    match Page::open_drawn(bgr, ranges, shrink, &d) {
+        Ok(page) => {
+            PAGE.with(|p| *p.borrow_mut() = Some(page));
+            0
+        }
+        Err(e) => {
+            set_msg(e);
+            -1
+        }
+    }
 }
 
 #[no_mangle]
