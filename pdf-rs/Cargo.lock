@@ -102,6 +102,7 @@ dependencies = [
 [[package]]
 name = "fm-score"
 version = "0.1.0"
+source = "git+https://github.com/pzfreo/copyist?rev=a8df335ee701f01b0d3e18cfe702f8b138be446c#a8df335ee701f01b0d3e18cfe702f8b138be446c"
 dependencies = [
  "roxmltree",
 ]
@@ -109,6 +110,7 @@ dependencies = [
 [[package]]
 name = "fm-transcribe"
 version = "0.1.0"
+source = "git+https://github.com/pzfreo/copyist?rev=a8df335ee701f01b0d3e18cfe702f8b138be446c#a8df335ee701f01b0d3e18cfe702f8b138be446c"
 dependencies = [
  "anyhow",
  "fm-score",
@@ -117,6 +119,7 @@ dependencies = [
 [[package]]
 name = "fm-vector"
 version = "0.1.0"
+source = "git+https://github.com/pzfreo/copyist?rev=a8df335ee701f01b0d3e18cfe702f8b138be446c#a8df335ee701f01b0d3e18cfe702f8b138be446c"
 dependencies = [
  "fm-transcribe",
  "hayro-font",

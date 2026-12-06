@@ -9,7 +9,8 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-fm-vector = { path = "../../ext/copyist/crates/fm-vector" }
+# copyist with its drawing exported (layout_json) and two reading fixes, on its fork
+fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "a8df335ee701f01b0d3e18cfe702f8b138be446c" }
 
 [profile.release]
 opt-level = 3
