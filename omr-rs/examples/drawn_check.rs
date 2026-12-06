@@ -45,12 +45,14 @@ fn main() {
     });
     let mut runs: Vec<(&str, Result<Page, String>, u128)> = Vec::new();
     let t = Instant::now();
+    if std::env::var_os("DRAWN_ONLY").is_none() {
     let net = Segnet::from_onnx(&fs::read(&a[3]).unwrap()).unwrap();
     let mut page = Page::open(read_ppm(&a[1]), vec![], 1.0);
     let classes: Vec<Vec<u8>> = (0..page.tiles()).map(|i| net.classes(&page.tile(i)).unwrap()).collect();
     assert!(classes.iter().all(|c| c.len() == WIN * WIN));
     let r = page.segment(&classes).map(|_| page);
     runs.push(("segnet", r, t.elapsed().as_millis()));
+    }
     if let Some(d) = &drawing {
         let t = Instant::now();
         let r = Page::open_drawn(read_ppm(&a[1]), vec![], 1.0, d);

@@ -126,14 +126,15 @@ impl Page {
             return Err("the drawing isn't on the page".into());
         }
         let classes = drawn::paint(d, &ink, h, w, &to, k * sx);
+        let multi = drawn::systems(d, &ink, &to)?;
         let gray = clahe(&pre);
         drop(pre);
         let mut page = Page::with(gray, (cropped.h, cropped.w), crop, user_ranges, shrink);
         let m = postprocess(masks(&classes, h, w), &mut page.gray);
         drop(classes);
         page.mapping = Some(PageMapping { cropped: page.cropped, preprocessed: (h, w), crop: (crop.0 as f64, crop.1 as f64) });
-        let pm = PageMasks { h, w, notehead: &m.notehead, symbols: &m.symbols, staff: &m.staff, clefs_keys: &m.clefs_keys, stem_rests: &m.stems_rest };
-        page.multi = drawn::systems(d, &pm, &to)?;
+        drop(m);
+        page.multi = multi;
         Ok(page)
     }
 

@@ -37,9 +37,11 @@ function pack(page) {
     const k = page.systems.findIndex((tops) => tops.some((t) => Math.abs(t - s.lines[0]) < 0.5));
     return k < 0 ? page.systems.length + page.staves.indexOf(s) : k; // not in one: a system of its own
   };
-  const out = [page.width, page.staves.length, page.glyphs.length, page.vlines.length];
+  // A bracket drawn as a filled shape (Finale) counts as an upright line, as a thick one.
+  const vlines = [...page.vlines, ...page.beams.filter(([x0, y0, x1, y1]) => x1 - x0 < 6 && y1 - y0 > 20).map(([x0, y0, x1, y1]) => [(x0 + x1) / 2, y0, y1, x1 - x0])];
+  const out = [page.width, page.staves.length, page.glyphs.length, vlines.length];
   for (const s of page.staves) out.push(...s.lines, s.left, s.right, systemOf(s));
   for (const g of page.glyphs) out.push(KINDS[g.kind] ?? 0, g.code, g.x0, g.x1, g.y, g.size);
-  for (const v of page.vlines) out.push(...v);
+  for (const v of vlines) out.push(...v);
   return Float64Array.from(out);
 }

@@ -6,8 +6,7 @@
 //! paint_page, Dec 2026): as segnet or better (Mysteries' twelve staves found
 //! where segnet found ten), in milliseconds instead of segnet's seconds.
 
-use homr_rs::braces::{multi_staffs, MultiStaff};
-use homr_rs::page::PageMasks;
+use homr_rs::braces::{merge_staffs, MultiStaff};
 use homr_rs::staff::{Staff, StaffPoint};
 
 // homr's classes
@@ -219,53 +218,69 @@ pub fn on_the_page(d: &Drawing, ink: &dyn Fn(i64, i64) -> bool, h: usize, w: usi
     all > 0 && inked as f64 >= 0.8 * all as f64
 }
 
-/// The page's staffs as the PDF draws them, grouped by homr's own rule (a
-/// piano's grand staff), then joined into the PDF's systems.
-pub fn systems(d: &Drawing, m: &PageMasks, to: &dyn Fn(f64, f64) -> (f64, f64)) -> Result<Vec<MultiStaff>, String> {
-    let staffs: Vec<Staff> = d
-        .staves
-        .iter()
-        .map(|s| {
-            let (x0, _) = to(s.left, s.lines[0]);
-            let (x1, _) = to(s.right, s.lines[0]);
-            let ys: Vec<f64> = s.lines.iter().map(|&y| to(0.0, y).1).collect();
-            let mut grid = Vec::new();
-            let mut x = x0.ceil();
-            while x <= x1 {
-                grid.push(StaffPoint { x, y: ys.clone(), angle: 0.0 });
-                x += 10.0;
+/// The page's staffs as the PDF draws them, in the PDF's systems. Which two
+/// make a grand staff is decided here, not by homr's rule (multi_staffs),
+/// which takes any tall mark at the left for a brace: a choir's bracket made
+/// Soprano/Alto and Tenor/Bass one piano part, and the organ two ('Tis God
+/// that girds my armour on, Sibelius). Staves under a bracket (a thick line or
+/// filled shape just left of them) are parts of their own; two staves outside
+/// one with ink between them just left of their start (a brace, which these
+/// PDFs draw as a shape copyist doesn't give) are a grand staff. Tried on
+/// the corpus PDFs and the hymn: every system and grand staff as printed.
+pub fn systems(d: &Drawing, ink: &dyn Fn(i64, i64) -> bool, to: &dyn Fn(f64, f64) -> (f64, f64)) -> Result<Vec<MultiStaff>, String> {
+    let mut order: Vec<usize> = (0..d.staves.len()).collect();
+    order.sort_by(|&a, &b| (d.staves[a].system, d.staves[a].lines[0]).partial_cmp(&(d.staves[b].system, d.staves[b].lines[0])).unwrap());
+    let staff = |s: &Stave| -> Result<Staff, String> {
+        let (x0, _) = to(s.left, s.lines[0]);
+        let (x1, _) = to(s.right, s.lines[0]);
+        let ys: Vec<f64> = s.lines.iter().map(|&y| to(0.0, y).1).collect();
+        let mut grid = Vec::new();
+        let mut x = x0.ceil();
+        while x <= x1 {
+            grid.push(StaffPoint { x, y: ys.clone(), angle: 0.0 });
+            x += 10.0;
+        }
+        Staff::from_grid(grid)
+    };
+    let sp = |s: &Stave| (s.lines[4] - s.lines[0]) / 4.0;
+    let bracketed = |a: &Stave, b: &Stave| {
+        let u = sp(a);
+        // (any straight line: a brace is a curve; the system's own line, at
+        // the staves' start, isn't before it)
+        d.vlines.iter().any(|&[x, y0, y1, _]| x < a.left.min(b.left) - 1.5 && x > a.left.min(b.left) - 3.0 * u && y0 <= a.lines[0] + u && y1 >= b.lines[4] - u)
+    };
+    let braced = |a: &Stave, b: &Stave| {
+        let u = sp(a);
+        let left = a.left.min(b.left);
+        let y = (a.lines[4] + b.lines[0]) / 2.0;
+        let (px0, py) = to(left - 3.0 * u, y);
+        let (px1, _) = to(left - 1.0, y);
+        (px0.round() as i64..=px1.round() as i64).any(|x| (-2..=2).any(|dy| x >= 0 && py as i64 + dy >= 0 && ink(x, py.round() as i64 + dy)))
+    };
+    let mut out: Vec<MultiStaff> = Vec::new();
+    let mut i = 0;
+    while i < order.len() {
+        let s = &d.staves[order[i]];
+        if out.is_empty() || i == 0 || d.staves[order[i - 1]].system != s.system {
+            out.push(MultiStaff { staffs: vec![], grand: vec![] });
+        }
+        let next = order.get(i + 1).map(|&k| &d.staves[k]).filter(|n| n.system == s.system);
+        let m = out.last_mut().unwrap();
+        match next {
+            Some(n) if !bracketed(s, n) && braced(s, n) => {
+                m.staffs.push(merge_staffs(&staff(s)?, &staff(n)?)?);
+                m.grand.push(true);
+                i += 2;
             }
-            Staff::from_grid(grid)
-        })
-        .collect::<Result<_, _>>()?;
-    if staffs.is_empty() {
+            _ => {
+                m.staffs.push(staff(s)?);
+                m.grand.push(false);
+                i += 1;
+            }
+        }
+    }
+    if out.is_empty() {
         return Err("No staffs found".into());
     }
-    let multi = multi_staffs(&staffs, m.symbols, m.staff, m.h, m.w)?;
-    // each system's span on the page (its staves' top lines)
-    let n = d.staves.iter().map(|s| s.system + 1).max().unwrap_or(0);
-    let mut spans = vec![(f64::INFINITY, f64::NEG_INFINITY); n];
-    for s in &d.staves {
-        let y = to(0.0, s.lines[0]).1;
-        let sp = &mut spans[s.system];
-        *sp = (sp.0.min(y - 5.0), sp.1.max(y + 5.0));
-    }
-    let which = |ms: &MultiStaff| {
-        let y = ms.staffs[0].min_y;
-        spans.iter().position(|&(a, b)| y >= a && y <= b)
-    };
-    let mut joined: Vec<MultiStaff> = Vec::new();
-    let mut last: Option<usize> = None;
-    for ms in multi {
-        let k = which(&ms);
-        match (joined.last_mut(), k.is_some() && k == last) {
-            (Some(j), true) => {
-                j.staffs.extend(ms.staffs);
-                j.grand.extend(ms.grand);
-            }
-            _ => joined.push(ms),
-        }
-        last = k;
-    }
-    Ok(joined)
+    Ok(out)
 }
