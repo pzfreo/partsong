@@ -45,10 +45,19 @@ const VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
 // got a newer script: GitHub Pages ignores ?v=, so the service worker can keep
 // a newer app.js under an old version's name. The old page lacks the newer
 // script's elements and the app broke on opening (2 and 7 Dec). Drop that copy
-// and load again, once a tab: the cache has the current page by then.
+// and load again, once a tab: usually the page comes fresh then (on a slow
+// network the cache may still have the old one: counted "still mixed").
 const BUILT = "dev";
-if (BUILT !== "dev" && VERSION !== BUILT && !sessionStorage.getItem("version-reload")) {
-  sessionStorage.setItem("version-reload", `${VERSION} got ${BUILT}`);
+const firstVersionReload = () => {
+  try {
+    if (sessionStorage.getItem("version-reload")) return false;
+    sessionStorage.setItem("version-reload", `${VERSION} got ${BUILT}`);
+    return true;
+  } catch {
+    return false; // no storage: no way to stop a loop, so no reload
+  }
+};
+if (BUILT !== "dev" && VERSION !== BUILT && firstVersionReload()) {
   try {
     for (const n of await caches.keys()) await (await caches.open(n)).delete(import.meta.url);
   } catch {}
@@ -119,6 +128,16 @@ const noteAction = (what) => {
   actions.push([Date.now(), String(what).slice(0, 60)]);
   if (actions.length > 12) actions.shift();
 };
+// A reload for an old page with a newer script (see BUILT), counted once a tab
+// with whether it mended it; early, so a page that's still mixed counts before
+// it breaks. (Reading storage throws where the browser blocks site data.)
+try {
+  const r = sessionStorage.getItem("version-reload");
+  if (r && !r.endsWith(" counted")) {
+    sessionStorage.setItem("version-reload", `${r} counted`);
+    track(`version-reload (${deviceKind}): ${VERSION === BUILT ? "mended" : "still mixed"}`);
+  }
+} catch {}
 const recentActions = () => actions.map(([t, a]) => `${a} ${Math.round((Date.now() - t) / 1000)}s`).join(", ");
 document.addEventListener("click", (e) => {
   // Only ids: an element's text could be a score's title, which is never sent.
@@ -1101,16 +1120,6 @@ function track(name, title = name, tries = 30) {
     return;
   }
   if (tries > 0) setTimeout(() => track(name, title, tries - 1), 500);
-}
-
-// A reload for an old page with a newer script (see BUILT), counted once a tab
-// with whether it mended it.
-{
-  const r = sessionStorage.getItem("version-reload");
-  if (r && !r.endsWith(" counted")) {
-    sessionStorage.setItem("version-reload", `${r} counted`);
-    track(`version-reload (${deviceKind}): ${VERSION === BUILT ? "mended" : "still mixed"}`);
-  }
 }
 
 // Whether people come back: once a day, on opening, how many different days
