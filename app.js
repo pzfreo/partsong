@@ -1484,6 +1484,9 @@ async function addPage(image, from, mine, drawing) {
   return true;
 }
 
+// A page's music as copyist wrote it (its MusicXML's software).
+const COPYIST_XML = /<software>fermata/;
+
 // A PDF read through by copyist (pdf-drawing.js): its pages' music is there
 // already, so Read music has nothing to read on them (no models, no waiting).
 // A page with no music on it (a cover) is left out, as the reader leaves one out.
@@ -3875,9 +3878,12 @@ $("read-again").onclick = () => {
   if (reading) return show("scan");
   // Parts switched off are saved by their place in the parts list, which a new
   // reading can change: go back to the default (the piano off).
-  const { id, created, title, images, pages: _pages, pending: _pending, excluded: _excluded, ...settings } = liveEntry(current);
+  const { id, created, title, images, pages, pending: _pending, excluded: _excluded, ...settings } = liveEntry(current);
   prepared = preparedAudio = null;
-  loadScan(images, [], id, created, title);
+  // A PDF copyist read (pdf-drawing.js) would read the same again, from its
+  // drawing: its pages are kept, and the read is done at once.
+  const byCopyist = pages.length && pages.every((x) => COPYIST_XML.test(x ?? ""));
+  loadScan(images, byCopyist ? pages : [], id, created, title);
   // Its systems are shown to check again, with any you fixed before.
   scan.settings = { ...settings, systemsChecked: false };
   scan.rereading = true;

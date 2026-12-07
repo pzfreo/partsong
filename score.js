@@ -46,8 +46,16 @@ export function parsePage(xmlText, { restaff = true } = {}) {
   // A part's name, from an imported file ("Cantus", "Alto"); the reader names
   // every part "Voice" or "Piano", which says nothing.
   const partNames = new Map([...doc.querySelectorAll("score-part")].map((sp) => [sp.id, sp.querySelector("part-name")?.textContent.trim() ?? ""]));
+  // copyist (a PDF read from its drawing, pdf-drawing.js) says which parts are
+  // sung and which played: "voice" or "keyboard", used with the names it read
+  // off the page (namedLines).
+  const copyist = /^fermata/.test(doc.querySelector("encoding > software")?.textContent ?? "");
+  const kinds = new Map(
+    [...doc.querySelectorAll("score-part")].map((sp) => [sp.id, copyist ? /^(voice|keyboard)/.exec(sp.querySelector("instrument-sound")?.textContent ?? "")?.[1] ?? null : null]),
+  );
   const parts = [...doc.querySelectorAll("score-partwise > part")].map((part) => {
     const name = partNames.get(part.id);
+    const kind = kinds.get(part.id);
     let divisions = 1;
     let staves = 1;
     let timeLength = 4;
@@ -127,7 +135,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
       if (lowers.size) [staves, restaffed] = [2, true];
     }
     for (let staff = 1; staff <= staves; staff++) placeNoteheads(measures, staff);
-    return { staves, measures, clef, restaffed, name: name && !/^(Voice|Piano)$/.test(name) ? name : "" };
+    return { staves, measures, clef, restaffed, kind, name: name && !/^(Voice|Piano)$/.test(name) ? name : "" };
   });
   return { title, parts };
 }
@@ -596,6 +604,7 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
       info.staves = Math.max(info.staves, part.staves);
       info.restaffed ||= !!part.restaffed;
       info.name ||= part.name;
+      info.kind ||= part.kind;
       info.order.push(idx / Math.max(1, page.parts.length - 1));
       partInfo.set(part.key, info);
     });
@@ -742,6 +751,16 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
     }
     built.push({ info, partLines });
   }
+  // Parts copyist read with the names printed on them ("S. A.", "T. B.",
+  // "Org."): each line named, the keyboard's as accompaniment. Not numbered
+  // by staff after (which would call them Part 1, Part 2...).
+  const printed = namedLines(built);
+  if (printed) {
+    printed.forEach((l, i) => (l.id = i));
+    const systems = findSystems(measures, printed, staffBoxes);
+    barAreas(systems);
+    return { title: pages.find((p) => p.title)?.title || "", measures, lines: printed, systems, length: t, numbered: null, partsVary: false };
+  }
   // Separate one-staff vocal parts with a two-staff part (a piano reduction or
   // accompaniment): name the voices, and mark the piano lines so they don't
   // double the voices by default.
@@ -780,6 +799,36 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
   if (numbered?.lines) systems = findSystems(measures, numbered.lines, staffBoxes, { scoped: true });
   barAreas(systems);
   return { title: pages.find((p) => p.title)?.title || "", measures, lines: numbered?.lines ?? lines, systems, length: t, numbered: numbered?.by ?? null, partsVary: !!numbered?.vary };
+}
+
+// The lines of parts copyist read (parsePage: kind), named by the names
+// printed on the music, where every part has one this knows: a sung part's
+// each voice ("S. A.": Soprano, then Alto, as its lines come; "B." divided:
+// Bass 1 and Bass 2), a keyboard's
+// as accompaniment. null otherwise: where the page names no part, copyist
+// says "Voice" or "Piano", and a piano then is only its guess (Medinaceli's
+// tenor and bass staves).
+const VOICE_NAMES = { s: "Soprano", sop: "Soprano", soprano: "Soprano", a: "Alto", alt: "Alto", alto: "Alto", t: "Tenor", ten: "Tenor", tenor: "Tenor", b: "Bass", bass: "Bass", bar: "Baritone", baritone: "Baritone" };
+const KEYBOARD_NAMES = { org: "Organ", organ: "Organ", pno: "Piano", pf: "Piano", piano: "Piano" };
+function namedLines(built) {
+  if (!built.length || !built.every((b) => b.info.kind)) return null;
+  const out = [];
+  for (const { info, partLines } of built) {
+    const words = info.name.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    if (info.kind === "keyboard") {
+      const name = words.length === 1 && KEYBOARD_NAMES[words[0]];
+      if (!name) return null;
+      out.push(...partLines.map((l, i) => ({ ...l, label: partLines.length > 1 ? `${name} ${i + 1}` : name, fixedLabel: true, accompaniment: true })));
+    } else {
+      const names = words.map((w) => VOICE_NAMES[w]);
+      if (!names.length || !names.every(Boolean)) return null;
+      // one voice divided ("B.": Bass 1 and Bass 2)
+      if (names.length === 1 && partLines.length > 1) out.push(...partLines.map((l, i) => ({ ...l, label: `${names[0]} ${i + 1}`, fixedLabel: true })));
+      else if (names.length === partLines.length) out.push(...partLines.map((l, i) => ({ ...l, label: names[i], fixedLabel: true })));
+      else return null;
+    }
+  }
+  return out.some((l) => !l.accompaniment) ? out : null;
 }
 
 // The parts, numbered from the top of the page. The reader doesn't read the
