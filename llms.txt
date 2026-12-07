@@ -4,7 +4,7 @@
 
 Key facts:
 
-- Runs in the browser on Android phones, iPhones, iPads and computers. Reading music works best on Android and computers; on iPhones and iPads, scores shared from Partsong open and play reliably, and reading is less reliable.
+- Runs in the browser on Android phones, iPhones, iPads and computers. Reading music can take longer on iPhones and iPads, because Safari gives web pages less memory; scores shared from Partsong open and play straight away everywhere.
 - Reads printed choral music: hymns, anthems, carols, part-songs, motets. Not handwritten music.
 - Built for complex choral layouts as well as simple ones: it shows the lines of music (systems) it found so the singer can correct them, and the singer can mark their part on the music where the layout changes or two voices share a staff.
 - Practice controls: the other parts' volume, tempo, looping a range of bars, the part's octave (for tenors reading a treble clef with an 8).
