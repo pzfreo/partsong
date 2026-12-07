@@ -55,15 +55,17 @@ function pack(page) {
 // a phone, and with no models to download. Everything else goes to the reader.
 
 // The PDF's drawing (as pdfDrawings) and, when copyist reads it through, its
-// reading (for pageXml once the pages' pictures are made). Never throws.
+// reading (for pageXml once the pages' pictures are made), and why not when
+// it doesn't (for the usage counts). Never throws.
 export async function pdfReading(bytes) {
   // (A PDF this big is a scan's pictures: copyist would only hold it in
   // memory twice more, where a phone has none to spare.)
-  if (bytes.byteLength > MAX_BYTES) return { drawings: [], read: null };
+  if (bytes.byteLength > MAX_BYTES) return { drawings: [], read: null, why: "too big" };
   const drawings = await pdfDrawings(bytes);
   let read = null;
   // no page drawn with staves (a scan): nothing for copyist to read
-  if (!drawings.some(Boolean)) return { drawings, read };
+  if (!drawings.some(Boolean)) return { drawings, read, why: "no staves drawn" };
+  let why = "";
   try {
     const rs = (await WebAssembly.instantiate(await module, {})).exports;
     const p = rs.alloc(bytes.byteLength);
@@ -71,11 +73,19 @@ export async function pdfReading(bytes) {
     const ok = rs.read(p, bytes.byteLength) === 0;
     const text = new TextDecoder().decode(new Uint8Array(rs.memory.buffer, rs.msg_ptr(), rs.msg_len()));
     if (ok) read = JSON.parse(text);
+    if (read && read.unread !== 0) why = `bars unread: ${group(read.unread / Math.max(1, read.bars.length + read.unread))}`;
+    else if (!read) why = "copyist failed";
     if (read?.unread !== 0) read = null;
   } catch {
     read = null;
+    why = "copyist failed";
   }
-  return { drawings, read };
+  return { drawings, read, why };
+}
+
+// a share in broad groups, for a count
+function group(f) {
+  return f < 0.05 ? "under 5%" : f < 0.25 ? "5–25%" : f < 0.5 ? "25–50%" : "half or more";
 }
 
 // copyist's MusicXML split into its pages, each as Partsong's reader writes

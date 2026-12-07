@@ -1493,19 +1493,22 @@ const COPYIST_XML = /<software>fermata/;
 // cover and reads a page copyist can't (a scan in among the drawn pages).
 // A page turned while the PDF opened is no longer the page copyist read.
 function useReading(mine, added, read, widths) {
-  if (mine !== scan) return;
+  if (mine !== scan) return 0;
   let xmls = null;
   try {
     xmls = pageXml(read, widths);
   } catch {}
-  if (!xmls || xmls.every((x) => !x)) return;
+  if (!xmls || xmls.every((x) => !x)) return 0;
+  let n = 0;
   added.forEach(({ page, blob }, i) => {
     if (xmls[i] && page.blob === blob && scan.pages.includes(page)) {
       page.xml = xmls[i];
       page.byCopyist = true;
+      n++;
     }
   });
   renderPages();
+  return n;
 }
 
 // Why a picked file can't be used, in words a user can act on.
@@ -1536,7 +1539,7 @@ async function addFiles(files, from = "photo") {
             // (Test switches: ?nodrawing, staves found by segnet and read by
             // the reader, as before; ?nocopyist, read by the reader.)
             const q = new URLSearchParams(location.search);
-            const { drawings, read } = q.has("nodrawing") ? { drawings: [] } : await pdfReading(await f.arrayBuffer());
+            const { drawings, read, why } = q.has("nodrawing") ? { drawings: [] } : await pdfReading(await f.arrayBuffer());
             const added = [];
             const widths = [];
             await pdfPages(f, async (blob, n, count, w, h) => {
@@ -1545,7 +1548,10 @@ async function addFiles(files, from = "photo") {
               if (await addPage(blob, "PDF", mine, drawings[n - 1])) added.push({ page: scan.pages.at(-1), blob: scan.pages.at(-1).blob });
               widths.push(Math.round(w * Math.min(1, 4200 / Math.max(w, h)))); // as normalise() gives it to the reader
             });
-            if (read && !q.has("nocopyist") && added.length === read.pages.length) useReading(mine, added, read, widths);
+            const used = read && !q.has("nocopyist") && added.length === read.pages.length ? useReading(mine, added, read, widths) : 0;
+            // Which PDFs copyist reads, and why the others go to the reader:
+            // "pdf-open (iPhone v399): copyist", ": no staves drawn" (a scan)...
+            track(`pdf-open (${deviceTag}): ${used ? (used === added.length ? "copyist" : "copyist, some pages") : read ? "copyist, not used" : why || "not tried"}`);
           } catch (e) {
             if (!(e instanceof Stopped)) problems.push(`Couldn't open ${name}: ${e.message}`);
           }
@@ -2001,7 +2007,6 @@ async function readScan() {
     const t0 = performance.now();
     // Only a read of every page gives the time a whole score takes.
     fresh = s.pages.every((p) => !p.xml);
-    if (byCopyist) track("read-by-copyist", `${s.pages.length} page${s.pages.length === 1 ? "" : "s"}`);
     // Systems you've just fixed are read as they are; Read again shows them
     // to check (the reader may group them differently now).
     if (!s.settings.systemsChecked && needsReader) {
@@ -2046,6 +2051,10 @@ async function readScan() {
     setPageStatus(`Done in ${duration(secs)}`);
     track("read-ok", `${s.pages.length} page${s.pages.length === 1 ? "" : "s"}`);
     track(`read-ok (${deviceTag})${lowMemory ? ": low memory" : ""}`);
+    // which read it: copyist (a PDF from a notation program), the reader, or both
+    // (a page read again keeps copyist's reading, saved without the flag)
+    const copyists = s.pages.filter((p) => p.byCopyist || COPYIST_XML.test(p.xml ?? "")).length;
+    track(`read-by (${deviceTag}): ${copyists === s.pages.length ? "copyist" : copyists ? "copyist and homr" : "homr"}`);
     if (fresh && !s.settings.sample) countPages("ok", s.pages.length);
     if (!s.rereading && !s.settings.sample) countOutcome("ok"); // before countRead: who the singer was when this read started
     // The usual reader finished a whole read of the singer's own pages (not the sample, a reread or the end of a resumed one).
