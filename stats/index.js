@@ -36,7 +36,7 @@ async function allowed(request, env) {
 // Every path and event, day by day, for the last `days` days (UTC). Fetched a
 // week at a time: paging uses exclude_paths, and GoatCounter refuses the URL
 // after ~900 ids (a fortnight's worth). Weeks are kept a while (the current
-// one a few minutes) so reloading doesn't run into GoatCounter's rate limit.
+// one a few minutes, past ones 6 hours) so reloading doesn't run into GoatCounter's rate limit.
 async function goat(env, u) {
   let why;
   for (let t = 0; t < 4; t++) {
@@ -73,8 +73,10 @@ async function week(env, ctx, start, end, secs) {
 async function goatHits(env, ctx, days) {
   const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const byPath = new Map();
-  for (let w = 0; w < days / 7; w++) {
-    for (const h of await week(env, ctx, day(-7 * w - 6), day(-7 * w + 1), w ? 3600 : CACHE_SECS)) {
+  // Today, the period's full days before it, and the same number of days before
+  // those (for the comparison in the Coming back and Sharing tiles).
+  for (let w = 0; w < Math.ceil((2 * days + 1) / 7); w++) {
+    for (const h of await week(env, ctx, day(-7 * w - 6), day(-7 * w + 1), w ? 6 * 3600 : CACHE_SECS)) {
       const row = byPath.get(h.path) || { path: h.path, days: {} };
       // Only the week's own days: the next week's fetch ends at its first day, which
       // GoatCounter returns too (empty, or nearly), and that overwrote the real count.
@@ -103,6 +105,23 @@ function page(days, { start, hits }, problems) {
   const is = (p) => (path) => path === p;
   const starts = (p) => (path) => path.startsWith(p);
   const DAY3 = /^use: day (3|4–5|6–10|11–20|21–50|51\+)$/;
+
+  // Tiles that compare: the last `days` full days (to yesterday, so a part day
+  // doesn't count) against the `days` before them. Same weekdays in both, so
+  // weekly counts (regulars count on a device's first open of the week) compare fairly.
+  const back = (n) => new Date(Date.parse(dayList.at(-1)) - n * 864e5).toISOString().slice(0, 10);
+  const cur = Array.from({ length: days }, (_, i) => back(days - i));
+  const prev = Array.from({ length: days }, (_, i) => back(2 * days - i));
+  const sumIn = (test, list) => hits.filter((h) => test(h.path)).reduce((n, h) => n + list.reduce((m, d) => m + (h.days[d] || 0), 0), 0);
+  const short = (d) => new Date(d + "T12:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const period = (list) => `${short(list[0])}–${short(list.at(-1))}`;
+  // [name, test, first day counted, hover text, shown value (default: the count)]
+  const compare = (list) => `<div class="tiles">${list.map(([name, test, from, title, show]) => {
+    const n = sumIn(test, cur), p = sumIn(test, prev);
+    const was = prev.at(-1) < from ? "not counted before" : prev[0] < from ? `${p} before (counted from ${short(from)})` : !p ? `${p} before` : `${p} before · ${n >= p ? "+" : "−"}${Math.round((Math.abs(n - p) / p) * 100)}%`;
+    return `<div class="tile"${title ? ` title="${esc(title)}"` : ""}><div class="v">${show ? show(n) : n}</div><div class="l">${name}</div><div class="was">${was}</div></div>`;
+  }).join("")}</div>`;
+  const vs = `<p class="sub">${period(cur)}, against ${period(prev)} (full days, UTC)</p>`;
 
   // Day by day. A column is a count, with a bar scaled to its busiest day, or a
   // share of another count ("of"), with a bar out of 100 and the counts on hover.
@@ -172,38 +191,40 @@ function page(days, { start, hits }, problems) {
   <p class="note">Experienced: the device has read a score of its own and pressed play on one; new: not yet. Not the sample or reading again. A read ends read, failed, no music or gave up; it can restart or run out of memory on the way, so those are steps, not reads. Ended badly: failed, no music or gave up, of all reads that ended. From v372 (27 Nov); plays weren't stored before, so for the first weeks "new" includes some returning singers.</p>`;
 
   // Regular users: a device passes "use: day 2" and "use: day 3" once each.
-  const regular = `<div class="tiles">${[
-    ["New devices", sum(is("use: day 1"))],
-    ["Came back a 2nd day", sum(is("use: day 2"))],
-    ["Reached a 3rd day", sum(is("use: day 3"))],
-    ["Days used by devices on day 3+", sum((p) => DAY3.test(p))],
-    ["Regular devices", sum(is("use: regular this week"))],
-  ].map(([n, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${n}</div></div>`).join("")}</div>
-  <p class="note">Each device counts once a day; nothing links one device's days together. "Reached a 3rd day" counts each device once. Regular users active in the period lie between the busiest single day and the last figure. "Regular devices": a device used on 3+ days counts itself once in each calendar week (Monday to Sunday) it is opened in, so a period that doesn't run Monday to Sunday counts too few or too many at its ends, and browsers that block counting are missed. It starts from 26 Nov.</p>`;
+  const USE = "2026-11-04";
+  const regular = `${vs}${compare([
+    ["New devices", is("use: day 1"), USE],
+    ["Came back a 2nd day", is("use: day 2"), USE],
+    ["Reached a 3rd day", is("use: day 3"), USE],
+    ["Days used by devices on day 3+", (p) => DAY3.test(p), USE],
+    ["Regular devices", is("use: regular this week"), "2026-11-26"],
+  ])}
+  <p class="note">Each device counts once a day; nothing links one device's days together. "Reached a 3rd day" counts each device once. Regular users active in the period lie between the busiest single day and the last figure. "Regular devices": a device used on 3+ days counts itself once in each calendar week (Monday to Sunday) it is opened in, so compare a period with the one before it (same weekdays) rather than reading it alone, and browsers that block counting are missed. It starts from 26 Nov.</p>`;
 
   // Sharing: what reaches people, and whether it brings new devices (from v383/v384, 1 Dec).
   const tiles = (list) => `<div class="tiles">${list.map(([n, v, t]) => `<div class="tile"${t ? ` title="${esc(t)}"` : ""}><div class="v">${v}</div><div class="l">${n}</div></div>`).join("")}</div>`;
   // Day-1 share counts began on 1 Dec: compare them with new devices from then on.
   const FROM = "2026-12-01";
-  const newDevices = dayList.filter((d) => d >= FROM).reduce((n, d) => n + sum(is("use: day 1"), d), 0);
-  const firstDay = (step) => sum((p) => /^first-day \([^)]+\): /.test(p) && p.endsWith(": " + step));
+  const newDevices = sumIn(is("use: day 1"), cur.filter((d) => d >= FROM));
+  const firstDay = (step) => (p) => /^first-day \([^)]+\): /.test(p) && p.endsWith(": " + step);
   const ofNew = (n) => `${n}${newDevices ? ` <span class="u">${pct(n, newDevices)}</span>` : ""}`;
-  const sharing = `${tiles([
-    ["Shares sent (link or PDF)", sum(is("share")) + sum(is("share-pdf"))],
-    ["Recordings made", sum(is("share-audio"))],
-    ["Links opened", sum(is("receive: link"))],
-    ["Shared scores added", sum(is("receive-added"))],
-    ["Shared scores played", sum(starts("play-received"))],
+  const RECEIVE = "2026-11-08", SHARE = "2026-10-04", FIRST = "2026-12-02";
+  const sharing = `${vs}${compare([
+    ["Shares sent (link or PDF)", (p) => p === "share" || p === "share-pdf", SHARE],
+    ["Recordings made", is("share-audio"), SHARE],
+    ["Links opened", is("receive: link"), RECEIVE],
+    ["Shared scores added", is("receive-added"), RECEIVE],
+    ["Shared scores played", starts("play-received"), RECEIVE],
   ])}
-  <h3>New devices that came by a share <span class="u">(% of ${newDevices} new devices${dayList[0] < FROM ? " since 1 Dec" : ""})</span></h3>${tiles([
-    ["Opened a shared link on day 1", ofNew(firstDay("shared link opened"))],
-    ["Added it", ofNew(firstDay("shared score added"))],
-    ["Played it", ofNew(firstDay("shared score played"))],
+  <h3>New devices that came by a share <span class="u">(% of ${newDevices} new devices${cur[0] < FROM ? " since 1 Dec" : ""})</span></h3>${compare([
+    ["Opened a shared link on day 1", firstDay("shared link opened"), FROM, "", ofNew],
+    ["Added it", firstDay("shared score added"), FROM, "", ofNew],
+    ["Played it", firstDay("shared score played"), FROM, "", ofNew],
   ])}
-  <h3>Devices sharing for the first time</h3>${tiles([
-    ["Came on their own", sum(is("first-share: came on its own")), "Search, AI, word of mouth: not by a shared link or score on their first day"],
-    ["Came by a share", sum(is("first-share: came by a share"))],
-    ["Used before 1 Dec", sum(is("first-share: device from before")), "How they came isn't known"],
+  <h3>Devices sharing for the first time</h3>${compare([
+    ["Came on their own", is("first-share: came on its own"), FIRST, "Search, AI, word of mouth: not by a shared link or score on their first day"],
+    ["Came by a share", is("first-share: came by a share"), FIRST],
+    ["Used before 1 Dec", is("first-share: device from before"), FIRST, "How they came isn't known"],
   ])}
   <p class="note">Shares sent counts each share; links opened counts each opening (one link can be opened by several singers, or twice by one). Day-1 counts are a device's first day before it has read a score of its own. "Came on their own" sharing is Partsong spreading to a new choir; "came by a share" is a choir passing it round. From 1 Dec.</p>`;
 
@@ -260,7 +281,7 @@ th .u{font-weight:400}tfoot th{color:var(--text)}tfoot th,tfoot td{border-top:2p
 .bar{min-width:70px;background:linear-gradient(to left,var(--bar) var(--w),transparent var(--w)) no-repeat right 4px center/calc(100% - 8px) 60%}.bar b{font-weight:600}
 .bad{color:var(--bad);font-weight:600}.msg{min-width:200px;max-width:340px;overflow-wrap:anywhere}.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.tile{border:1px solid var(--border);border-radius:8px;padding:10px}
-.tile .v{font-size:24px;font-weight:700}.tile .l{color:var(--muted);font-size:13px}summary{cursor:pointer;color:var(--accent);margin-top:8px}
+.tile .v{font-size:24px;font-weight:700}.tile .l{color:var(--muted);font-size:13px}.tile .was{color:var(--muted);font-size:12px;margin-top:4px;font-variant-numeric:tabular-nums}summary{cursor:pointer;color:var(--accent);margin-top:8px}
 </style></head><body><main>
 <h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · problem log live</div>
 <nav>${[7, 14, 28].map((n) => `<a href="?days=${n}" class="${n === days ? "on" : ""}">${n} days</a>`).join("")}</nav>
