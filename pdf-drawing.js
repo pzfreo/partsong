@@ -7,6 +7,8 @@
 // drawn as lines (a scan, a photo, some engravers) gets null: segnet reads it.
 
 let module = null;
+// Program-made PDFs are a few MB at most (the corpus: 55 to 265 KB).
+const MAX_BYTES = 30e6;
 
 // Each page's drawing packed for the reader (omr-rs/src/drawn.rs,
 // Drawing::parse), or null. Never throws: without it pages are read as before.
@@ -55,8 +57,13 @@ function pack(page) {
 // The PDF's drawing (as pdfDrawings) and, when copyist reads it through, its
 // reading (for pageXml once the pages' pictures are made). Never throws.
 export async function pdfReading(bytes) {
+  // (A PDF this big is a scan's pictures: copyist would only hold it in
+  // memory twice more, where a phone has none to spare.)
+  if (bytes.byteLength > MAX_BYTES) return { drawings: [], read: null };
   const drawings = await pdfDrawings(bytes);
   let read = null;
+  // no page drawn with staves (a scan): nothing for copyist to read
+  if (!drawings.some(Boolean)) return { drawings, read };
   try {
     const rs = (await WebAssembly.instantiate(await module, {})).exports;
     const p = rs.alloc(bytes.byteLength);

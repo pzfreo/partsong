@@ -1489,16 +1489,20 @@ const COPYIST_XML = /<software>fermata/;
 
 // A PDF read through by copyist (pdf-drawing.js): its pages' music is there
 // already, so Read music has nothing to read on them (no models, no waiting).
-// A page with no music on it (a cover) is left out, as the reader leaves one out.
-function useReading(mine, pages, xmls) {
-  if (!xmls || mine !== scan || xmls.every((x) => !x)) return;
-  pages.forEach((p, i) => {
-    if (xmls[i]) {
-      p.xml = xmls[i];
-      p.byCopyist = true;
-    } else if (scan.pages.includes(p)) {
-      URL.revokeObjectURL(p.url);
-      scan.pages.splice(scan.pages.indexOf(p), 1);
+// A page copyist found no music on goes to the reader, which leaves out a
+// cover and reads a page copyist can't (a scan in among the drawn pages).
+// A page turned while the PDF opened is no longer the page copyist read.
+function useReading(mine, added, read, widths) {
+  if (mine !== scan) return;
+  let xmls = null;
+  try {
+    xmls = pageXml(read, widths);
+  } catch {}
+  if (!xmls || xmls.every((x) => !x)) return;
+  added.forEach(({ page, blob }, i) => {
+    if (xmls[i] && page.blob === blob && scan.pages.includes(page)) {
+      page.xml = xmls[i];
+      page.byCopyist = true;
     }
   });
   renderPages();
@@ -1538,10 +1542,10 @@ async function addFiles(files, from = "photo") {
             await pdfPages(f, async (blob, n, count, w, h) => {
               if (mine !== scan) throw new Stopped();
               setPageStatus(`Opening ${name}: page ${n} of ${count}`);
-              if (await addPage(blob, "PDF", mine, drawings[n - 1])) added.push(scan.pages.at(-1));
+              if (await addPage(blob, "PDF", mine, drawings[n - 1])) added.push({ page: scan.pages.at(-1), blob: scan.pages.at(-1).blob });
               widths.push(Math.round(w * Math.min(1, 4200 / Math.max(w, h)))); // as normalise() gives it to the reader
             });
-            if (read && !q.has("nocopyist") && added.length === read.pages.length) useReading(mine, added, pageXml(read, widths));
+            if (read && !q.has("nocopyist") && added.length === read.pages.length) useReading(mine, added, read, widths);
           } catch (e) {
             if (!(e instanceof Stopped)) problems.push(`Couldn't open ${name}: ${e.message}`);
           }
@@ -2032,7 +2036,7 @@ async function readScan() {
       s.resumes = 0; // progress
       // The photos are stored already: written again only when a page was
       // left out (every page's bytes, copied and rewritten for each page read).
-      if (saved) await db.update(s.id, { ...(dropped ? { images: s.pages.map((p) => p.blob) } : {}), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 }).catch(() => {});
+      if (saved) await db.update(s.id, { ...(dropped ? { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null) } : {}), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 }).catch(() => {});
       dropped = false;
     }
     pageLabel = "";

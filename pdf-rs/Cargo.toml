@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # copyist with its drawing exported (layout_json) and two reading fixes, on its fork
-fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "2c6c013d5099a07ee369a3a5d507e845b9dea645" }
+fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "321d83368fab448a60b83729930237a530fa4708" }
 
 [profile.release]
 opt-level = 3

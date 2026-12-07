@@ -366,6 +366,9 @@ pub unsafe extern "C" fn page_open(rgba: *mut u8, w: usize, h: usize, systems: *
 /// them in again for page_open.
 #[no_mangle]
 pub unsafe extern "C" fn page_open_drawn(rgba: *mut u8, w: usize, h: usize, systems: *const f64, n_systems: usize, photo_w: usize, drawing: *const f64, n: usize) -> i32 {
+    // The pixels are taken first, whatever comes of it: on -1 the worker copies
+    // them in again (a drawing that didn't parse would leave these behind).
+    let (bgr, ranges, shrink) = take_page(rgba, w, h, systems, n_systems, photo_w);
     let d = match drawn::Drawing::parse(std::slice::from_raw_parts(drawing, n)) {
         Ok(d) => d,
         Err(e) => {
@@ -373,7 +376,6 @@ pub unsafe extern "C" fn page_open_drawn(rgba: *mut u8, w: usize, h: usize, syst
             return -1;
         }
     };
-    let (bgr, ranges, shrink) = take_page(rgba, w, h, systems, n_systems, photo_w);
     match Page::open_drawn(bgr, ranges, shrink, &d) {
         Ok(page) => {
             PAGE.with(|p| *p.borrow_mut() = Some(page));

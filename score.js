@@ -820,7 +820,12 @@ function namedLines(built) {
       if (!name) return null;
       out.push(...partLines.map((l, i) => ({ ...l, label: partLines.length > 1 ? `${name} ${i + 1}` : name, fixedLabel: true, accompaniment: true })));
     } else {
-      const names = words.map((w) => VOICE_NAMES[w]);
+      // a number after a name is its ("Soprano 1", "Tenor II")
+      const names = [];
+      for (const w of info.name.toLowerCase().match(/[a-z]+|\d+/g) ?? []) {
+        if (names.length && names.at(-1) && /^(\d+|i{1,3}|iv)$/.test(w)) names[names.length - 1] += ` ${/\d/.test(w) ? w : w.toUpperCase()}`;
+        else names.push(VOICE_NAMES[w]);
+      }
       if (!names.length || !names.every(Boolean)) return null;
       // one voice divided ("B.": Bass 1 and Bass 2)
       if (names.length === 1 && partLines.length > 1) out.push(...partLines.map((l, i) => ({ ...l, label: `${names[0]} ${i + 1}`, fixedLabel: true })));
@@ -828,6 +833,8 @@ function namedLines(built) {
       else return null;
     }
   }
+  // (two parts of one name, "Soprano" and "Soprano": not told apart)
+  if (new Set(out.map((l) => l.label)).size < out.length) return null;
   return out.some((l) => !l.accompaniment) ? out : null;
 }
 

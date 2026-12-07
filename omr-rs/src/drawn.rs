@@ -55,7 +55,13 @@ impl Drawing {
         let bad = || "bad drawing".to_string();
         let head = v.get(0..4).ok_or_else(bad)?;
         let (ns, ng, nv) = (head[1] as usize, head[2] as usize, head[3] as usize);
-        if v.len() != 4 + 8 * ns + 6 * ng + 4 * nv {
+        // (checked: the counts come from JS, and wrapping sums would pass)
+        let size = 8usize
+            .checked_mul(ns)
+            .zip(6usize.checked_mul(ng))
+            .zip(4usize.checked_mul(nv))
+            .and_then(|((a, b), c)| a.checked_add(b)?.checked_add(c)?.checked_add(4));
+        if size != Some(v.len()) {
             return Err(bad());
         }
         let mut at = 4;
@@ -283,4 +289,23 @@ pub fn systems(d: &Drawing, ink: &dyn Fn(i64, i64) -> bool, to: &dyn Fn(f64, f64
         return Err("No staffs found".into());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Drawing;
+
+    #[test]
+    fn a_drawing_whose_counts_dont_fit_is_refused() {
+        // one stave, no glyphs, no lines: 4 + 8 numbers
+        let mut v = vec![600.0, 1.0, 0.0, 0.0];
+        v.extend([10.0, 12.0, 14.0, 16.0, 18.0, 50.0, 550.0, 0.0]);
+        assert_eq!(Drawing::parse(&v).unwrap().staves.len(), 1);
+        // a count so large its numbers' total wraps round: refused, not a panic
+        let mut w = v.clone();
+        w[1] = (usize::MAX / 8 + 2) as f64;
+        assert!(Drawing::parse(&w).is_err());
+        assert!(Drawing::parse(&v[..6]).is_err());
+        assert!(Drawing::parse(&[]).is_err());
+    }
 }
