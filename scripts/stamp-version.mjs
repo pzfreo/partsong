@@ -16,6 +16,8 @@ const stamp = (file, rules) => {
   console.log(`${file}: ${n} reference(s)`);
 };
 
+// app.js knows which deploy built it, to notice an old page with a newer script.
+stamp("app.js", [[/^const BUILT = "dev";$/m, () => `const BUILT = "${version}";`]]);
 stamp("index.html", [[/(href|src)="([\w-]+\.(?:css|js))"/g, (_, attr, name) => `${attr}="${name}${v}"`]]);
 for (const file of readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "sw.js")) {
   stamp(file, [

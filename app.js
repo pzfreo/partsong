@@ -40,6 +40,21 @@ const inAppBrowser = !!inAppName;
 const realBrowser = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "Safari" : "Chrome";
 const IN_APP_TIP = ` This is ${inAppName}'s own browser: open partsong.app in ${realBrowser} instead.`;
 const VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
+// The deploy that built this script (stamped by scripts/stamp-version.mjs). It
+// differs from VERSION, the version the page asked for, when an old cached page
+// got a newer script: GitHub Pages ignores ?v=, so the service worker can keep
+// a newer app.js under an old version's name. The old page lacks the newer
+// script's elements and the app broke on opening (2 and 7 Dec). Drop that copy
+// and load again, once a tab: the cache has the current page by then.
+const BUILT = "dev";
+if (BUILT !== "dev" && VERSION !== BUILT && !sessionStorage.getItem("version-reload")) {
+  sessionStorage.setItem("version-reload", `${VERSION} got ${BUILT}`);
+  try {
+    for (const n of await caches.keys()) await (await caches.open(n)).delete(import.meta.url);
+  } catch {}
+  location.reload();
+  await new Promise(() => {}); // the rest of the app waits for the reload
+}
 // Deploys are numbered by how many commits main has (see pages.yml), so a
 // newer version always has a bigger number.
 const shownVersion = (v) => (/^\d+$/.test(v) ? `v${v}` : v);
@@ -1086,6 +1101,16 @@ function track(name, title = name, tries = 30) {
     return;
   }
   if (tries > 0) setTimeout(() => track(name, title, tries - 1), 500);
+}
+
+// A reload for an old page with a newer script (see BUILT), counted once a tab
+// with whether it mended it.
+{
+  const r = sessionStorage.getItem("version-reload");
+  if (r && !r.endsWith(" counted")) {
+    sessionStorage.setItem("version-reload", `${r} counted`);
+    track(`version-reload (${deviceKind}): ${VERSION === BUILT ? "mended" : "still mixed"}`);
+  }
 }
 
 // Whether people come back: once a day, on opening, how many different days
