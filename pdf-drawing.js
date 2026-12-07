@@ -58,13 +58,14 @@ function pack(page) {
 // reading (for pageXml once the pages' pictures are made), and why not when
 // it doesn't (for the usage counts). Never throws.
 export async function pdfReading(bytes) {
+  const program = pdfProgram(bytes);
   // (A PDF this big is a scan's pictures: copyist would only hold it in
   // memory twice more, where a phone has none to spare.)
-  if (bytes.byteLength > MAX_BYTES) return { drawings: [], read: null, why: "too big" };
+  if (bytes.byteLength > MAX_BYTES) return { drawings: [], read: null, why: "too big", program };
   const drawings = await pdfDrawings(bytes);
   let read = null;
   // no page drawn with staves (a scan): nothing for copyist to read
-  if (!drawings.some(Boolean)) return { drawings, read, why: "no staves drawn" };
+  if (!drawings.some(Boolean)) return { drawings, read, why: "no staves drawn", program };
   let why = "";
   try {
     const rs = (await WebAssembly.instantiate(await module, {})).exports;
@@ -80,7 +81,42 @@ export async function pdfReading(bytes) {
     read = null;
     why = "copyist failed";
   }
-  return { drawings, read, why };
+  return { drawings, read, why, program };
+}
+
+// The program that made a PDF, for the usage counts (which programs' PDFs
+// copyist reads): from its Creator and Producer (and XMP CreatorTool), as one
+// of a few names, never the text itself. "unknown" when they aren't there or
+// are compressed out of sight.
+const PROGRAMS = [
+  ["MuseScore", /musescore/i], ["Sibelius", /sibelius/i], ["Finale", /finale/i], ["Dorico", /dorico/i],
+  ["LilyPond", /lilypond/i], ["Noteflight", /noteflight/i], ["Flat", /flat\.io/i], ["Notion", /\bnotion\b/i],
+  ["Encore", /\bencore\b/i], ["capella", /capella/i], ["NoteWorthy", /noteworthy/i], ["abc", /abcm2ps|abc2svg|abcjs/i],
+  ["Verovio", /verovio/i], ["Partsong", /^partsong$/i],
+  ["a scanning app", /mlkit|genius scan|camscanner|adobe scan|scanner|tiff2pdf|scanbot|microsoft lens|office lens/i],
+  ["Word", /microsoft.*word|^word$/i], ["a browser", /skia|chrom|mozilla|webkit|safari/i],
+  ["Mac print", /quartz/i], ["Qt only", /^qt /i], ["Ghostscript", /ghostscript/i],
+];
+export function pdfProgram(bytes) {
+  try {
+    const text = new TextDecoder("latin1").decode(bytes);
+    const found = [];
+    for (const m of text.matchAll(/\/(Creator|Producer)\s*(\((?:\\[\s\S]|[^\\)])*\)|<[0-9A-Fa-f\s]*>)|<xmp:CreatorTool>([^<]{0,200})</g)) found.push(m[3] ?? pdfString(m[2]));
+    const names = found.map((s) => s.trim()).filter(Boolean);
+    for (const [name, re] of PROGRAMS) if (names.some((s) => re.test(s))) return name;
+    return names.length ? "other" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+// a PDF string, (literal) or <hex>, in PDFDocEncoding or UTF-16 (BOM FE FF)
+function pdfString(s) {
+  let b;
+  if (s[0] === "<") b = (s.slice(1, -1).replace(/\s/g, "").match(/../g) ?? []).map((h) => parseInt(h, 16));
+  else
+    b = [...s.slice(1, -1).replace(/\\([0-7]{1,3}|[\s\S])/g, (_, e) => (/^[0-7]/.test(e) ? String.fromCharCode(parseInt(e, 8) & 255) : ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" })[e] ?? (e === "\n" ? "" : e)))].map((c) => c.charCodeAt(0));
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(new Uint8Array(b.slice(2)));
+  return String.fromCharCode(...b);
 }
 
 // a share in broad groups, for a count

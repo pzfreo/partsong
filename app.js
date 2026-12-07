@@ -1539,7 +1539,7 @@ async function addFiles(files, from = "photo") {
             // (Test switches: ?nodrawing, staves found by segnet and read by
             // the reader, as before; ?nocopyist, read by the reader.)
             const q = new URLSearchParams(location.search);
-            const { drawings, read, why } = q.has("nodrawing") ? { drawings: [] } : await pdfReading(await f.arrayBuffer());
+            const { drawings, read, why, program } = q.has("nodrawing") ? { drawings: [] } : await pdfReading(await f.arrayBuffer());
             const added = [];
             const widths = [];
             await pdfPages(f, async (blob, n, count, w, h) => {
@@ -1550,8 +1550,10 @@ async function addFiles(files, from = "photo") {
             });
             const used = read && !q.has("nocopyist") && added.length === read.pages.length ? useReading(mine, added, read, widths) : 0;
             // Which PDFs copyist reads, and why the others go to the reader:
-            // "pdf-open (iPhone v399): copyist", ": no staves drawn" (a scan)...
-            track(`pdf-open (${deviceTag}): ${used ? (used === added.length ? "copyist" : "copyist, some pages") : read ? "copyist, not used" : why || "not tried"}`);
+            // "pdf-open (iPhone v399): copyist (Sibelius)", ": no staves drawn
+            // (a scanning app)"...: and the program that made it, so which
+            // programs' PDFs copyist doesn't read through.
+            track(`pdf-open (${deviceTag}): ${used ? (used === added.length ? "copyist" : "copyist, some pages") : read ? "copyist, not used" : why || "not tried"} (${program ?? "unknown"})`);
           } catch (e) {
             if (!(e instanceof Stopped)) problems.push(`Couldn't open ${name}: ${e.message}`);
           }
