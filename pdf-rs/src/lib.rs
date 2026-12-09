@@ -28,7 +28,7 @@ pub unsafe extern "C" fn layout(p: *mut u8, n: usize) -> i32 {
 }
 
 /// copyist's own reading of the PDF, for a score it reads through: 0 with JSON in msg
-/// ({"musicxml", "unread", "pages": [[w, h]...] in points, "bars": [{"bar", "page",
+/// ({"musicxml", "unread", "parts_left_out", "pages": [[w, h]...] in points, "bars": [{"bar", "page",
 /// "system", "frame", "staves": [[staff, y0, y1]...]}], "marks": [{"bar", "staff", "page",
 /// "at": [x, y], "pitch", "length"}]}, pages from 0, places in points from the page's top
 /// left); -1: refused (why in msg). Takes the bytes back (no dealloc).
@@ -95,10 +95,14 @@ fn review_json(rv: &fm_vector::Review) -> String {
             )
         })
         .collect();
+    // copyist leaves out what it takes for parts bound after the score: a guess that could cut a
+    // score short, so Partsong doesn't take that reading
+    let parts = rv.reading.notices.iter().any(|n| n.starts_with("left out: the parts bound after the score"));
     format!(
-        "{{\"musicxml\":{},\"unread\":{},\"pages\":[{}],\"bars\":[{}],\"marks\":[{}]}}",
+        "{{\"musicxml\":{},\"unread\":{},\"parts_left_out\":{},\"pages\":[{}],\"bars\":[{}],\"marks\":[{}]}}",
         esc(&rv.reading.musicxml),
         rv.reading.unread.len(),
+        parts,
         pages.join(","),
         bars.join(","),
         marks.join(",")

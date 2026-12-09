@@ -75,8 +75,10 @@ export async function pdfReading(bytes) {
     const text = new TextDecoder().decode(new Uint8Array(rs.memory.buffer, rs.msg_ptr(), rs.msg_len()));
     if (ok) read = JSON.parse(text);
     if (read && read.unread !== 0) why = `bars unread: ${group(read.unread / Math.max(1, read.bars.length + read.unread))}`;
+    else if (read?.parts_left_out) why = "parts left out";
     else if (!read) why = "copyist failed";
-    if (read?.unread !== 0) read = null;
+    // (copyist dropping what it takes for parts bound after the score could cut a score short)
+    if (read?.unread !== 0 || read?.parts_left_out) read = null;
   } catch {
     read = null;
     why = "copyist failed";
