@@ -9,8 +9,8 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-# copyist (upstream main, with all our reading fixes) plus its drawing exported (layout_json), on its fork
-fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "b274d444d6c72a23ab7adbf37046a7f54c586a69" }
+# copyist (upstream main, with all our reading fixes) plus its drawing exported (layout_json) and the parts-after-a-score fix (PR #13), on its fork
+fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "f2baf2410108d443faf68d76919a3f5d49f047c1" }
 
 [profile.release]
 opt-level = 3
