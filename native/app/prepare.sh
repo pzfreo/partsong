@@ -52,3 +52,21 @@ at = s.index("    <application")
 open(p, "w").write(s[:at] + q + s[at:])
 PY
 fi
+# And reading goes on while the app is out of sight: a service the app starts
+# for as long as it reads (android/ReadingService.kt; src/lib.rs, keep_reading).
+if [ -f $MANIFEST ]; then
+  cp android/ReadingService.kt src-tauri/gen/android/app/src/main/java/app/partsong/ReadingService.kt
+  if ! grep -q ReadingService $MANIFEST; then
+    python3 - $MANIFEST <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+allowed = "".join(f'    <uses-permission android:name="android.permission.{n}" />\n' for n in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "FOREGROUND_SERVICE_MEDIA_PROCESSING", "POST_NOTIFICATIONS", "WAKE_LOCK"])
+at = s.index("    <uses-permission")
+s = s[:at] + allowed + s[at:]
+service = '        <service android:name=".ReadingService" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing" />\n'
+at = s.index("    </application>")
+open(p, "w").write(s[:at] + service + s[at:])
+PY
+  fi
+fi

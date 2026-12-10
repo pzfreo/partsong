@@ -71,7 +71,7 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             // staff as it comes free, for the decoders. (A phone with 5 fast
             // cores and 4 slow: staves on the slow cores held the page up.)
             let fast = fast_cores(threads);
-            reader.staff_threads = Some(Box::new(move || if GPU.load(Ordering::Relaxed) { (fast + 1).min(threads + 1) } else { threads }));
+            reader.staff_threads = Some(Box::new(move || if GPU.load(Ordering::Relaxed) && !HIDDEN_OFF.load(Ordering::Relaxed) { (fast + 1).min(threads + 1) } else { threads }));
             Ok::<_, String>(reader)
     })()?;
     Ok(READER.get_or_init(|| made))
@@ -89,6 +89,78 @@ fn fast_cores(cores: usize) -> usize {
     }
 }
 
+// ---- reading on while the app is out of sight (Android: android/ReadingService.kt) ----
+
+/// Held while the reader works on a page: Android is asked to keep the app
+/// going (a foreground service, with its notice) from the first of these to
+/// 10 s after the last, the next page's request following the last's answer.
+struct KeptGoing;
+static READING: AtomicU64 = AtomicU64::new(0);
+static READING_TURN: AtomicU64 = AtomicU64::new(0);
+static KEPT: Mutex<bool> = Mutex::new(false);
+
+impl KeptGoing {
+    fn new() -> KeptGoing {
+        READING.fetch_add(1, Ordering::SeqCst);
+        READING_TURN.fetch_add(1, Ordering::SeqCst);
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if !*kept {
+            *kept = keep_reading(true);
+        }
+        KeptGoing
+    }
+}
+
+impl Drop for KeptGoing {
+    fn drop(&mut self) {
+        READING.fetch_sub(1, Ordering::SeqCst);
+        let turn = READING_TURN.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+            if *kept && READING.load(Ordering::SeqCst) == 0 && READING_TURN.load(Ordering::SeqCst) == turn {
+                keep_reading(false);
+                *kept = false;
+            }
+        });
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn keep_reading(_on: bool) -> bool {
+    false
+}
+
+/// Starts or stops the service; whether it was started.
+#[cfg(target_os = "android")]
+fn keep_reading(on: bool) -> bool {
+    use jni::objects::{JObject, JValue};
+    let ctx = ndk_context::android_context();
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else { return false };
+    let Ok(mut env) = vm.attach_current_thread() else { return false };
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) }; // (the application's context)
+    let done = (|| -> Result<(), jni::errors::Error> {
+        let package = env.call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])?.l()?;
+        // (by name: the service is the app's own class, which this thread's loader doesn't know)
+        let class = env.new_string("app.partsong.ReadingService")?;
+        let intent = env.new_object("android/content/Intent", "()V", &[])?;
+        env.call_method(&intent, "setClassName", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[JValue::Object(&package), JValue::Object(&class)])?;
+        if on {
+            env.call_method(&context, "startForegroundService", "(Landroid/content/Intent;)Landroid/content/ComponentName;", &[JValue::Object(&intent)])?;
+        } else {
+            env.call_method(&context, "stopService", "(Landroid/content/Intent;)Z", &[JValue::Object(&intent)])?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = &done {
+        // (not allowed, or an Android before 8: the read goes on as long as Android lets the app run)
+        eprintln!("keep_reading({on}): {e}");
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    on && done.is_ok()
+}
+
 // ---- the encoder and the staff finder on the webview's GPU (dist/native-reader.js: onnxruntime on WebGPU, as the site's reader) ----
 
 /// Whether the page has said its GPU encoder, and its staff finder, are ready (reader_gpu).
@@ -102,12 +174,30 @@ const CONTEXT_VALUES: usize = 1280 * 512;
 /// A tile is 320 x 320 (homr-rs: preprocess::WIN).
 const TILE: usize = 320 * 320;
 
+/// The page is out of sight (the singer is in another app, or the phone is
+/// locked), by its own word (page_hidden); and its GPU has stopped answering
+/// there, so the app's own models read till the page is back.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+static HIDDEN_OFF: AtomicBool = AtomicBool::new(false);
+/// For the log: what the page's GPU answered while out of sight, and the times it didn't.
+static HIDDEN_ANSWERED: AtomicU64 = AtomicU64::new(0);
+static HIDDEN_GAVE_UP: AtomicU64 = AtomicU64::new(0);
+
+#[tauri::command]
+fn page_hidden(hidden: bool) {
+    HIDDEN.store(hidden, Ordering::Relaxed);
+    if !hidden {
+        HIDDEN_OFF.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Values to the page's GPU and its answer's bytes; None when the page fails
 /// or doesn't answer (one that has gone, or reloaded, never does), and `ready`
-/// is cleared: the app's own model reads on.
+/// is cleared: the app's own model reads on. A page out of sight is given 5 s
+/// (a webview may stop its GPU there), and is asked again once it is back.
 fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], count: usize) -> Option<Vec<u8>> {
     use base64::Engine;
-    if !ready.load(Ordering::Relaxed) {
+    if !ready.load(Ordering::Relaxed) || HIDDEN_OFF.load(Ordering::Relaxed) {
         return None;
     }
     let id = NEXT_ASKED.fetch_add(1, Ordering::Relaxed);
@@ -115,12 +205,30 @@ fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], co
     ASKED.lock().unwrap().push((id, to));
     let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
     let sent = app.emit(event, serde_json::json!({ "id": id, "count": count, "values": base64::engine::general_purpose::STANDARD.encode(bytes) }));
-    let answer = if sent.is_ok() { from.recv_timeout(std::time::Duration::from_secs(30)).ok().flatten() } else { None };
-    ASKED.lock().unwrap().retain(|e| e.0 != id);
-    if answer.is_none() {
-        ready.store(false, Ordering::Relaxed);
+    let asked = std::time::Instant::now();
+    let mut answer = None; // (Some(None): the page said it failed)
+    while sent.is_ok() && answer.is_none() && asked.elapsed().as_secs() < if HIDDEN.load(Ordering::Relaxed) { 5 } else { 30 } {
+        answer = from.recv_timeout(std::time::Duration::from_millis(250)).ok();
     }
-    answer
+    ASKED.lock().unwrap().retain(|e| e.0 != id);
+    let hidden = HIDDEN.load(Ordering::Relaxed);
+    match answer {
+        Some(Some(bytes)) => {
+            if hidden {
+                HIDDEN_ANSWERED.fetch_add(1, Ordering::Relaxed);
+            }
+            Some(bytes)
+        }
+        None if hidden => {
+            HIDDEN_GAVE_UP.fetch_add(1, Ordering::Relaxed);
+            HIDDEN_OFF.store(true, Ordering::Relaxed);
+            None
+        }
+        _ => {
+            ready.store(false, Ordering::Relaxed);
+            None
+        }
+    }
 }
 
 /// A staff's image to its context on the page's GPU.
@@ -521,6 +629,7 @@ async fn reading<T: Send + 'static>(
     let on_its_way = p.header.get("sent").and_then(|v| v.as_i64()).map_or(-1, |sent| now - sent - unpacked as i64);
     let stop = stop_flag();
     tauri::async_runtime::spawn_blocking(move || {
+        let _kept = KeptGoing::new();
         let reader = reader(&app).map_err(plain)?;
         let turn = p.header.get("turn").and_then(|v| v.as_u64()).unwrap_or(0);
         let (rgba, w, h) = rgba(&p.image, turn).map_err(|e| plain(format!("the page's picture couldn't be opened ({e})")))?;
@@ -590,6 +699,11 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
         ));
         log(format!("Staves asked for as {}", x.batches.iter().map(|b| format!("{} in {:.0} ms", b.0, b.1)).collect::<Vec<_>>().join(", ")));
         log(format!("The app holds {:.0} MB (not the page's own share)", footprint() as f64 / 1048576.0));
+        log(format!("Android asked to keep the app going while it reads: {}", if *KEPT.lock().unwrap_or_else(|e| e.into_inner()) { "yes" } else { "no" }));
+        let (answered, gave_up) = (HIDDEN_ANSWERED.load(Ordering::Relaxed), HIDDEN_GAVE_UP.load(Ordering::Relaxed));
+        if answered + gave_up > 0 {
+            log(format!("Out of sight so far: the page's GPU answered {answered} times, and {gave_up} times didn't (the processor read on)"));
+        }
         Ok(serde_json::json!({ "xml": r.musicxml, "ms": ms }))
     })
     .await
@@ -661,7 +775,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

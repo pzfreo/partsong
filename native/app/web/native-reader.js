@@ -322,6 +322,10 @@ async function startGpuEncoder() {
   await invoke("reader_gpu", { ready: true, segnet: true });
   return `${said}; the staff finder in ${Math.round(performance.now() - t1)} ms more`;
 }
+// The app is told when the page is out of sight: a webview may stop its GPU
+// there, and the app's own models read on.
+document.addEventListener("visibilitychange", () => invoke("page_hidden", { hidden: document.hidden }).catch(() => {}));
+
 const per = (keys, n) => keys.map((k) => `${k} ${Math.round(gpuWork[k] / n)}`).join(", ");
 const gpuLines = () => [
   ...(gpuWork.systems ? [gpuWork.systems] : []),
