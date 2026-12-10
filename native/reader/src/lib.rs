@@ -205,25 +205,72 @@ impl Reader {
     /// segnet over the page's tiles, on the reader's threads: one class map
     /// (WIN x WIN) per tile, in tile order.
     fn segment(&self, page: &Page, n: usize, stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
-        // Elsewhere, homr's batch of tiles at a time (the site's reader has
-        // the same on a GPU, where results can depend on it); if that stops
-        // answering, all of them here.
+        // Elsewhere too, where there is one: it takes homr's batch of tiles at
+        // a time from the front (the site's reader has the same on a GPU),
+        // while threads here take tiles one at a time from the back, till
+        // they meet. (A phone: its GPU did 54 tiles in 8 s, its cores in 15.)
         if let Some(elsewhere) = &self.segment_elsewhere {
-            let mut maps = Vec::with_capacity(n * WIN * WIN);
-            for first in (0..n).step_by(ELSEWHERE_BATCH) {
-                if stop.load(Ordering::Relaxed) {
-                    return Err(stopped());
-                }
-                let count = ELSEWHERE_BATCH.min(n - first);
-                let input: Vec<f32> = (first..first + count).flat_map(|i| page.tile(i)).collect();
-                match elsewhere(&input, count) {
-                    Some(m) if m.len() == count * WIN * WIN => maps.extend(m),
-                    _ => break,
-                }
+            let net = &self.segnet;
+            let left = std::sync::Mutex::new((0usize, n)); // the tiles not taken yet: from, to
+            let here = self.staff_threads.as_ref().map_or(self.threads, |t| t().saturating_sub(1).max(1));
+            type Part = Result<Vec<(usize, Vec<u8>)>, Failed>;
+            let one = |i: usize| -> Result<(usize, Vec<u8>), Failed> { Ok((i, net.classes(&page.tile(i)).map_err(|e| Failed::new(e, None))?)) };
+            let parts: Result<Vec<Vec<(usize, Vec<u8>)>>, Failed> = std::thread::scope(|scope| {
+                let mut handles = vec![scope.spawn(|| -> Part {
+                    let mut mine = Vec::new();
+                    let mut there = true;
+                    loop {
+                        let (first, count) = {
+                            let mut l = left.lock().unwrap();
+                            let count = if there { ELSEWHERE_BATCH } else { 1 }.min(l.1 - l.0);
+                            l.0 += count;
+                            (l.0 - count, count)
+                        };
+                        if count == 0 {
+                            return Ok(mine);
+                        }
+                        if stop.load(Ordering::Relaxed) {
+                            return Err(stopped());
+                        }
+                        let input: Vec<f32> = if there { (first..first + count).flat_map(|i| page.tile(i)).collect() } else { Vec::new() };
+                        match there.then(|| elsewhere(&input, count)).flatten() {
+                            Some(m) if m.len() == count * WIN * WIN => mine.extend(m.chunks_exact(WIN * WIN).enumerate().map(|(k, c)| (first + k, c.to_vec()))),
+                            // (it has stopped answering: these and the rest here)
+                            _ => {
+                                there = false;
+                                for i in first..first + count {
+                                    mine.push(one(i)?);
+                                }
+                            }
+                        }
+                    }
+                })];
+                handles.extend((0..here.min(n)).map(|_| {
+                    scope.spawn(|| -> Part {
+                        let mut mine = Vec::new();
+                        loop {
+                            let i = {
+                                let mut l = left.lock().unwrap();
+                                if l.0 >= l.1 {
+                                    return Ok(mine);
+                                }
+                                l.1 -= 1;
+                                l.1
+                            };
+                            if stop.load(Ordering::Relaxed) {
+                                return Err(stopped());
+                            }
+                            mine.push(one(i)?);
+                        }
+                    })
+                }));
+                handles.into_iter().map(|h| h.join().map_err(|_| Failed::new("the staff finder panicked".into(), None))?).collect()
+            });
+            let mut maps = vec![0u8; n * WIN * WIN];
+            for (i, m) in parts?.into_iter().flatten() {
+                maps[i * WIN * WIN..(i + 1) * WIN * WIN].copy_from_slice(&m);
             }
-            if maps.len() == n * WIN * WIN {
-                return Ok(maps);
-            }
+            return Ok(maps);
         }
         let next = AtomicUsize::new(0);
         let net = &self.segnet;
