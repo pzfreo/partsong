@@ -20,5 +20,6 @@ database_id = "d92a978c-6b0c-4f3c-8a69-65f535a4c2ff"
 
 [vars]
 # The app, and the test site (partsong-test.vercel.app), whose Send link
-# otherwise always falls back to a PDF.
-ORIGINS = "https://partsong.app,https://partsong-test.vercel.app"
+# otherwise always falls back to a PDF. And the native app (native/), whose
+# pages have these addresses: Android's, then iOS's.
+ORIGINS = "https://partsong.app,https://partsong-test.vercel.app,http://tauri.localhost,tauri://localhost"
