@@ -89,6 +89,64 @@ fn fast_cores(cores: usize) -> usize {
     }
 }
 
+// ---- a trial: onnxruntime itself, built for Android with its WebGPU provider (on Vulkan), against the webview's ----
+
+/// The encoder through onnxruntime here, on the GPU and on the processor: what
+/// loading it takes and three staves alone (blank ones), in ms, for the log.
+#[tauri::command]
+async fn ort_trial(app: AppHandle) -> Vec<String> {
+    let lines = tauri::async_runtime::spawn_blocking(move || ort_trial_runs(&app)).await.unwrap_or_else(|e| vec![format!("failed ({e})")]);
+    eprintln!("ort_trial: {}", lines.join(" | "));
+    lines
+}
+
+#[cfg(not(target_os = "android"))]
+fn ort_trial_runs(_app: &AppHandle) -> Vec<String> {
+    vec!["not built for here".into()]
+}
+
+#[cfg(target_os = "android")]
+fn ort_trial_runs(app: &AppHandle) -> Vec<String> {
+    use ort::session::Session;
+    let begun = std::panic::catch_unwind(|| ort::init_from("libonnxruntime.so").map_err(|e| e.to_string()).and_then(|b| b.with_telemetry(false).build().map_err(|e| e.to_string())));
+    let environment = match begun {
+        Ok(Ok(environment)) => environment,
+        Ok(Err(e)) => return vec![format!("onnxruntime didn't load ({e})")],
+        Err(_) => return vec!["onnxruntime didn't load (it panicked)".into()],
+    };
+    let run = |gpu: bool| -> Result<String, String> {
+        let e = |e: ort::Error| e.to_string();
+        let bytes = model_bytes(app, "encoder")?;
+        let t = std::time::Instant::now();
+        let builder = Session::builder(&environment).map_err(e)?;
+        let mut builder = if gpu {
+            builder.with_execution_providers([ort::ep::WebGPU::default().build().error_on_failure()]).map_err(|e| e.to_string())?
+        } else {
+            builder.with_intra_threads(4).map_err(|e| e.to_string())?
+        };
+        let mut session = builder.commit_from_memory(&bytes).map_err(e)?;
+        let loaded = t.elapsed().as_millis();
+        let name = session.inputs()[0].name().to_string();
+        let mut alone = Vec::new();
+        let mut values = 0;
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let input = ort::value::Tensor::from_array(([1usize, 1, 256, 1280], vec![0f32; 256 * 1280])).map_err(e)?;
+            let out = session.run(ort::inputs![name.as_str() => input]).map_err(e)?;
+            values = out[0].try_extract_tensor::<f32>().map_err(e)?.1.len();
+            alone.push(t.elapsed().as_millis().to_string());
+        }
+        Ok(format!("loaded in {loaded} ms, a staff alone {} ms ({values} values out)", alone.join(", ")))
+    };
+    [("on the GPU (WebGPU on Vulkan)", true), ("on the processor (4 threads)", false)]
+        .into_iter()
+        .map(|(what, gpu)| {
+            let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(gpu))).unwrap_or_else(|_| Err("it panicked".into()));
+            format!("{what}: {}", said.unwrap_or_else(|e| format!("failed ({})", e.chars().take(120).collect::<String>())))
+        })
+        .collect()
+}
+
 // ---- reading on while the app is out of sight (Android: android/ReadingService.kt) ----
 
 /// Held while the reader works on a page: Android is asked to keep the app
@@ -775,7 +833,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, ort_trial, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }
