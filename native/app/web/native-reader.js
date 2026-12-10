@@ -218,10 +218,6 @@ async function gpuHere() {
 // maps, back (reader_context); the decoders stay in the app, several at once.
 // Started as the app opens; where there's no GPU, or it fails, the app's own
 // models read on.
-const ORT_URL = new URL("lib/onnxruntime-web@1.30.0/dist/", import.meta.url).href;
-const STAFF = [1, 1, 256, 1280];
-const CONTEXT_VALUES = 1280 * 512;
-const WIN = 320;
 const MODEL_PIECE = 4 << 20;
 const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, batches: 0, tiles: 0, segment: 0, segmentAll: 0, said: "", systems: "" };
 let gpuEncoder = null;
@@ -234,130 +230,80 @@ const beginGpuEncoder = (then) =>
 setTimeout(async () => {
   if (await navigator.gpu?.requestAdapter().catch(() => null)) beginGpuEncoder();
 }, 300);
+// onnxruntime runs in a worker of its own (gpu-worker.js), so that loading the
+// models and each run don't hold this page up; the app's messages only reach
+// the page, which passes them on.
 async function startGpuEncoder() {
   const t0 = performance.now();
   // (Test switch, for a simulator without a GPU: onnxruntime on the
   // processor, slowly, so the hand-over to the app and back is tried.)
   const pretend = !!window.PARTSONG_ENCODER_TEST;
   if (!pretend && !(await navigator.gpu?.requestAdapter().catch(() => null))) return "no GPU here";
-  const ort = await import(ORT_URL + "ort.webgpu.min.mjs");
-  ort.env.wasm.wasmPaths = ORT_URL;
-  ort.env.wasm.numThreads = 1;
-  // (the GPU or nothing: onnxruntime's own processor fallback is slower than the app's models)
-  const session = async (name) => {
-    let [size, piece] = await invoke("encoder_model", { name, from: 0, to: MODEL_PIECE });
-    const model = new Uint8Array(size);
-    for (let at = 0; ; ) {
-      const bytes = Uint8Array.fromBase64(piece);
-      model.set(bytes, at);
-      at += bytes.length;
-      if (at >= size || !bytes.length) break;
-      [, piece] = await invoke("encoder_model", { name, from: at, to: at + MODEL_PIECE });
-    }
-    return ort.InferenceSession.create(model, { executionProviders: [pretend ? "wasm" : "webgpu"], graphOptimizationLevel: "all" });
+  const worker = new Worker(new URL("gpu-worker.js", import.meta.url), { type: "module" });
+  const waiting = new Map(); // id -> what to do with the worker's answer
+  let ready; // the worker's word on each model, as it comes
+  const word = () => new Promise((resolve) => (ready = resolve));
+  worker.onerror = (e) => ready?.({ type: "failed", why: e.message || "the worker failed" });
+  worker.onmessage = async ({ data }) => {
+    if (data.type === "need") {
+      // The worker couldn't fetch a model itself: in pieces through the app.
+      const name = data.name;
+      let [size, piece] = await invoke("encoder_model", { name, from: 0, to: MODEL_PIECE });
+      const model = new Uint8Array(size);
+      for (let at = 0; ; ) {
+        const bytes = Uint8Array.fromBase64(piece);
+        model.set(bytes, at);
+        at += bytes.length;
+        if (at >= size || !bytes.length) break;
+        [, piece] = await invoke("encoder_model", { name, from: at, to: at + MODEL_PIECE });
+      }
+      worker.postMessage({ type: "model", name, bytes: model.buffer }, [model.buffer]);
+    } else if (data.type === "done") {
+      waiting.get(data.id)?.(data);
+      waiting.delete(data.id);
+    } else ready?.(data);
   };
-  const run = async (s, values, dims) => {
-    const out = (await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", values, dims) }, [s.outputNames[0]]))[s.outputNames[0]];
-    return { dims: out.dims, data: out.location === "cpu" || !out.location ? out.data : await out.getData() };
-  };
-  // One thing at a time on the GPU; an answer goes back without the next waiting for it.
-  let last = Promise.resolve();
-  const answering = (ready, work) => ({ payload }) => {
+  // A request from the app to the worker, and its answer back to the app.
+  const passing = (type, off, count) => ({ payload }) => {
     const asked = performance.now();
-    last = last.then(async () => {
-      let bytes = null;
-      try {
-        bytes = await work(payload);
-      } catch {
-        invoke("reader_gpu", ready(false));
-      }
+    const values = Uint8Array.fromBase64(payload.values).buffer;
+    const unpacked = performance.now();
+    waiting.set(payload.id, (answer) => {
+      if (!answer.bytes) invoke("reader_gpu", off);
       const sent = performance.now();
-      invoke("reader_context", { id: payload.id, context: bytes ? bytes.toBase64() : null })
+      invoke("reader_context", { id: payload.id, context: answer.bytes ? new Uint8Array(answer.bytes).toBase64() : null })
         .catch(() => {})
-        .then(() => payload.done?.(performance.now() - sent, performance.now() - asked));
+        .then(() => count(payload, { unpack: unpacked - asked, run: answer.ms ?? 0, back: performance.now() - sent, all: performance.now() - asked }));
     });
+    worker.postMessage({ type, id: payload.id, count: payload.count, values }, [values]);
   };
-
-  const encoder = await session("encoder");
-  const encode = async (values) => {
-    const { dims, data } = await run(encoder, values, STAFF);
-    if (data.length !== CONTEXT_VALUES) throw new Error(`unexpected encoder output ${dims}`);
-    return data;
-  };
-  // What a staff takes with nothing else going on (a blank one; the first sets the GPU up), for the log.
-  const times = [];
-  for (let i = 0; i < (pretend ? 1 : 3); i++) {
-    const t = performance.now();
-    await encode(new Float32Array(STAFF[2] * STAFF[3]));
-    times.push(Math.round(performance.now() - t));
-  }
-  await listen("reader-encode", answering(
-    (ready) => ({ ready }),
-    async (payload) => {
-      const t0 = performance.now();
-      const values = new Float32Array(Uint8Array.fromBase64(payload.values).buffer);
-      const t1 = performance.now();
-      const data = await encode(values);
-      const t2 = performance.now();
-      gpuWork.unpack += t1 - t0;
-      gpuWork.encode += t2 - t1;
-      payload.done = (back, handOver) => {
-        gpuWork.staves++;
-        gpuWork.back += back;
-        gpuWork.handOver += handOver;
-      };
-      return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    },
-  ));
+  const convert = window.__TAURI__.core.convertFileSrc;
+  const first = word();
+  worker.postMessage({ type: "start", pretend, urls: { encoder: convert("encoder", "model"), segnet: convert("segnet", "model") } });
+  const encoder = await first;
+  if (encoder.type !== "ready") return `failed (${String(encoder.why).slice(0, 100)})`;
+  const second = word();
+  await listen("reader-encode", passing("encode", { ready: false }, (_, t) => {
+    gpuWork.staves++;
+    gpuWork.unpack += t.unpack;
+    gpuWork.encode += t.run;
+    gpuWork.back += t.back;
+    gpuWork.handOver += t.all;
+  }));
   await invoke("reader_gpu", { ready: true });
-  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${times.join(", ")} ms`;
+  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}${encoder.fetched ? "" : " (model in pieces)"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${encoder.alone.join(", ")} ms`;
   gpuWork.said = said + "; the staff finder not ready yet";
-
-  // The staff finder: a batch of tiles to each tile's class map, the argmax
-  // over the classes (first on a tie, as numpy and the site's reader).
   const t1 = performance.now();
-  try {
-    const segnet = await session("segnet");
-    const segment = async (values, count) => {
-      const { dims, data } = await run(segnet, values, [count, 3, WIN, WIN]);
-      const classes = dims[1];
-      const plane = WIN * WIN;
-      if (data.length !== count * classes * plane) throw new Error(`unexpected staff finder output ${dims}`);
-      const maps = new Uint8Array(count * plane);
-      for (let k = 0; k < count; k++) {
-        const base = k * classes * plane;
-        for (let i = 0; i < plane; i++) {
-          let best = 0;
-          let v = data[base + i];
-          for (let c = 1; c < classes; c++) {
-            const x = data[base + c * plane + i];
-            if (x > v) (v = x), (best = c);
-          }
-          maps[k * plane + i] = best;
-        }
-      }
-      return maps;
-    };
-    if (!pretend) await segment(new Float32Array(8 * 3 * WIN * WIN), 8); // (sets the GPU up)
-    await listen("reader-segment", answering(
-      (ready) => ({ ready, segnet: true }),
-      async (payload) => {
-        const t = performance.now();
-        const maps = await segment(new Float32Array(Uint8Array.fromBase64(payload.values).buffer), payload.count);
-        gpuWork.segment += performance.now() - t;
-        payload.done = (back, handOver) => {
-          gpuWork.batches++;
-          gpuWork.tiles += payload.count;
-          gpuWork.segmentAll += handOver;
-        };
-        return maps;
-      },
-    ));
-    await invoke("reader_gpu", { ready: true, segnet: true });
-    return `${said}; the staff finder in ${Math.round(performance.now() - t1)} ms more`;
-  } catch (e) {
-    return `${said}; the staff finder failed (${String(e.message).slice(0, 60)})`;
-  }
+  const segnet = await second;
+  if (segnet.type !== "ready") return `${said}; the staff finder failed (${String(segnet.why).slice(0, 60)})`;
+  await listen("reader-segment", passing("segment", { ready: false, segnet: true }, (payload, t) => {
+    gpuWork.batches++;
+    gpuWork.tiles += payload.count;
+    gpuWork.segment += t.run;
+    gpuWork.segmentAll += t.all;
+  }));
+  await invoke("reader_gpu", { ready: true, segnet: true });
+  return `${said}; the staff finder in ${Math.round(performance.now() - t1)} ms more`;
 }
 const per = (keys, n) => keys.map((k) => `${k} ${Math.round(gpuWork[k] / n)}`).join(", ");
 const gpuLines = () => [

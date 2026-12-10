@@ -632,6 +632,22 @@ pub fn run() {
                 }
             }
         })
+        // The models for the page's GPU, as bytes (model://…/encoder, …/segnet):
+        // a worker there fetches them, which the app's messages can't reach.
+        .register_asynchronous_uri_scheme_protocol("model", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let name = if request.uri().path().trim_matches('/') == "segnet" { "segnet" } else { "encoder" };
+            std::thread::spawn(move || {
+                let reply = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
+                let reply = match model_bytes(&app, name) {
+                    Ok(bytes) => reply.header("Content-Type", "application/octet-stream").body(bytes),
+                    Err(e) => reply.status(500).body(e.into_bytes()),
+                };
+                if let Ok(reply) = reply {
+                    responder.respond(reply);
+                }
+            });
+        })
         .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
