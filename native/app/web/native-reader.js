@@ -68,11 +68,19 @@ class NativeReader {
       } else if (data.type === "tune") {
         this.#post({ type: "tuned", threads: null });
       } else if (data.type === "layout") {
-        const r = await invoke("reader_layout", await request(data));
+        const t0 = performance.now();
+        const body = await request(data);
+        const t1 = performance.now();
+        const r = await invoke("reader_layout", body);
+        this.#post({ type: "log", msg: `Handed over (layout): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
         const classes = r.classes ? Uint8Array.from(atob(r.classes), (c) => c.charCodeAt(0)) : null;
         this.#post({ type: "result", id: data.id, ...JSON.parse(r.layout), classes });
       } else if (data.type === "recognise") {
-        const r = await invoke("reader_recognise", await request(data));
+        const t0 = performance.now();
+        const body = await request(data);
+        const t1 = performance.now();
+        const r = await invoke("reader_recognise", body);
+        this.#post({ type: "log", msg: `Handed over (recognise): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
         this.#post({ type: "result", id: data.id, xml: r.xml, ms: r.ms });
       }
     } catch (e) {
