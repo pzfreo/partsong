@@ -200,89 +200,63 @@ async function gpuHere() {
   }
 }
 
-// The encoder on the webview's GPU: the site's own (omr/encoder_gpu.mjs, with
-// the site's reader module for its plan, its self-test and its weights), the
-// same results as the encoder in the app. The app's reader sends each staff's
-// image ("reader-encode") and gets its context back (reader_context); the
-// decoders stay in the app, several at once. Started once, when a reader
-// first starts; where there's no GPU, or it fails its self-test, the app's
-// own encoder reads on.
-const IMAGE_BYTES = 256 * 1280 * 4;
-const CONTEXT_BYTES = 1280 * 512 * 4;
+// The encoder on the webview's GPU: onnxruntime on WebGPU with homr's encoder
+// model, as the site's reader has it where there's a GPU. The app's reader
+// sends each staff's image ("reader-encode") and gets its context back
+// (reader_context); the decoders stay in the app, several at once. Started
+// once, when a reader first starts; where there's no GPU, or it fails, the
+// app's own encoder reads on.
+const ORT_URL = new URL("lib/onnxruntime-web@1.30.0/dist/", import.meta.url).href;
+const STAFF = [1, 1, 256, 1280];
+const CONTEXT_VALUES = 1280 * 512;
 const MODEL_PIECE = 4 << 20;
 const gpuWork = { staves: 0, encode: 0, handOver: 0, said: "" };
 let gpuEncoder = null;
 async function startGpuEncoder() {
   const t0 = performance.now();
-  // (Test switch, for a simulator without a GPU: the module's own encoder in
-  // the GPU's place, slowly, so the hand-over to the app and back is tried.)
+  // (Test switch, for a simulator without a GPU: onnxruntime on the
+  // processor, slowly, so the hand-over to the app and back is tried.)
   const pretend = !!window.PARTSONG_ENCODER_TEST;
-  if (!pretend && !(await navigator.gpu?.requestAdapter())) return "no GPU here";
-  let rs = null;
-  for (const file of ["omr/partsong_omr_fused.wasm", "omr/partsong_omr.wasm"]) {
-    try {
-      const e = (await WebAssembly.instantiateStreaming(fetch(file), {})).instance.exports;
-      if (file.includes("fused") && e.encoder_fused_simd_supported() !== 1) continue;
-      rs = e;
-      break;
-    } catch {}
-  }
-  if (!rs) return "the reader module didn't load";
-  rs.panic_hook?.();
+  if (!pretend && !(await navigator.gpu?.requestAdapter().catch(() => null))) return "no GPU here";
+  const ort = await import(ORT_URL + "ort.webgpu.min.mjs");
+  ort.env.wasm.wasmPaths = ORT_URL;
+  ort.env.wasm.numThreads = 1;
   let [size, piece] = await invoke("encoder_model", { from: 0, to: MODEL_PIECE });
-  const model = rs.decoder_alloc(size);
+  const model = new Uint8Array(size);
   for (let at = 0; ; ) {
     const bytes = Uint8Array.fromBase64(piece);
-    new Uint8Array(rs.memory.buffer, model + at, bytes.length).set(bytes);
+    model.set(bytes, at);
     at += bytes.length;
     if (at >= size || !bytes.length) break;
     [, piece] = await invoke("encoder_model", { from: at, to: at + MODEL_PIECE });
   }
-  const encoder = rs.encoder_load(model, size);
-  rs.decoder_free(model, size);
-  if (!encoder) return "the encoder's model didn't load";
-  const image = rs.decoder_alloc(IMAGE_BYTES);
-  const context = rs.decoder_alloc(CONTEXT_BYTES);
-  const { EncoderGPU } = await import("./omr/encoder_gpu.mjs");
-  let gpu = pretend
-    ? { status: { backend: "gpu" }, encode: async (i, c) => ({ backend: rs.encoder_run(encoder, i, c) === 1 ? "gpu" : "cpu" }) }
-    : await EncoderGPU.create({ exports: rs, encoder, timestamps: true }); // (timestamps: the GPU's own time, for the log)
-  if (gpu.status.backend !== "gpu") {
-    gpu.destroy(); // (as the site has it, without)
-    gpu = await EncoderGPU.create({ exports: rs, encoder });
-  }
-  if (gpu.status.backend !== "gpu") {
-    const why = String(gpu.status.reason ?? "self-test failed").slice(0, 120);
-    gpu.destroy();
-    return why;
-  }
-  // What a staff takes with nothing else going on (a blank one), for the log.
-  let alone = "";
-  if (!pretend) {
-    new Uint8Array(rs.memory.buffer, image, IMAGE_BYTES).fill(0);
-    const times = [];
-    for (let i = 0; i < 3; i++) {
-      const t = performance.now();
-      const r = await gpu.encode(image, context);
-      if (r.backend !== "gpu") return `a blank staff failed its checks (${String(r.reason).slice(0, 80)})`;
-      times.push(`${Math.round(performance.now() - t)}${r.gpu_ms == null ? "" : ` (${Math.round(r.gpu_ms)} on the GPU)`}`);
-    }
-    alone = `, a staff alone ${times.join(", ")} ms`;
+  // (the GPU or nothing: onnxruntime's own processor fallback is slower than the app's encoder)
+  const session = await ort.InferenceSession.create(model, { executionProviders: [pretend ? "wasm" : "webgpu"], graphOptimizationLevel: "all" });
+  const [input, output] = [session.inputNames[0], session.outputNames[0]];
+  const encode = async (values) => {
+    const context = (await session.run({ [input]: new ort.Tensor("float32", values, STAFF) }, [output]))[output];
+    const data = context.location === "cpu" || !context.location ? context.data : await context.getData();
+    if (data.length !== CONTEXT_VALUES) throw new Error(`unexpected encoder output ${context.dims}`);
+    return data;
+  };
+  // What a staff takes with nothing else going on (a blank one; the first sets the GPU up), for the log.
+  const times = [];
+  for (let i = 0; i < (pretend ? 1 : 3); i++) {
+    const t = performance.now();
+    await encode(new Float32Array(STAFF[2] * STAFF[3]));
+    times.push(Math.round(performance.now() - t));
   }
   let last = Promise.resolve();
   await listen("reader-encode", ({ payload: { id, image: staff } }) => {
     const asked = performance.now();
-    // one staff at a time: the encoder and the module's memory are one
+    // one staff at a time
     last = last.then(async () => {
       let b64 = null;
       try {
         const t = performance.now();
-        new Uint8Array(rs.memory.buffer, image, IMAGE_BYTES).set(Uint8Array.fromBase64(staff));
-        const r = await gpu.encode(image, context);
-        // (a staff that trips the GPU's checks is read by the module's own encoder, slowly: the app's from then on)
-        if (r.backend !== "gpu") invoke("reader_gpu", { ready: false });
+        const data = await encode(new Float32Array(Uint8Array.fromBase64(staff).buffer));
         gpuWork.encode += performance.now() - t;
-        b64 = new Uint8Array(rs.memory.buffer, context, CONTEXT_BYTES).toBase64();
+        b64 = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).toBase64();
       } catch {
         invoke("reader_gpu", { ready: false });
       }
@@ -292,7 +266,7 @@ async function startGpuEncoder() {
     });
   });
   await invoke("reader_gpu", { ready: true });
-  return `self-test passed, ready in ${Math.round(performance.now() - t0)} ms${alone}`;
+  return `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${times.join(", ")} ms`;
 }
 const gpuLine = () => `Encoder on the GPU: ${gpuWork.said || "not started"}${gpuWork.staves ? `; ${gpuWork.staves} staves so far, ${Math.round(gpuWork.encode / gpuWork.staves)} ms each to encode, ${Math.round(gpuWork.handOver / gpuWork.staves)} ms from asked to answered` : ""}`;
 

@@ -52,10 +52,10 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)?;
             let app = app.clone();
             reader.encode_elsewhere = Some(Box::new(move |image| encode_in_page(&app, image)));
-            // While the page's GPU shares the staves: a thread for each fast
-            // core and one for the GPU, each taking the next staff as it comes
-            // free. (A phone with 5 fast cores and 4 slow, a thread a staff:
-            // the page waited 8 s for the staves on the slow cores.)
+            // While the page's GPU encodes the staves (one after another): a
+            // thread for each fast core and one more, each taking the next
+            // staff as it comes free, for the decoders. (A phone with 5 fast
+            // cores and 4 slow: staves on the slow cores held the page up.)
             let fast = fast_cores(threads);
             reader.staff_threads = Some(Box::new(move || if GPU.load(Ordering::Relaxed) { (fast + 1).min(threads + 1) } else { threads }));
             Ok(reader)
@@ -76,7 +76,7 @@ fn fast_cores(cores: usize) -> usize {
     }
 }
 
-// ---- the encoder on the webview's GPU (dist/native-reader.js: the site's own, omr/encoder_gpu.mjs) ----
+// ---- the encoder on the webview's GPU (dist/native-reader.js: onnxruntime on WebGPU, as the site's reader) ----
 
 /// Whether the page has said its GPU encoder is ready (reader_gpu).
 static GPU: AtomicBool = AtomicBool::new(false);
@@ -90,11 +90,7 @@ const CONTEXT_VALUES: usize = 1280 * 512;
 /// reads it) when the page has none, fails or doesn't answer.
 fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
     use base64::Engine;
-    // One staff at a time there: a thread that finds it busy encodes its staff
-    // here meanwhile (a phone's GPU took 0.9 s a staff, ten staves one after
-    // another as long as the app's threads take over them all).
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if !GPU.load(Ordering::Relaxed) || BUSY.swap(true, Ordering::Acquire) {
+    if !GPU.load(Ordering::Relaxed) {
         return None;
     }
     let id = NEXT_STAFF.fetch_add(1, Ordering::Relaxed);
@@ -108,7 +104,6 @@ fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
     if context.is_none() {
         GPU.store(false, Ordering::Relaxed);
     }
-    BUSY.store(false, Ordering::Release);
     context
 }
 

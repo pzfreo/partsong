@@ -10,9 +10,8 @@ mkdir -p dist/omr dist/lib dist/samples
 (cd $SITE && cp -r *.html *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico fonts video "$OLDPWD/dist/")
 cp $SITE/samples/tallis-if-ye-love-me.pdf dist/samples/
 cp $SITE/omr/partsong_pdf.wasm dist/omr/ # copyist, for PDFs' drawings: still WebAssembly
-# The encoder on the webview's GPU (native-reader.js): the site's, with the site's reader module.
-cp $SITE/omr/encoder_gpu*.mjs $SITE/omr/partsong_omr_fused.wasm $SITE/omr/partsong_omr.wasm dist/omr/
-for lib in $(ls $SITE/lib | grep -v onnxruntime); do cp -r "$SITE/lib/$lib" dist/lib/; done
+# (onnxruntime too: the encoder on the webview's GPU, native-reader.js)
+cp -r $SITE/lib/* dist/lib/
 # No service worker (the app's files are in the app), and the reader isn't a worker.
 rm -f dist/sw.js dist/omr-worker.js
 cp web/* dist/
