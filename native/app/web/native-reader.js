@@ -112,9 +112,14 @@ const note = (list, t) => {
 };
 {
   const real = HTMLCanvasElement.prototype.toBlob;
-  HTMLCanvasElement.prototype.toBlob = function (done, ...rest) {
+  HTMLCanvasElement.prototype.toBlob = function (done, type, ...rest) {
     const t = performance.now();
-    return real.call(this, (blob) => (note(opening.png, t), done(blob)), ...rest);
+    const usual = () => real.call(this, (blob) => (note(opening.png, t), done(blob)), type, ...rest);
+    if (type && type !== "image/png") return usual();
+    quickPng(this).then(
+      (blob) => (blob ? (note(opening.png, t), done(blob)) : usual()),
+      () => usual(),
+    );
   };
   const bitmap = window.createImageBitmap;
   window.createImageBitmap = async function (...args) {
@@ -132,6 +137,52 @@ const note = (list, t) => {
     last = now;
   }, 100);
 }
+// A canvas as a PNG, made here: an Android phone's webview took 13 s over its
+// own for a PDF's page (Chrome on the same phone doesn't). Rows as they are
+// (no filter), deflated by the webview. Null for a canvas that isn't opaque
+// or can't be read, which the webview's own does.
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n >>> 0;
+});
+function chunk(name, data) {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = name.charCodeAt(i);
+  out.set(data, 8);
+  let c = 0xffffffff;
+  for (let i = 4; i < 8 + data.length; i++) c = CRC[(c ^ out[i]) & 255] ^ (c >>> 8);
+  view.setUint32(8 + data.length, (c ^ 0xffffffff) >>> 0);
+  return out;
+}
+async function quickPng(canvas) {
+  const { width: w, height: h } = canvas;
+  if (!w || !h || !window.CompressionStream) return null;
+  const px = canvas.getContext("2d")?.getImageData(0, 0, w, h).data;
+  if (!px) return null;
+  const rows = new Uint8Array(h * (1 + w * 3));
+  let at = 0;
+  let alpha = 255;
+  for (let y = 0, i = 0; y < h; y++) {
+    at++; // (the row's filter: none)
+    for (let x = 0; x < w; x++, i += 4) {
+      rows[at++] = px[i];
+      rows[at++] = px[i + 1];
+      rows[at++] = px[i + 2];
+      alpha &= px[i + 3];
+    }
+  }
+  if (alpha !== 255) return null;
+  const deflated = new Uint8Array(await new Response(new Blob([rows]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const head = new Uint8Array(13);
+  const view = new DataView(head.buffer);
+  view.setUint32(0, w);
+  view.setUint32(4, h);
+  head.set([8, 2, 0, 0, 0], 8); // 8 bits a channel, RGB
+  return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflated), chunk("IEND", new Uint8Array(0))], { type: "image/png" });
+}
+
 const openingLine = () =>
   `Opening (s): PNGs ${opening.png.join(", ") || "none"}; decodes ${opening.bitmap.join(", ") || "none"}; longest stall ${Math.round(opening.stall)} ms; reader ready at ${opening.ready === null ? "?" : since(opening.ready)}`;
 
