@@ -186,6 +186,17 @@ async function quickPng(canvas) {
 const openingLine = () =>
   `Opening (s): PNGs ${opening.png.join(", ") || "none"}; decodes ${opening.bitmap.join(", ") || "none"}; longest stall ${Math.round(opening.stall)} ms; reader ready at ${opening.ready === null ? "?" : since(opening.ready)}`;
 
+// Sharing where the webview has none of its own (Android's): the phone's share
+// sheet through the app (share), for share.js's shareLink and shareFile.
+if (!navigator.share) {
+  navigator.canShare = (data) => !!(data?.text || data?.url || data?.files?.length === 1);
+  navigator.share = async (data) => {
+    const f = data.files?.[0];
+    const file = f ? [f.name, f.type, new Uint8Array(await f.arrayBuffer()).toBase64()] : null;
+    await invoke("share", { title: data.title ?? "", text: data.text ?? data.url ?? null, file });
+  };
+}
+
 // Whether this webview has a GPU a page can use (WebGPU), for the log: the
 // reader doesn't use one yet, and whether it could is a fact about the phone.
 async function gpuHere() {

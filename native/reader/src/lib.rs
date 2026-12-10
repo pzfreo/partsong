@@ -268,6 +268,7 @@ impl Reader {
             let next = AtomicUsize::new(0);
             let one = &one;
             let began = Instant::now();
+            let failed = AtomicBool::new(false); // one staff failed: the others aren't started
             let parts: Result<Vec<Vec<(usize, Staff)>>, Failed> = std::thread::scope(|scope| {
                 let handles: Vec<_> = (0..threads.min(inputs.len()))
                     .map(|_| {
@@ -275,10 +276,10 @@ impl Reader {
                             let mut mine = Vec::new();
                             loop {
                                 let i = next.fetch_add(1, Ordering::Relaxed);
-                                if i >= inputs.len() {
+                                if i >= inputs.len() || failed.load(Ordering::Relaxed) {
                                     return Ok(mine);
                                 }
-                                mine.push((i, one(&inputs[i].0)?));
+                                mine.push((i, one(&inputs[i].0).inspect_err(|_| failed.store(true, Ordering::Relaxed))?));
                             }
                         })
                     })
@@ -294,10 +295,12 @@ impl Reader {
             let readings: Vec<(Vec<i32>, Vec<f32>)> = results.into_iter().map(|r| (r.1.tokens, r.1.attention)).collect();
             page.wanted_results(&readings);
         }
-        times.transformer = ms(t);
         loop {
             match page.step().map_err(fail)? {
-                Some(musicxml) => return Ok(Read { musicxml, times }),
+                Some(musicxml) => {
+                    times.transformer = ms(t); // (with the layout between the staves)
+                    return Ok(Read { musicxml, times });
+                }
                 None => {
                     let r = one(page.input().0)?;
                     times.encoder += r.encoder;

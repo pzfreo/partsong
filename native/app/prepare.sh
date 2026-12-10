@@ -38,3 +38,17 @@ for p in glob.glob("dist/*.html"):
     assert s.count("</body>") == 1, p
     open(p, "w").write(s.replace("</body>", '<script src="native-links.js"></script>\n</body>'))
 PY
+# Android (the project tauri makes, src-tauri/gen/android, isn't kept): Take
+# photo opens the camera only if the app may ask which app takes pictures
+# (Android 11 on); without this it fell back to the file picker.
+MANIFEST=src-tauri/gen/android/app/src/main/AndroidManifest.xml
+if [ -f $MANIFEST ] && ! grep -q IMAGE_CAPTURE $MANIFEST; then
+  python3 - $MANIFEST <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+q = '    <queries>\n        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>\n    </queries>\n\n'
+at = s.index("    <application")
+open(p, "w").write(s[:at] + q + s[at:])
+PY
+fi

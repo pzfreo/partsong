@@ -141,6 +141,98 @@ async fn encoder_model(app: AppHandle, from: usize, to: usize) -> Result<(usize,
     Ok((model.len(), base64::engine::general_purpose::STANDARD.encode(&model[from.min(to)..to])))
 }
 
+// ---- sharing from the app (dist/native-reader.js: navigator.share where the webview has none) ----
+
+/// The phone's share sheet with some text or a file (its bytes in base64).
+/// Android: its webview has no navigator.share, and a download goes nowhere.
+#[tauri::command]
+async fn share(app: AppHandle, title: String, text: Option<String>, file: Option<(String, String, String)>) -> Result<(), String> {
+    use base64::Engine;
+    let file = match file {
+        Some((name, kind, b64)) => {
+            // (in the app's cache: what the manifest's FileProvider may hand to other apps)
+            let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("shared");
+            let _ = std::fs::remove_dir_all(&dir); // the last one shared
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let name: String = name.chars().map(|c| if c == '/' || c == '\\' || c == '\0' { '_' } else { c }).collect();
+            let path = dir.join(if name.trim_matches('.').is_empty() { "score".to_string() } else { name });
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+            std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+            Some((path, kind))
+        }
+        None => None,
+    };
+    share_sheet(&title, text.as_deref(), file.as_ref().map(|(p, k)| (p.as_path(), k.as_str())))
+}
+
+#[cfg(not(target_os = "android"))]
+fn share_sheet(_title: &str, _text: Option<&str>, _file: Option<(&std::path::Path, &str)>) -> Result<(), String> {
+    Err("no share sheet here".into())
+}
+
+#[cfg(target_os = "android")]
+fn share_sheet(title: &str, text: Option<&str>, file: Option<(&std::path::Path, &str)>) -> Result<(), String> {
+    use jni::objects::{JObject, JValue};
+    let e = |e: jni::errors::Error| format!("share: {e}");
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(e)?;
+    let mut env = vm.attach_current_thread().map_err(e)?;
+    let activity = unsafe { JObject::from_raw(ctx.context().cast()) }; // (the application's context)
+    let result = (|| -> Result<(), jni::errors::Error> {
+        let action = env.new_string("android.intent.action.SEND")?;
+        let intent = env.new_object("android/content/Intent", "(Ljava/lang/String;)V", &[JValue::Object(&action)])?;
+        let kind = env.new_string(file.map_or("text/plain", |f| if f.1.is_empty() { "application/octet-stream" } else { f.1 }))?;
+        env.call_method(&intent, "setType", "(Ljava/lang/String;)Landroid/content/Intent;", &[JValue::Object(&kind)])?;
+        let extra = "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;";
+        for (key, value) in [("android.intent.extra.SUBJECT", Some(title)), ("android.intent.extra.TEXT", text)] {
+            if let Some(value) = value {
+                let (key, value) = (env.new_string(key)?, env.new_string(value)?);
+                env.call_method(&intent, "putExtra", extra, &[JValue::Object(&key), JValue::Object(&value)])?;
+            }
+        }
+        if let Some((path, _)) = file {
+            // FileProvider is the app's own class: found through the activity's loader, not the thread's.
+            let loader = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+            let name = env.new_string("androidx.core.content.FileProvider")?;
+            let provider = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?.l()?;
+            let package = env.call_method(&activity, "getPackageName", "()Ljava/lang/String;", &[])?.l()?;
+            let package: String = env.get_string((&package).into())?.into();
+            let authority = env.new_string(format!("{package}.fileprovider"))?;
+            let path = env.new_string(path.to_string_lossy())?;
+            let jfile = env.new_object("java/io/File", "(Ljava/lang/String;)V", &[JValue::Object(&path)])?;
+            let uri = env
+                .call_static_method(
+                    jni::objects::JClass::from(provider),
+                    "getUriForFile",
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
+                    &[JValue::Object(&activity), JValue::Object(&authority), JValue::Object(&jfile)],
+                )?
+                .l()?;
+            let key = env.new_string("android.intent.extra.STREAM")?;
+            env.call_method(&intent, "putExtra", "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;", &[JValue::Object(&key), JValue::Object(&uri)])?;
+            env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(1)])?; // may read the file
+        }
+        let heading = env.new_string(title)?;
+        let chooser = env
+            .call_static_method(
+                "android/content/Intent",
+                "createChooser",
+                "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+                &[JValue::Object(&intent), JValue::Object(&heading)],
+            )?
+            .l()?;
+        // (the context here is the application's, not a screen's: the sheet is a task of its own)
+        env.call_method(&chooser, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(0x1000_0000)])?;
+        env.call_method(&activity, "startActivity", "(Landroid/content/Intent;)V", &[JValue::Object(&chooser)])?;
+        Ok(())
+    })();
+    if result.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result.map_err(e)
+}
+
 #[derive(Serialize)]
 struct PageRead {
     musicxml: String,
@@ -507,7 +599,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }
