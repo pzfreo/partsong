@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Partsong Native",
+  "version": "0.1.0",
+  "identifier": "app.partsong.nativeprototype",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "sh prepare.sh",
+    "beforeDevCommand": "sh prepare.sh"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "Partsong Native", "width": 420, "height": 800 }],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": {
+      "../../../models/segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.onnx": "models/segnet.onnx",
+      "../../../models/encoder_pytorch_model_509-2293bba14bfea47d9d28411339362af15fce4c31.onnx": "models/encoder.onnx",
+      "../../../models/decoder_pytorch_model_509-2293bba14bfea47d9d28411339362af15fce4c31.onnx": "models/decoder.onnx"
+    }
+  }
+}

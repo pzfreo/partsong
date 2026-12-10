@@ -1,0 +1,5 @@
+target/
+app/src-tauri/gen/
+app/src-tauri/icons/
+app/dist/lib/
+app/dist/sample.pdf

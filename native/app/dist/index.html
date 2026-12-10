@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partsong Native</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1f2340; --soft: #5b6080; --accent: #4f46e5; --line: #d9dbea; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eceefb; --soft: #a3a8c8; --line: #3a3e5c; } }
+  body { font: 16px/1.4 -apple-system, system-ui, sans-serif; color: var(--ink); margin: 0; padding: calc(env(safe-area-inset-top) + 16px) 16px 32px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 4px 0 12px; color: var(--soft); }
+  button, label.pick { display: inline-block; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; padding: 12px 16px; margin: 0 8px 8px 0; }
+  button:disabled, label.pick.off { opacity: 0.45; }
+  input[type=file] { display: none; }
+  #status { font-weight: 600; margin: 12px 0 8px; min-height: 1.4em; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--soft); font-weight: 600; }
+  tfoot td { font-weight: 700; border-bottom: 0; }
+  .err { color: #c2410c; text-align: left; }
+</style>
+</head>
+<body>
+  <h1>Partsong Native (prototype)</h1>
+  <p>Reads a score with Partsong's reader running natively in the app, not in Safari. It only measures: no playback yet.</p>
+  <button id="sample">Read the sample (Tallis, 4 pages)</button>
+  <label class="pick" id="pick">Choose a PDF or photo<input type="file" id="file" accept="application/pdf,image/*"></label>
+  <div id="status"></div>
+  <table>
+    <thead><tr><th>Page</th><th>Seconds</th><th>Staves</th><th>Notes</th><th>Peak MB</th></tr></thead>
+    <tbody id="rows"></tbody>
+    <tfoot><tr><td>Total</td><td id="total"></td><td id="staves"></td><td id="notes"></td><td id="peak"></td></tr></tfoot>
+  </table>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
