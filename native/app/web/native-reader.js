@@ -48,6 +48,21 @@ async function request(data) {
   return RAW_BYTES ? block : { b64: base64(block) };
 }
 
+// What the page's own work on pictures took since the last request (the
+// reader's log says it with each request): decoding and PNG encoding.
+const spent = { decode: 0, encode: 0, answered: performance.now() };
+for (const [owner, name, key] of [[window, "createImageBitmap", "decode"], [OffscreenCanvas.prototype, "convertToBlob", "encode"]]) {
+  const real = owner[name];
+  owner[name] = async function (...args) {
+    const t = performance.now();
+    try {
+      return await real.apply(this, args);
+    } finally {
+      spent[key] += performance.now() - t;
+    }
+  };
+}
+
 class NativeReader {
   onmessage = null;
   onerror = null;
@@ -59,6 +74,10 @@ class NativeReader {
   }
 
   async postMessage(data) {
+    if (data.type === "layout" || data.type === "recognise") {
+      this.#post({ type: "log", msg: `Asked (${data.type}) ${Math.round(performance.now() - spent.answered)} ms after the last answer: pictures decoded in ${Math.round(spent.decode)} ms, PNGs made in ${Math.round(spent.encode)} ms` });
+      spent.decode = spent.encode = 0;
+    }
     try {
       if (data.type === "init") {
         const t0 = performance.now();
@@ -83,6 +102,7 @@ class NativeReader {
         this.#post({ type: "log", msg: `Handed over (recognise): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
         this.#post({ type: "result", id: data.id, xml: r.xml, ms: r.ms });
       }
+      spent.answered = performance.now();
     } catch (e) {
       // (a read stopped by terminate() has nobody waiting)
       const msg = typeof e === "string" ? e : (e?.msg ?? e?.message ?? String(e));

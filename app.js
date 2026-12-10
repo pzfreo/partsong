@@ -1722,6 +1722,20 @@ async function normalise(blob, page) {
 const LOST_PICTURE = "the phone has lost the picture of this page. Tap Discard this scan, then add the pages or PDF again";
 async function pagePixels(blob, page) {
   try {
+    // The native app's reader opens a PNG itself: a PDF's page (a PNG as
+    // pdf-pages.js made it, upright and no larger than the reader takes) goes
+    // as it is, not decoded and encoded again (14 s a page on a phone's WebView).
+    if (NATIVE && page?.from === "PDF" && blob.type === "image/png") {
+      const bytes = await blob.arrayBuffer();
+      const size = new DataView(bytes);
+      const [w, h] = [size.getUint32(16), size.getUint32(20)]; // (a PNG's header)
+      if (Math.max(w, h) <= 4200) {
+        page.mp = Math.max(1, Math.round((w * h) / 1e6));
+        page.shape = w > h ? "landscape" : "portrait";
+        page.dims = [w, h];
+        return bytes;
+      }
+    }
     return await normalise(blob, page);
   } catch {
     throw new Error(LOST_PICTURE);
