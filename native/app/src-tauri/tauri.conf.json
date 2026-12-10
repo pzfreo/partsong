@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Partsong Native",
+  "productName": "Partsong",
   "version": "0.1.0",
-  "identifier": "app.partsong.nativeprototype",
+  "identifier": "app.partsong",
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "sh prepare.sh",
@@ -10,7 +10,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "label": "main", "title": "Partsong Native", "width": 420, "height": 800 }],
+    "windows": [{ "label": "main", "title": "Partsong", "width": 420, "height": 800 }],
     "security": { "csp": null }
   },
   "bundle": {
