@@ -49,10 +49,78 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
                 .ok()
                 .and_then(|t| t.parse().ok())
                 .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
-            Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)
+            let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)?;
+            let app = app.clone();
+            reader.encode_elsewhere = Some(Box::new(move |image| encode_in_page(&app, image)));
+            Ok(reader)
         })
         .as_ref()
         .map_err(|e| e.clone())
+}
+
+// ---- the encoder on the webview's GPU (dist/native-reader.js: the site's own, omr/encoder_gpu.mjs) ----
+
+/// Whether the page has said its GPU encoder is ready (reader_gpu).
+static GPU: AtomicBool = AtomicBool::new(false);
+/// The staves the page is encoding, each with where its context goes.
+static ENCODING: Mutex<Vec<(u64, std::sync::mpsc::Sender<Option<Vec<f32>>>)>> = Mutex::new(Vec::new());
+static NEXT_STAFF: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// A staff's context is 1280 positions of 512 values (homr/transformer/configs.py).
+const CONTEXT_VALUES: usize = 1280 * 512;
+
+/// A staff's image to its context on the page's GPU; None (the encoder here
+/// reads it) when the page has none, fails or doesn't answer.
+fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
+    use base64::Engine;
+    if !GPU.load(Ordering::Relaxed) {
+        return None;
+    }
+    let id = NEXT_STAFF.fetch_add(1, Ordering::Relaxed);
+    let (to, from) = std::sync::mpsc::channel();
+    ENCODING.lock().unwrap().push((id, to));
+    let bytes: Vec<u8> = image.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let sent = app.emit("reader-encode", serde_json::json!({ "id": id, "image": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+    // (a page that has gone, or reloaded, never answers: the staves waiting behind this one too)
+    let context = if sent.is_ok() { from.recv_timeout(std::time::Duration::from_secs(30)).ok().flatten() } else { None };
+    ENCODING.lock().unwrap().retain(|e| e.0 != id);
+    if context.is_none() {
+        GPU.store(false, Ordering::Relaxed);
+    }
+    context
+}
+
+/// The page's GPU encoder is ready, or has stopped being.
+#[tauri::command]
+fn reader_gpu(ready: bool) {
+    GPU.store(ready, Ordering::Relaxed);
+}
+
+/// A staff's context from the page (base64 of its f32s), or none: it failed there.
+#[tauri::command]
+async fn reader_context(id: u64, context: Option<String>) {
+    use base64::Engine;
+    let values = context.and_then(|c| base64::engine::general_purpose::STANDARD.decode(c).ok()).and_then(|b| {
+        (b.len() == CONTEXT_VALUES * 4).then(|| b.chunks_exact(4).map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]])).collect())
+    });
+    if let Some((_, to)) = ENCODING.lock().unwrap().iter().find(|e| e.0 == id) {
+        let _ = to.send(values);
+    }
+}
+
+/// A piece of the encoder's model for the page's GPU encoder, in base64.
+#[tauri::command]
+async fn encoder_model(app: AppHandle, from: usize, to: usize) -> Result<(usize, String), String> {
+    use base64::Engine;
+    static MODEL: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
+    let model = MODEL
+        .get_or_init(|| {
+            let path = app.path().resolve("models/encoder.onnx", BaseDirectory::Resource).map_err(|e| e.to_string())?;
+            app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        })
+        .as_ref()
+        .map_err(|e| e.clone())?;
+    let to = to.min(model.len());
+    Ok((model.len(), base64::engine::general_purpose::STANDARD.encode(&model[from.min(to)..to])))
 }
 
 #[derive(Serialize)]
@@ -420,7 +488,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

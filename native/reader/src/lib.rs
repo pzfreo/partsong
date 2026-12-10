@@ -21,6 +21,9 @@ pub struct Reader {
     pub threads: usize,
     /// Read the staves the layout will ask for several at once (the same result as one at a time).
     pub read_ahead: bool,
+    /// The encoder somewhere else (the app: the webview's GPU, with the same
+    /// results): a staff's image to its context, or None for the one here.
+    pub encode_elsewhere: Option<Box<dyn Fn(&[f32]) -> Option<Vec<f32>> + Send + Sync>>,
 }
 
 /// A page to read, as the site's worker gets it.
@@ -138,6 +141,7 @@ impl Reader {
             decoder: Decoder::from_onnx(decoder)?,
             threads: threads.max(1),
             read_ahead: true,
+            encode_elsewhere: None,
         })
     }
 
@@ -303,7 +307,10 @@ impl Reader {
     /// One staff's image through the encoder and the decoder.
     fn staff(&self, input: &[f32]) -> Result<Staff, String> {
         let t = Instant::now();
-        let context = self.encoder.encode(input)?;
+        let context = match self.encode_elsewhere.as_ref().and_then(|e| e(input)) {
+            Some(context) => context,
+            None => self.encoder.encode(input)?,
+        };
         let encoder = ms(t);
         let t = Instant::now();
         let mut steps = self.decoder.generate(&context)?;

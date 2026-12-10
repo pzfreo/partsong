@@ -200,6 +200,85 @@ async function gpuHere() {
   }
 }
 
+// The encoder on the webview's GPU: the site's own (omr/encoder_gpu.mjs, with
+// the site's reader module for its plan, its self-test and its weights), the
+// same results as the encoder in the app. The app's reader sends each staff's
+// image ("reader-encode") and gets its context back (reader_context); the
+// decoders stay in the app, several at once. Started once, when a reader
+// first starts; where there's no GPU, or it fails its self-test, the app's
+// own encoder reads on.
+const IMAGE_BYTES = 256 * 1280 * 4;
+const CONTEXT_BYTES = 1280 * 512 * 4;
+const MODEL_PIECE = 4 << 20;
+const gpuWork = { staves: 0, encode: 0, handOver: 0, said: "" };
+let gpuEncoder = null;
+async function startGpuEncoder() {
+  const t0 = performance.now();
+  // (Test switch, for a simulator without a GPU: the module's own encoder in
+  // the GPU's place, slowly, so the hand-over to the app and back is tried.)
+  const pretend = !!window.PARTSONG_ENCODER_TEST;
+  if (!pretend && !(await navigator.gpu?.requestAdapter())) return "no GPU here";
+  let rs = null;
+  for (const file of ["omr/partsong_omr_fused.wasm", "omr/partsong_omr.wasm"]) {
+    try {
+      const e = (await WebAssembly.instantiateStreaming(fetch(file), {})).instance.exports;
+      if (file.includes("fused") && e.encoder_fused_simd_supported() !== 1) continue;
+      rs = e;
+      break;
+    } catch {}
+  }
+  if (!rs) return "the reader module didn't load";
+  rs.panic_hook?.();
+  let [size, piece] = await invoke("encoder_model", { from: 0, to: MODEL_PIECE });
+  const model = rs.decoder_alloc(size);
+  for (let at = 0; ; ) {
+    const bytes = Uint8Array.fromBase64(piece);
+    new Uint8Array(rs.memory.buffer, model + at, bytes.length).set(bytes);
+    at += bytes.length;
+    if (at >= size || !bytes.length) break;
+    [, piece] = await invoke("encoder_model", { from: at, to: at + MODEL_PIECE });
+  }
+  const encoder = rs.encoder_load(model, size);
+  rs.decoder_free(model, size);
+  if (!encoder) return "the encoder's model didn't load";
+  const image = rs.decoder_alloc(IMAGE_BYTES);
+  const context = rs.decoder_alloc(CONTEXT_BYTES);
+  const { EncoderGPU } = await import("./omr/encoder_gpu.mjs");
+  const gpu = pretend
+    ? { status: { backend: "gpu" }, encode: async (i, c) => ({ backend: rs.encoder_run(encoder, i, c) === 1 ? "gpu" : "cpu" }) }
+    : await EncoderGPU.create({ exports: rs, encoder });
+  if (gpu.status.backend !== "gpu") {
+    const why = String(gpu.status.reason ?? "self-test failed").slice(0, 120);
+    gpu.destroy();
+    return why;
+  }
+  let last = Promise.resolve();
+  await listen("reader-encode", ({ payload: { id, image: staff } }) => {
+    const asked = performance.now();
+    // one staff at a time: the encoder and the module's memory are one
+    last = last.then(async () => {
+      let b64 = null;
+      try {
+        const t = performance.now();
+        new Uint8Array(rs.memory.buffer, image, IMAGE_BYTES).set(Uint8Array.fromBase64(staff));
+        const r = await gpu.encode(image, context);
+        // (a staff that trips the GPU's checks is read by the module's own encoder, slowly: the app's from then on)
+        if (r.backend !== "gpu") invoke("reader_gpu", { ready: false });
+        gpuWork.encode += performance.now() - t;
+        b64 = new Uint8Array(rs.memory.buffer, context, CONTEXT_BYTES).toBase64();
+      } catch {
+        invoke("reader_gpu", { ready: false });
+      }
+      await invoke("reader_context", { id, context: b64 }).catch(() => {});
+      gpuWork.staves++;
+      gpuWork.handOver += performance.now() - asked;
+    });
+  });
+  await invoke("reader_gpu", { ready: true });
+  return `self-test passed, ready in ${Math.round(performance.now() - t0)} ms`;
+}
+const gpuLine = () => (gpuWork.staves ? `Encoder on the GPU: ${gpuWork.staves} staves so far, ${Math.round(gpuWork.encode / gpuWork.staves)} ms each to encode, ${Math.round(gpuWork.handOver / gpuWork.staves)} ms from asked to answered` : `Encoder on the GPU: ${gpuWork.said || "not started"}`);
+
 class NativeReader {
   onmessage = null;
   onerror = null;
@@ -224,6 +303,11 @@ class NativeReader {
         opening.ready = performance.now();
         this.#gpu = await gpuHere();
         this.#post({ type: "log", msg: this.#gpu });
+        // (Not waited for: a read that starts first uses the app's encoder till it's ready.)
+        if (!data.noGpu) gpuEncoder ??= startGpuEncoder().catch((e) => `failed (${e.message})`).then((said) => {
+          gpuWork.said = said;
+          this.#post({ type: "log", msg: gpuLine() });
+        });
         this.#post({ type: "ready", gpu: false });
       } else if (data.type === "tune") {
         this.#post({ type: "tuned", threads: null });
@@ -244,6 +328,7 @@ class NativeReader {
         // (again after each page: a problem report carries only the log's last lines)
         if (this.#gpu) this.#post({ type: "log", msg: this.#gpu });
         this.#post({ type: "log", msg: openingLine() });
+        this.#post({ type: "log", msg: gpuLine() });
         this.#post({ type: "result", id: data.id, xml: r.xml, ms: r.ms });
       }
       spent.answered = performance.now();
