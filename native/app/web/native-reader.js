@@ -223,6 +223,15 @@ const CONTEXT_VALUES = 1280 * 512;
 const MODEL_PIECE = 4 << 20;
 const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, said: "" };
 let gpuEncoder = null;
+const beginGpuEncoder = (then) =>
+  (gpuEncoder ??= startGpuEncoder()
+    .catch((e) => `failed (${e.message})`)
+    .then((said) => void (gpuWork.said = said))).then(then);
+// Started as the app opens, where there's a GPU: it takes some seconds to be
+// ready (a phone: 6 s), and a read that starts first uses the app's encoder.
+setTimeout(async () => {
+  if (await navigator.gpu?.requestAdapter().catch(() => null)) beginGpuEncoder();
+}, 300);
 async function startGpuEncoder() {
   const t0 = performance.now();
   // (Test switch, for a simulator without a GPU: onnxruntime on the
@@ -317,8 +326,7 @@ class NativeReader {
         this.#gpu = await gpuHere();
         this.#post({ type: "log", msg: this.#gpu });
         // (Not waited for: a read that starts first uses the app's encoder till it's ready.)
-        if (!data.noGpu) gpuEncoder ??= startGpuEncoder().catch((e) => `failed (${e.message})`).then((said) => {
-          gpuWork.said = said;
+        beginGpuEncoder(() => {
           for (const msg of gpuLines()) this.#post({ type: "log", msg });
         });
         this.#post({ type: "ready", gpu: false });
