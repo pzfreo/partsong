@@ -37,7 +37,7 @@ async function request(data) {
   const image = await png(data.image);
   const classes = data.classes ? new Uint8Array(data.classes.buffer ?? data.classes, data.classes.byteOffset ?? 0, data.classes.byteLength) : new Uint8Array(0);
   const drawing = data.drawing ? new Uint8Array(data.drawing.buffer, data.drawing.byteOffset, data.drawing.byteLength) : new Uint8Array(0);
-  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [] }));
+  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], sent: Date.now() }));
   const block = new Uint8Array(4 + header.length + image.length + classes.length + drawing.length);
   new DataView(block.buffer).setUint32(0, header.length, true);
   let at = 4;

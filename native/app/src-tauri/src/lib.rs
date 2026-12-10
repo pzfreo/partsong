@@ -263,12 +263,15 @@ async fn reading<T: Send + 'static>(
     let t = std::time::Instant::now();
     let p = parts(request.body()).map_err(plain)?;
     let unpacked = t.elapsed().as_millis();
+    // (how long the request was on its way from the page: the phone's one clock on both sides)
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let on_its_way = p.header.get("sent").and_then(|v| v.as_i64()).map_or(-1, |sent| now - sent - unpacked as i64);
     let stop = stop_flag();
     tauri::async_runtime::spawn_blocking(move || {
         let reader = reader(&app).map_err(plain)?;
         let (rgba, w, h) = rgba(&p.image).map_err(|e| plain(format!("the page's picture couldn't be opened ({e})")))?;
         drop(p.image);
-        let _ = app.emit("reader-log", format!("Request unpacked in {unpacked} ms, picture opened {} ms after it arrived", t.elapsed().as_millis()));
+        let _ = app.emit("reader-log", format!("Request {on_its_way} ms on its way, unpacked in {unpacked} ms, picture opened {} ms after it arrived", t.elapsed().as_millis()));
         let num = |k: &str| p.header.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         let systems: Vec<(f64, f64)> = p.header.get("systems").and_then(|v| v.as_array()).map_or(vec![], |a| {
             a.iter().filter_map(|r| Some((r.get(0)?.as_f64()?, r.get(1)?.as_f64()?))).collect()
