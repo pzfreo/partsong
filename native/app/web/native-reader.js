@@ -99,6 +99,42 @@ for (const [owner, name, key] of [[window, "createImageBitmap", "decode"], [Offs
   };
 }
 
+// How opening a PDF went, for the log (a phone took 14 s for each page after
+// the first): when each page's PNG was asked for and how long it and each
+// picture decode took, in seconds from the first; the page's longest stall;
+// when the reader was ready.
+const opening = { from: 0, png: [], bitmap: [], stall: 0, ready: null };
+const since = (t) => ((t - opening.from) / 1000).toFixed(1);
+const note = (list, t) => {
+  opening.from ||= t;
+  list.push(`${since(t)}+${((performance.now() - t) / 1000).toFixed(1)}`);
+  if (list.length > 6) list.shift();
+};
+{
+  const real = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (done, ...rest) {
+    const t = performance.now();
+    return real.call(this, (blob) => (note(opening.png, t), done(blob)), ...rest);
+  };
+  const bitmap = window.createImageBitmap;
+  window.createImageBitmap = async function (...args) {
+    const t = performance.now();
+    try {
+      return await bitmap.apply(this, args);
+    } finally {
+      note(opening.bitmap, t);
+    }
+  };
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    if (!document.hidden) opening.stall = Math.max(opening.stall, now - last - 100);
+    last = now;
+  }, 100);
+}
+const openingLine = () =>
+  `Opening (s): PNGs ${opening.png.join(", ") || "none"}; decodes ${opening.bitmap.join(", ") || "none"}; longest stall ${Math.round(opening.stall)} ms; reader ready at ${opening.ready === null ? "?" : since(opening.ready)}`;
+
 // Whether this webview has a GPU a page can use (WebGPU), for the log: the
 // reader doesn't use one yet, and whether it could is a fact about the phone.
 async function gpuHere() {
@@ -134,6 +170,7 @@ class NativeReader {
         const t0 = performance.now();
         const threads = await invoke("reader_init");
         this.#post({ type: "log", msg: `Native reader ready in ${Math.round(performance.now() - t0)} ms (${threads} threads)` });
+        opening.ready = performance.now();
         this.#gpu = await gpuHere();
         this.#post({ type: "log", msg: this.#gpu });
         this.#post({ type: "ready", gpu: false });
@@ -155,6 +192,7 @@ class NativeReader {
         this.#post({ type: "log", msg: `Handed over (recognise): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
         // (again after each page: a problem report carries only the log's last lines)
         if (this.#gpu) this.#post({ type: "log", msg: this.#gpu });
+        this.#post({ type: "log", msg: openingLine() });
         this.#post({ type: "result", id: data.id, xml: r.xml, ms: r.ms });
       }
       spent.answered = performance.now();
