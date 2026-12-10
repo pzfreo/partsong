@@ -72,7 +72,11 @@ const CONTEXT_VALUES: usize = 1280 * 512;
 /// reads it) when the page has none, fails or doesn't answer.
 fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
     use base64::Engine;
-    if !GPU.load(Ordering::Relaxed) {
+    // One staff at a time there: a thread that finds it busy encodes its staff
+    // here meanwhile (a phone's GPU took 0.9 s a staff, ten staves one after
+    // another as long as the app's threads take over them all).
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if !GPU.load(Ordering::Relaxed) || BUSY.swap(true, Ordering::Acquire) {
         return None;
     }
     let id = NEXT_STAFF.fetch_add(1, Ordering::Relaxed);
@@ -86,6 +90,7 @@ fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
     if context.is_none() {
         GPU.store(false, Ordering::Relaxed);
     }
+    BUSY.store(false, Ordering::Release);
     context
 }
 

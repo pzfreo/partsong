@@ -252,6 +252,19 @@ async function startGpuEncoder() {
     gpu.destroy();
     return why;
   }
+  // What a staff takes with nothing else going on (a blank one), for the log.
+  let alone = "";
+  if (!pretend) {
+    new Uint8Array(rs.memory.buffer, image, IMAGE_BYTES).fill(0);
+    const times = [];
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      const r = await gpu.encode(image, context);
+      if (r.backend !== "gpu") return `a blank staff failed its checks (${String(r.reason).slice(0, 80)})`;
+      times.push(Math.round(performance.now() - t));
+    }
+    alone = `, a staff alone ${times.join(", ")} ms`;
+  }
   let last = Promise.resolve();
   await listen("reader-encode", ({ payload: { id, image: staff } }) => {
     const asked = performance.now();
@@ -275,9 +288,9 @@ async function startGpuEncoder() {
     });
   });
   await invoke("reader_gpu", { ready: true });
-  return `self-test passed, ready in ${Math.round(performance.now() - t0)} ms`;
+  return `self-test passed, ready in ${Math.round(performance.now() - t0)} ms${alone}`;
 }
-const gpuLine = () => (gpuWork.staves ? `Encoder on the GPU: ${gpuWork.staves} staves so far, ${Math.round(gpuWork.encode / gpuWork.staves)} ms each to encode, ${Math.round(gpuWork.handOver / gpuWork.staves)} ms from asked to answered` : `Encoder on the GPU: ${gpuWork.said || "not started"}`);
+const gpuLine = () => `Encoder on the GPU: ${gpuWork.said || "not started"}${gpuWork.staves ? `; ${gpuWork.staves} staves so far, ${Math.round(gpuWork.encode / gpuWork.staves)} ms each to encode, ${Math.round(gpuWork.handOver / gpuWork.staves)} ms from asked to answered` : ""}`;
 
 class NativeReader {
   onmessage = null;
