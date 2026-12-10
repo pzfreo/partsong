@@ -362,6 +362,7 @@ fn note(app: AppHandle, line: String) -> bool {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|_| {
             // kept for the read that fails: a panic on one of the reader's threads says only "panicked"
             let before = std::panic::take_hook();

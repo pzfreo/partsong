@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The app's one window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "opener:default"]
 }

@@ -22,6 +22,7 @@ partsong-native-reader = { path = "../../reader" }
 tauri-plugin-fs = "2"
 flate2 = "1"
 base64 = "0.22"
+tauri-plugin-opener = "2"
 
 [profile.release]
 opt-level = 3

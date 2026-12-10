@@ -30,4 +30,10 @@ old = '<script type="module" src="app.js"></script>'
 assert s.count(old) == 1, "the app's script tag"
 s = s.replace(old, '<script type="module" src="native-reader.js"></script>\n  ' + old)
 open(p, "w").write(s)
+# Links out of the app (websites, email) open in the phone's browser or mail app.
+import glob
+for p in glob.glob("dist/*.html"):
+    s = open(p).read()
+    assert s.count("</body>") == 1, p
+    open(p, "w").write(s.replace("</body>", '<script src="native-links.js"></script>\n</body>'))
 PY
