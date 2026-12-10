@@ -8,7 +8,18 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 
-static READER: OnceLock<Result<Reader, String>> = OnceLock::new();
+static READER: OnceLock<Reader> = OnceLock::new();
+
+/// A bundled model's bytes. One read at a time: on Android a bundled file is
+/// an asset in the APK, and two read at once (the reader's models and the
+/// page's, as the app opened) came back cut short ("truncated protobuf field").
+fn model_bytes(app: &AppHandle, name: &str) -> Result<Vec<u8>, String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let path = app.path().resolve(format!("models/{name}.onnx"), BaseDirectory::Resource).map_err(|e| e.to_string())?;
+    // (the fs plugin: it reads an asset where the path is one)
+    app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))
+}
 
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 extern "C" {
@@ -37,13 +48,14 @@ fn footprint() -> u64 {
 }
 
 fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
-    READER
-        .get_or_init(|| {
-            let model = |name: &str| {
-                let path = app.path().resolve(format!("models/{name}.onnx"), BaseDirectory::Resource).map_err(|e| e.to_string())?;
-                // (the fs plugin: on Android a bundled file is an asset in the APK, not a file)
-                app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))
-            };
+    // (a reader that failed to load isn't kept: the next read tries again)
+    static LOADING: Mutex<()> = Mutex::new(());
+    let _loading = LOADING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(reader) = READER.get() {
+        return Ok(reader);
+    }
+    let made = (|| {
+            let model = |name: &str| model_bytes(app, name);
             // (PARTSONG_THREADS: for trying a phone's count of cores on a computer)
             let threads = std::env::var("PARTSONG_THREADS")
                 .ok()
@@ -60,10 +72,9 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             // cores and 4 slow: staves on the slow cores held the page up.)
             let fast = fast_cores(threads);
             reader.staff_threads = Some(Box::new(move || if GPU.load(Ordering::Relaxed) { (fast + 1).min(threads + 1) } else { threads }));
-            Ok(reader)
-        })
-        .as_ref()
-        .map_err(|e| e.clone())
+            Ok::<_, String>(reader)
+    })()?;
+    Ok(READER.get_or_init(|| made))
 }
 
 /// How many of the cores are fast ones: all but the slowest kind, where the
@@ -151,8 +162,7 @@ async fn encoder_model(app: AppHandle, name: Option<String>, from: usize, to: us
     };
     let mut held = HELD.lock().unwrap();
     if held.as_ref().map(|h| h.0.as_str()) != Some(name) {
-        let path = app.path().resolve(format!("models/{name}.onnx"), BaseDirectory::Resource).map_err(|e| e.to_string())?;
-        *held = Some((name.to_string(), app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))?));
+        *held = Some((name.to_string(), model_bytes(&app, name)?));
     }
     let model = &held.as_ref().unwrap().1;
     let size = model.len();
