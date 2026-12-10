@@ -117,6 +117,7 @@ class NativeReader {
   onmessage = null;
   onerror = null;
   #stopped = false;
+  #gpu = "";
   #unlisten = listen("reader-log", (e) => this.#post({ type: "log", msg: e.payload }));
 
   #post(data) {
@@ -133,7 +134,8 @@ class NativeReader {
         const t0 = performance.now();
         const threads = await invoke("reader_init");
         this.#post({ type: "log", msg: `Native reader ready in ${Math.round(performance.now() - t0)} ms (${threads} threads)` });
-        this.#post({ type: "log", msg: await gpuHere() });
+        this.#gpu = await gpuHere();
+        this.#post({ type: "log", msg: this.#gpu });
         this.#post({ type: "ready", gpu: false });
       } else if (data.type === "tune") {
         this.#post({ type: "tuned", threads: null });
@@ -151,6 +153,8 @@ class NativeReader {
         const t1 = performance.now();
         const r = await invoke("reader_recognise", body);
         this.#post({ type: "log", msg: `Handed over (recognise): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
+        // (again after each page: a problem report carries only the log's last lines)
+        if (this.#gpu) this.#post({ type: "log", msg: this.#gpu });
         this.#post({ type: "result", id: data.id, xml: r.xml, ms: r.ms });
       }
       spent.answered = performance.now();
