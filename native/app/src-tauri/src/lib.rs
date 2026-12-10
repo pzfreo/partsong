@@ -51,7 +51,9 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
                 .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
             let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)?;
             let app = app.clone();
+            let page = app.clone();
             reader.encode_elsewhere = Some(Box::new(move |image| encode_in_page(&app, image)));
+            reader.segment_elsewhere = Some(Box::new(move |tiles, count| segment_in_page(&page, tiles, count)));
             // While the page's GPU encodes the staves (one after another): a
             // thread for each fast core and one more, each taking the next
             // staff as it comes free, for the decoders. (A phone with 5 fast
@@ -76,69 +78,90 @@ fn fast_cores(cores: usize) -> usize {
     }
 }
 
-// ---- the encoder on the webview's GPU (dist/native-reader.js: onnxruntime on WebGPU, as the site's reader) ----
+// ---- the encoder and the staff finder on the webview's GPU (dist/native-reader.js: onnxruntime on WebGPU, as the site's reader) ----
 
-/// Whether the page has said its GPU encoder is ready (reader_gpu).
+/// Whether the page has said its GPU encoder, and its staff finder, are ready (reader_gpu).
 static GPU: AtomicBool = AtomicBool::new(false);
-/// The staves the page is encoding, each with where its context goes.
-static ENCODING: Mutex<Vec<(u64, std::sync::mpsc::Sender<Option<Vec<f32>>>)>> = Mutex::new(Vec::new());
-static NEXT_STAFF: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static GPU_SEGNET: AtomicBool = AtomicBool::new(false);
+/// What the page is working on, each with where its answer goes.
+static ASKED: Mutex<Vec<(u64, std::sync::mpsc::Sender<Option<Vec<u8>>>)>> = Mutex::new(Vec::new());
+static NEXT_ASKED: AtomicU64 = AtomicU64::new(1);
 /// A staff's context is 1280 positions of 512 values (homr/transformer/configs.py).
 const CONTEXT_VALUES: usize = 1280 * 512;
+/// A tile is 320 x 320 (homr-rs: preprocess::WIN).
+const TILE: usize = 320 * 320;
 
-/// A staff's image to its context on the page's GPU; None (the encoder here
-/// reads it) when the page has none, fails or doesn't answer.
-fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
+/// Values to the page's GPU and its answer's bytes; None when the page fails
+/// or doesn't answer (one that has gone, or reloaded, never does), and `ready`
+/// is cleared: the app's own model reads on.
+fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], count: usize) -> Option<Vec<u8>> {
     use base64::Engine;
-    if !GPU.load(Ordering::Relaxed) {
+    if !ready.load(Ordering::Relaxed) {
         return None;
     }
-    let id = NEXT_STAFF.fetch_add(1, Ordering::Relaxed);
+    let id = NEXT_ASKED.fetch_add(1, Ordering::Relaxed);
     let (to, from) = std::sync::mpsc::channel();
-    ENCODING.lock().unwrap().push((id, to));
-    let bytes: Vec<u8> = image.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let sent = app.emit("reader-encode", serde_json::json!({ "id": id, "image": base64::engine::general_purpose::STANDARD.encode(bytes) }));
-    // (a page that has gone, or reloaded, never answers: the staves waiting behind this one too)
-    let context = if sent.is_ok() { from.recv_timeout(std::time::Duration::from_secs(30)).ok().flatten() } else { None };
-    ENCODING.lock().unwrap().retain(|e| e.0 != id);
-    if context.is_none() {
-        GPU.store(false, Ordering::Relaxed);
+    ASKED.lock().unwrap().push((id, to));
+    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let sent = app.emit(event, serde_json::json!({ "id": id, "count": count, "values": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+    let answer = if sent.is_ok() { from.recv_timeout(std::time::Duration::from_secs(30)).ok().flatten() } else { None };
+    ASKED.lock().unwrap().retain(|e| e.0 != id);
+    if answer.is_none() {
+        ready.store(false, Ordering::Relaxed);
     }
-    context
+    answer
 }
 
-/// The page's GPU encoder is ready, or has stopped being.
+/// A staff's image to its context on the page's GPU.
+fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
+    let bytes = ask_page(app, &GPU, "reader-encode", image, 1)?;
+    (bytes.len() == CONTEXT_VALUES * 4).then(|| bytes.chunks_exact(4).map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]])).collect())
+}
+
+/// Some tiles (their inputs, one after another) to their class maps on the page's GPU.
+fn segment_in_page(app: &AppHandle, tiles: &[f32], count: usize) -> Option<Vec<u8>> {
+    ask_page(app, &GPU_SEGNET, "reader-segment", tiles, count).filter(|maps| maps.len() == count * TILE)
+}
+
+/// The page's GPU encoder (or its staff finder) is ready, or has stopped being.
 #[tauri::command]
-fn reader_gpu(ready: bool) {
-    GPU.store(ready, Ordering::Relaxed);
+fn reader_gpu(ready: bool, segnet: Option<bool>) {
+    if segnet == Some(true) { &GPU_SEGNET } else { &GPU }.store(ready, Ordering::Relaxed);
 }
 
-/// A staff's context from the page (base64 of its f32s), or none: it failed there.
+/// The page's answer (base64 of its bytes), or none: it failed there.
 #[tauri::command]
 async fn reader_context(id: u64, context: Option<String>) {
     use base64::Engine;
-    let values = context.and_then(|c| base64::engine::general_purpose::STANDARD.decode(c).ok()).and_then(|b| {
-        (b.len() == CONTEXT_VALUES * 4).then(|| b.chunks_exact(4).map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]])).collect())
-    });
-    if let Some((_, to)) = ENCODING.lock().unwrap().iter().find(|e| e.0 == id) {
-        let _ = to.send(values);
+    let bytes = context.and_then(|c| base64::engine::general_purpose::STANDARD.decode(c).ok());
+    if let Some((_, to)) = ASKED.lock().unwrap().iter().find(|e| e.0 == id) {
+        let _ = to.send(bytes);
     }
 }
 
-/// A piece of the encoder's model for the page's GPU encoder, in base64.
+/// A piece of a model ("encoder" or "segnet") for the page's GPU, in base64,
+/// with the model's size. The model is held from its first piece to its last.
 #[tauri::command]
-async fn encoder_model(app: AppHandle, from: usize, to: usize) -> Result<(usize, String), String> {
+async fn encoder_model(app: AppHandle, name: Option<String>, from: usize, to: usize) -> Result<(usize, String), String> {
     use base64::Engine;
-    static MODEL: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
-    let model = MODEL
-        .get_or_init(|| {
-            let path = app.path().resolve("models/encoder.onnx", BaseDirectory::Resource).map_err(|e| e.to_string())?;
-            app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))
-        })
-        .as_ref()
-        .map_err(|e| e.clone())?;
-    let to = to.min(model.len());
-    Ok((model.len(), base64::engine::general_purpose::STANDARD.encode(&model[from.min(to)..to])))
+    static HELD: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
+    let name = match name.as_deref() {
+        Some("segnet") => "segnet",
+        _ => "encoder",
+    };
+    let mut held = HELD.lock().unwrap();
+    if held.as_ref().map(|h| h.0.as_str()) != Some(name) {
+        let path = app.path().resolve(format!("models/{name}.onnx"), BaseDirectory::Resource).map_err(|e| e.to_string())?;
+        *held = Some((name.to_string(), app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))?));
+    }
+    let model = &held.as_ref().unwrap().1;
+    let size = model.len();
+    let to = to.min(size);
+    let piece = base64::engine::general_purpose::STANDARD.encode(&model[from.min(to)..to]);
+    if to >= size {
+        *held = None;
+    }
+    Ok((size, piece))
 }
 
 // ---- sharing from the app (dist/native-reader.js: navigator.share where the webview has none) ----

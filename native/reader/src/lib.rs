@@ -11,6 +11,9 @@ use partsong_omr::Page;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
+/// homr's batch of tiles for segnet (the site's reader: SEGNET_BATCH).
+const ELSEWHERE_BATCH: usize = 8;
+
 /// homr's end-of-sequence token (homr/transformer/configs.py).
 const EOS_TOKEN: usize = 2;
 
@@ -24,6 +27,10 @@ pub struct Reader {
     /// The encoder somewhere else (the app: the webview's GPU, with the same
     /// results): a staff's image to its context, or None for the one here.
     pub encode_elsewhere: Option<Box<dyn Fn(&[f32]) -> Option<Vec<f32>> + Send + Sync>>,
+    /// The staff finder somewhere else (the app: the webview's GPU): some
+    /// tiles' inputs, one after another, and how many, to their class maps;
+    /// None for the one here.
+    pub segment_elsewhere: Option<Box<dyn Fn(&[f32], usize) -> Option<Vec<u8>> + Send + Sync>>,
     /// How many threads read a page's staves, asked for each page (the app:
     /// fewer while the GPU shares the work); None: `threads`.
     pub staff_threads: Option<Box<dyn Fn() -> usize + Send + Sync>>,
@@ -149,6 +156,7 @@ impl Reader {
             threads: threads.max(1),
             read_ahead: true,
             encode_elsewhere: None,
+            segment_elsewhere: None,
             staff_threads: None,
         })
     }
@@ -197,6 +205,26 @@ impl Reader {
     /// segnet over the page's tiles, on the reader's threads: one class map
     /// (WIN x WIN) per tile, in tile order.
     fn segment(&self, page: &Page, n: usize, stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
+        // Elsewhere, homr's batch of tiles at a time (the site's reader has
+        // the same on a GPU, where results can depend on it); if that stops
+        // answering, all of them here.
+        if let Some(elsewhere) = &self.segment_elsewhere {
+            let mut maps = Vec::with_capacity(n * WIN * WIN);
+            for first in (0..n).step_by(ELSEWHERE_BATCH) {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(stopped());
+                }
+                let count = ELSEWHERE_BATCH.min(n - first);
+                let input: Vec<f32> = (first..first + count).flat_map(|i| page.tile(i)).collect();
+                match elsewhere(&input, count) {
+                    Some(m) if m.len() == count * WIN * WIN => maps.extend(m),
+                    _ => break,
+                }
+            }
+            if maps.len() == n * WIN * WIN {
+                return Ok(maps);
+            }
+        }
         let next = AtomicUsize::new(0);
         let net = &self.segnet;
         let parts: Result<Vec<Vec<(usize, Vec<u8>)>>, Failed> = std::thread::scope(|scope| {

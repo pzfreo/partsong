@@ -211,24 +211,26 @@ async function gpuHere() {
   }
 }
 
-// The encoder on the webview's GPU: onnxruntime on WebGPU with homr's encoder
-// model, as the site's reader has it where there's a GPU. The app's reader
-// sends each staff's image ("reader-encode") and gets its context back
-// (reader_context); the decoders stay in the app, several at once. Started
-// once, when a reader first starts; where there's no GPU, or it fails, the
-// app's own encoder reads on.
+// The encoder and the staff finder on the webview's GPU: onnxruntime on
+// WebGPU with homr's models, as the site's reader has them where there's a
+// GPU. The app's reader sends each staff's image ("reader-encode") and each
+// batch of tiles ("reader-segment") and gets the context, or the tiles' class
+// maps, back (reader_context); the decoders stay in the app, several at once.
+// Started as the app opens; where there's no GPU, or it fails, the app's own
+// models read on.
 const ORT_URL = new URL("lib/onnxruntime-web@1.30.0/dist/", import.meta.url).href;
 const STAFF = [1, 1, 256, 1280];
 const CONTEXT_VALUES = 1280 * 512;
+const WIN = 320;
 const MODEL_PIECE = 4 << 20;
-const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, said: "" };
+const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, batches: 0, tiles: 0, segment: 0, segmentAll: 0, said: "", systems: "" };
 let gpuEncoder = null;
 const beginGpuEncoder = (then) =>
   (gpuEncoder ??= startGpuEncoder()
     .catch((e) => `failed (${e.message})`)
     .then((said) => void (gpuWork.said = said))).then(then);
-// Started as the app opens, where there's a GPU: it takes some seconds to be
-// ready (a phone: 6 s), and a read that starts first uses the app's encoder.
+// (where there's a GPU: it takes some seconds to be ready (a phone: 6 s), and
+// a read that starts first uses the app's encoder)
 setTimeout(async () => {
   if (await navigator.gpu?.requestAdapter().catch(() => null)) beginGpuEncoder();
 }, 300);
@@ -241,22 +243,45 @@ async function startGpuEncoder() {
   const ort = await import(ORT_URL + "ort.webgpu.min.mjs");
   ort.env.wasm.wasmPaths = ORT_URL;
   ort.env.wasm.numThreads = 1;
-  let [size, piece] = await invoke("encoder_model", { from: 0, to: MODEL_PIECE });
-  const model = new Uint8Array(size);
-  for (let at = 0; ; ) {
-    const bytes = Uint8Array.fromBase64(piece);
-    model.set(bytes, at);
-    at += bytes.length;
-    if (at >= size || !bytes.length) break;
-    [, piece] = await invoke("encoder_model", { from: at, to: at + MODEL_PIECE });
-  }
-  // (the GPU or nothing: onnxruntime's own processor fallback is slower than the app's encoder)
-  const session = await ort.InferenceSession.create(model, { executionProviders: [pretend ? "wasm" : "webgpu"], graphOptimizationLevel: "all" });
-  const [input, output] = [session.inputNames[0], session.outputNames[0]];
+  // (the GPU or nothing: onnxruntime's own processor fallback is slower than the app's models)
+  const session = async (name) => {
+    let [size, piece] = await invoke("encoder_model", { name, from: 0, to: MODEL_PIECE });
+    const model = new Uint8Array(size);
+    for (let at = 0; ; ) {
+      const bytes = Uint8Array.fromBase64(piece);
+      model.set(bytes, at);
+      at += bytes.length;
+      if (at >= size || !bytes.length) break;
+      [, piece] = await invoke("encoder_model", { name, from: at, to: at + MODEL_PIECE });
+    }
+    return ort.InferenceSession.create(model, { executionProviders: [pretend ? "wasm" : "webgpu"], graphOptimizationLevel: "all" });
+  };
+  const run = async (s, values, dims) => {
+    const out = (await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", values, dims) }, [s.outputNames[0]]))[s.outputNames[0]];
+    return { dims: out.dims, data: out.location === "cpu" || !out.location ? out.data : await out.getData() };
+  };
+  // One thing at a time on the GPU; an answer goes back without the next waiting for it.
+  let last = Promise.resolve();
+  const answering = (ready, work) => ({ payload }) => {
+    const asked = performance.now();
+    last = last.then(async () => {
+      let bytes = null;
+      try {
+        bytes = await work(payload);
+      } catch {
+        invoke("reader_gpu", ready(false));
+      }
+      const sent = performance.now();
+      invoke("reader_context", { id: payload.id, context: bytes ? bytes.toBase64() : null })
+        .catch(() => {})
+        .then(() => payload.done?.(performance.now() - sent, performance.now() - asked));
+    });
+  };
+
+  const encoder = await session("encoder");
   const encode = async (values) => {
-    const context = (await session.run({ [input]: new ort.Tensor("float32", values, STAFF) }, [output]))[output];
-    const data = context.location === "cpu" || !context.location ? context.data : await context.getData();
-    if (data.length !== CONTEXT_VALUES) throw new Error(`unexpected encoder output ${context.dims}`);
+    const { dims, data } = await run(encoder, values, STAFF);
+    if (data.length !== CONTEXT_VALUES) throw new Error(`unexpected encoder output ${dims}`);
     return data;
   };
   // What a staff takes with nothing else going on (a blank one; the first sets the GPU up), for the log.
@@ -266,47 +291,92 @@ async function startGpuEncoder() {
     await encode(new Float32Array(STAFF[2] * STAFF[3]));
     times.push(Math.round(performance.now() - t));
   }
-  let last = Promise.resolve();
-  await listen("reader-encode", ({ payload: { id, image: staff } }) => {
-    const asked = performance.now();
-    // one staff at a time
-    last = last.then(async () => {
-      let b64 = null;
-      try {
-        const t0 = performance.now();
-        const values = new Float32Array(Uint8Array.fromBase64(staff).buffer);
-        const t1 = performance.now();
-        const data = await encode(values);
-        const t2 = performance.now();
-        b64 = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).toBase64();
-        gpuWork.unpack += t1 - t0;
-        gpuWork.encode += t2 - t1;
-        gpuWork.pack += performance.now() - t2;
-      } catch {
-        invoke("reader_gpu", { ready: false });
-      }
-      // (not waited for: the next staff's encoding starts while this one's context is on its way)
-      const sent = performance.now();
-      invoke("reader_context", { id, context: b64 })
-        .catch(() => {})
-        .then(() => {
-          gpuWork.staves++;
-          gpuWork.back += performance.now() - sent;
-          gpuWork.handOver += performance.now() - asked;
-        });
-    });
-  });
+  await listen("reader-encode", answering(
+    (ready) => ({ ready }),
+    async (payload) => {
+      const t0 = performance.now();
+      const values = new Float32Array(Uint8Array.fromBase64(payload.values).buffer);
+      const t1 = performance.now();
+      const data = await encode(values);
+      const t2 = performance.now();
+      gpuWork.unpack += t1 - t0;
+      gpuWork.encode += t2 - t1;
+      payload.done = (back, handOver) => {
+        gpuWork.staves++;
+        gpuWork.back += back;
+        gpuWork.handOver += handOver;
+      };
+      return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    },
+  ));
   await invoke("reader_gpu", { ready: true });
-  return `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${times.join(", ")} ms`;
+  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${times.join(", ")} ms`;
+  gpuWork.said = said + "; the staff finder not ready yet";
+
+  // The staff finder: a batch of tiles to each tile's class map, the argmax
+  // over the classes (first on a tie, as numpy and the site's reader).
+  const t1 = performance.now();
+  try {
+    const segnet = await session("segnet");
+    const segment = async (values, count) => {
+      const { dims, data } = await run(segnet, values, [count, 3, WIN, WIN]);
+      const classes = dims[1];
+      const plane = WIN * WIN;
+      if (data.length !== count * classes * plane) throw new Error(`unexpected staff finder output ${dims}`);
+      const maps = new Uint8Array(count * plane);
+      for (let k = 0; k < count; k++) {
+        const base = k * classes * plane;
+        for (let i = 0; i < plane; i++) {
+          let best = 0;
+          let v = data[base + i];
+          for (let c = 1; c < classes; c++) {
+            const x = data[base + c * plane + i];
+            if (x > v) (v = x), (best = c);
+          }
+          maps[k * plane + i] = best;
+        }
+      }
+      return maps;
+    };
+    if (!pretend) await segment(new Float32Array(8 * 3 * WIN * WIN), 8); // (sets the GPU up)
+    await listen("reader-segment", answering(
+      (ready) => ({ ready, segnet: true }),
+      async (payload) => {
+        const t = performance.now();
+        const maps = await segment(new Float32Array(Uint8Array.fromBase64(payload.values).buffer), payload.count);
+        gpuWork.segment += performance.now() - t;
+        payload.done = (back, handOver) => {
+          gpuWork.batches++;
+          gpuWork.tiles += payload.count;
+          gpuWork.segmentAll += handOver;
+        };
+        return maps;
+      },
+    ));
+    await invoke("reader_gpu", { ready: true, segnet: true });
+    return `${said}; the staff finder in ${Math.round(performance.now() - t1)} ms more`;
+  } catch (e) {
+    return `${said}; the staff finder failed (${String(e.message).slice(0, 60)})`;
+  }
 }
-const gpuLines = () => [`Encoder on the GPU: ${gpuWork.said || "not started"}`, ...(gpuWork.staves ? [`GPU staves: ${gpuWork.staves} so far, ${["encode", "unpack", "pack", "back", "handOver"].map((k) => `${k} ${Math.round(gpuWork[k] / gpuWork.staves)}`).join(", ")} ms each`] : [])];
+const per = (keys, n) => keys.map((k) => `${k} ${Math.round(gpuWork[k] / n)}`).join(", ");
+const gpuLines = () => [
+  ...(gpuWork.systems ? [gpuWork.systems] : []),
+  `Encoder on the GPU: ${gpuWork.said || "not started"}`,
+  ...(gpuWork.staves ? [`GPU staves: ${gpuWork.staves} so far, ${per(["encode", "unpack", "back", "handOver"], gpuWork.staves)} ms each`] : []),
+  ...(gpuWork.batches ? [`GPU tiles: ${gpuWork.tiles} so far in ${gpuWork.batches} lots, ${per(["segment", "segmentAll"], gpuWork.batches)} ms a lot`] : []),
+];
 
 class NativeReader {
   onmessage = null;
   onerror = null;
   #stopped = false;
   #gpu = "";
-  #unlisten = listen("reader-log", (e) => this.#post({ type: "log", msg: e.payload }));
+  #unlisten = listen("reader-log", (e) => {
+    // (how finding the systems went, again with each page read: a report carries only the log's last lines)
+    if (/^Systems in /.test(e.payload)) gpuWork.systems = `Earlier: ${e.payload}`;
+    this.#post({ type: "log", msg: e.payload });
+  });
 
   #post(data) {
     if (!this.#stopped) this.onmessage?.({ data });
