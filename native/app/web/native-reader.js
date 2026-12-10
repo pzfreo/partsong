@@ -244,9 +244,13 @@ async function startGpuEncoder() {
   const image = rs.decoder_alloc(IMAGE_BYTES);
   const context = rs.decoder_alloc(CONTEXT_BYTES);
   const { EncoderGPU } = await import("./omr/encoder_gpu.mjs");
-  const gpu = pretend
+  let gpu = pretend
     ? { status: { backend: "gpu" }, encode: async (i, c) => ({ backend: rs.encoder_run(encoder, i, c) === 1 ? "gpu" : "cpu" }) }
-    : await EncoderGPU.create({ exports: rs, encoder });
+    : await EncoderGPU.create({ exports: rs, encoder, timestamps: true }); // (timestamps: the GPU's own time, for the log)
+  if (gpu.status.backend !== "gpu") {
+    gpu.destroy(); // (as the site has it, without)
+    gpu = await EncoderGPU.create({ exports: rs, encoder });
+  }
   if (gpu.status.backend !== "gpu") {
     const why = String(gpu.status.reason ?? "self-test failed").slice(0, 120);
     gpu.destroy();
@@ -261,7 +265,7 @@ async function startGpuEncoder() {
       const t = performance.now();
       const r = await gpu.encode(image, context);
       if (r.backend !== "gpu") return `a blank staff failed its checks (${String(r.reason).slice(0, 80)})`;
-      times.push(Math.round(performance.now() - t));
+      times.push(`${Math.round(performance.now() - t)}${r.gpu_ms == null ? "" : ` (${Math.round(r.gpu_ms)} on the GPU)`}`);
     }
     alone = `, a staff alone ${times.join(", ")} ms`;
   }

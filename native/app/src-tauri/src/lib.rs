@@ -52,10 +52,28 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)?;
             let app = app.clone();
             reader.encode_elsewhere = Some(Box::new(move |image| encode_in_page(&app, image)));
+            // While the page's GPU shares the staves: a thread for each fast
+            // core and one for the GPU, each taking the next staff as it comes
+            // free. (A phone with 5 fast cores and 4 slow, a thread a staff:
+            // the page waited 8 s for the staves on the slow cores.)
+            let fast = fast_cores(threads);
+            reader.staff_threads = Some(Box::new(move || if GPU.load(Ordering::Relaxed) { (fast + 1).min(threads + 1) } else { threads }));
             Ok(reader)
         })
         .as_ref()
         .map_err(|e| e.clone())
+}
+
+/// How many of the cores are fast ones: all but the slowest kind, where the
+/// system says how fast each can go (Android); else all of them.
+fn fast_cores(cores: usize) -> usize {
+    let top: Vec<u64> = (0..cores)
+        .filter_map(|i| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{i}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse().ok())
+        .collect();
+    match top.iter().min() {
+        Some(slowest) if top.len() == cores && top.iter().any(|f| f > slowest) => top.iter().filter(|f| *f > slowest).count(),
+        _ => cores,
+    }
 }
 
 // ---- the encoder on the webview's GPU (dist/native-reader.js: the site's own, omr/encoder_gpu.mjs) ----
@@ -436,7 +454,7 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
         let x = &r.times;
         log(format!(
             "Page in {ms} ms: open {:.0} ms, segnet {:.0} ms, {} staves in {:.0} ms on {} threads (encoder {:.0} ms + decoder {:.0} ms over the threads, {} one by one)",
-            x.open, x.segnet, x.staves, x.transformer, reader.threads, x.encoder, x.decoder, x.one_by_one
+            x.open, x.segnet, x.staves, x.transformer, x.staff_threads, x.encoder, x.decoder, x.one_by_one
         ));
         Ok(serde_json::json!({ "xml": r.musicxml, "ms": ms }))
     })

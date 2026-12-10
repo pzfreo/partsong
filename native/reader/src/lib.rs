@@ -24,6 +24,9 @@ pub struct Reader {
     /// The encoder somewhere else (the app: the webview's GPU, with the same
     /// results): a staff's image to its context, or None for the one here.
     pub encode_elsewhere: Option<Box<dyn Fn(&[f32]) -> Option<Vec<f32>> + Send + Sync>>,
+    /// How many threads read a page's staves, asked for each page (the app:
+    /// fewer while the GPU shares the work); None: `threads`.
+    pub staff_threads: Option<Box<dyn Fn() -> usize + Send + Sync>>,
 }
 
 /// A page to read, as the site's worker gets it.
@@ -80,6 +83,8 @@ pub struct Times {
     pub transformer: f64,
     pub tiles: usize,
     pub staves: usize,
+    /// The threads the staves were read on.
+    pub staff_threads: usize,
     /// Staves the layout asked for that couldn't be told ahead.
     pub one_by_one: usize,
 }
@@ -142,6 +147,7 @@ impl Reader {
             threads: threads.max(1),
             read_ahead: true,
             encode_elsewhere: None,
+            staff_threads: None,
         })
     }
 
@@ -250,6 +256,8 @@ impl Reader {
         // The staves the layout will ask for, read several at once; then one at
         // a time for any it couldn't tell ahead (omr-rs: the same result either way).
         let t = Instant::now();
+        let threads = self.staff_threads.as_ref().map_or(self.threads, |n| n().max(1));
+        times.staff_threads = threads;
         while self.read_ahead {
             let inputs = page.wanted();
             if inputs.is_empty() {
@@ -258,7 +266,7 @@ impl Reader {
             let next = AtomicUsize::new(0);
             let one = &one;
             let parts: Result<Vec<Vec<(usize, Staff)>>, Failed> = std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..self.threads.min(inputs.len()))
+                let handles: Vec<_> = (0..threads.min(inputs.len()))
                     .map(|_| {
                         scope.spawn(|| {
                             let mut mine = Vec::new();
