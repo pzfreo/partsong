@@ -1,5 +1,6 @@
 // The prototype's page: draws each page of a PDF (pdf.js, as on the site) or a
 // photo to a PNG, and hands it to the native reader. Shows what each took.
+import "./older-webview.js";
 const { invoke } = window.__TAURI__.core;
 const PDFJS = new URL("lib/pdfjs-dist@6.4.299/", import.meta.url).href;
 const TARGET_WIDTH = 2480; // as pdf-pages.js on the site
@@ -11,7 +12,7 @@ const status = (text) => (($("status").textContent = text), note(text));
 
 async function pdfPages(bytes, onPage) {
   const lib = await import(PDFJS + "build/pdf.min.mjs");
-  lib.GlobalWorkerOptions.workerSrc = PDFJS + "build/pdf.worker.min.mjs";
+  lib.GlobalWorkerOptions.workerSrc = new URL("pdf-worker.mjs", import.meta.url).href;
   const task = lib.getDocument({ data: bytes, wasmUrl: PDFJS + "wasm/" });
   try {
     const doc = await task.promise;

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_fs::FsExt;
 
 static READER: OnceLock<Result<Reader, String>> = OnceLock::new();
 
@@ -40,7 +41,8 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
         .get_or_init(|| {
             let model = |name: &str| {
                 let path = app.path().resolve(format!("models/{name}.onnx"), BaseDirectory::Resource).map_err(|e| e.to_string())?;
-                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+                // (the fs plugin: on Android a bundled file is an asset in the APK, not a file)
+                app.fs().read(&path).map_err(|e| format!("{}: {e}", path.display()))
             };
             // (PARTSONG_THREADS: for trying a phone's count of cores on a computer)
             let threads = std::env::var("PARTSONG_THREADS")
@@ -97,10 +99,11 @@ fn rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
 /// and the most memory the app held meanwhile.
 #[tauri::command]
 async fn read_page(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<PageRead, String> {
-    let tauri::ipc::InvokeBody::Raw(png_bytes) = request.body() else {
-        return Err("read_page takes a PNG's bytes".into());
+    // (raw bytes where the webview's messages carry them; on Android they come as a JSON array)
+    let png_bytes: Vec<u8> = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(v) => serde_json::from_value(v.clone()).map_err(|_| "read_page takes a PNG's bytes".to_string())?,
     };
-    let png_bytes = png_bytes.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let reader = reader(&app)?;
         let t = std::time::Instant::now();
@@ -183,6 +186,7 @@ fn note(app: AppHandle, line: String) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![read_page, load_models, note])
         .run(tauri::generate_context!())
         .expect("the app failed to start");

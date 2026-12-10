@@ -19,6 +19,7 @@ serde_json = "1"
 png = "0.17"
 libc = "0.2"
 partsong-native-reader = { path = "../../reader" }
+tauri-plugin-fs = "2"
 
 [profile.release]
 opt-level = 3

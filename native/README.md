@@ -31,3 +31,19 @@ data folder (`xcrun simctl get_app_container booted app.partsong.nativeprototype
 
 For a phone: `cargo tauri ios build` with a development team set
 (`bundle > iOS > developmentTeam`, or APPLE_DEVELOPMENT_TEAM).
+
+## Android
+
+Needs a JDK (17), and the Android SDK with a platform, build-tools, the NDK and
+Rust's Android targets; JAVA_HOME, ANDROID_HOME and NDK_HOME set.
+
+    cargo tauri android init                 # once: makes gen/android
+    cargo tauri android build --apk --target aarch64
+
+The APK is unsigned: `zipalign -f -p 4`, then `apksigner sign` with a debug
+keystore, then `adb install -r` (or copy it to the phone and open it).
+
+Android's own differences, handled in the app: the models are assets in the
+APK (read through Tauri's fs plugin); a page's PNG arrives as JSON; and
+`dist/older-webview.js` adds what pdf.js 6 needs to an older WebView (the
+emulator's is Chrome 133's).
