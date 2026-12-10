@@ -83,6 +83,8 @@ pub struct Times {
     pub transformer: f64,
     pub tiles: usize,
     pub staves: usize,
+    /// The staves read ahead, as they were asked for: how many, and how long they took (ms).
+    pub batches: Vec<(usize, f64)>,
     /// The threads the staves were read on.
     pub staff_threads: usize,
     /// Staves the layout asked for that couldn't be told ahead.
@@ -265,6 +267,7 @@ impl Reader {
             }
             let next = AtomicUsize::new(0);
             let one = &one;
+            let began = Instant::now();
             let parts: Result<Vec<Vec<(usize, Staff)>>, Failed> = std::thread::scope(|scope| {
                 let handles: Vec<_> = (0..threads.min(inputs.len()))
                     .map(|_| {
@@ -284,6 +287,7 @@ impl Reader {
             });
             let mut results: Vec<(usize, Staff)> = parts?.into_iter().flatten().collect();
             results.sort_by_key(|r| r.0);
+            times.batches.push((results.len(), ms(began)));
             times.staves += results.len();
             times.encoder += results.iter().map(|r| r.1.encoder).sum::<f64>();
             times.decoder += results.iter().map(|r| r.1.decoder).sum::<f64>();

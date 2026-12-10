@@ -210,7 +210,7 @@ const ORT_URL = new URL("lib/onnxruntime-web@1.30.0/dist/", import.meta.url).hre
 const STAFF = [1, 1, 256, 1280];
 const CONTEXT_VALUES = 1280 * 512;
 const MODEL_PIECE = 4 << 20;
-const gpuWork = { staves: 0, encode: 0, handOver: 0, said: "" };
+const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, said: "" };
 let gpuEncoder = null;
 async function startGpuEncoder() {
   const t0 = performance.now();
@@ -253,22 +253,33 @@ async function startGpuEncoder() {
     last = last.then(async () => {
       let b64 = null;
       try {
-        const t = performance.now();
-        const data = await encode(new Float32Array(Uint8Array.fromBase64(staff).buffer));
-        gpuWork.encode += performance.now() - t;
+        const t0 = performance.now();
+        const values = new Float32Array(Uint8Array.fromBase64(staff).buffer);
+        const t1 = performance.now();
+        const data = await encode(values);
+        const t2 = performance.now();
         b64 = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).toBase64();
+        gpuWork.unpack += t1 - t0;
+        gpuWork.encode += t2 - t1;
+        gpuWork.pack += performance.now() - t2;
       } catch {
         invoke("reader_gpu", { ready: false });
       }
-      await invoke("reader_context", { id, context: b64 }).catch(() => {});
-      gpuWork.staves++;
-      gpuWork.handOver += performance.now() - asked;
+      // (not waited for: the next staff's encoding starts while this one's context is on its way)
+      const sent = performance.now();
+      invoke("reader_context", { id, context: b64 })
+        .catch(() => {})
+        .then(() => {
+          gpuWork.staves++;
+          gpuWork.back += performance.now() - sent;
+          gpuWork.handOver += performance.now() - asked;
+        });
     });
   });
   await invoke("reader_gpu", { ready: true });
   return `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${times.join(", ")} ms`;
 }
-const gpuLine = () => `Encoder on the GPU: ${gpuWork.said || "not started"}${gpuWork.staves ? `; ${gpuWork.staves} staves so far, ${Math.round(gpuWork.encode / gpuWork.staves)} ms each to encode, ${Math.round(gpuWork.handOver / gpuWork.staves)} ms from asked to answered` : ""}`;
+const gpuLines = () => [`Encoder on the GPU: ${gpuWork.said || "not started"}`, ...(gpuWork.staves ? [`GPU staves: ${gpuWork.staves} so far, ${["encode", "unpack", "pack", "back", "handOver"].map((k) => `${k} ${Math.round(gpuWork[k] / gpuWork.staves)}`).join(", ")} ms each`] : [])];
 
 class NativeReader {
   onmessage = null;
@@ -297,7 +308,7 @@ class NativeReader {
         // (Not waited for: a read that starts first uses the app's encoder till it's ready.)
         if (!data.noGpu) gpuEncoder ??= startGpuEncoder().catch((e) => `failed (${e.message})`).then((said) => {
           gpuWork.said = said;
-          this.#post({ type: "log", msg: gpuLine() });
+          for (const msg of gpuLines()) this.#post({ type: "log", msg });
         });
         this.#post({ type: "ready", gpu: false });
       } else if (data.type === "tune") {
@@ -319,7 +330,7 @@ class NativeReader {
         // (again after each page: a problem report carries only the log's last lines)
         if (this.#gpu) this.#post({ type: "log", msg: this.#gpu });
         this.#post({ type: "log", msg: openingLine() });
-        this.#post({ type: "log", msg: gpuLine() });
+        for (const msg of gpuLines()) this.#post({ type: "log", msg });
         this.#post({ type: "result", id: data.id, xml: r.xml, ms: r.ms });
       }
       spent.answered = performance.now();

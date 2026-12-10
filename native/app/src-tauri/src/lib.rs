@@ -451,6 +451,7 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
             "Page in {ms} ms: open {:.0} ms, segnet {:.0} ms, {} staves in {:.0} ms on {} threads (encoder {:.0} ms + decoder {:.0} ms over the threads, {} one by one)",
             x.open, x.segnet, x.staves, x.transformer, x.staff_threads, x.encoder, x.decoder, x.one_by_one
         ));
+        log(format!("Staves asked for as {}", x.batches.iter().map(|b| format!("{} in {:.0} ms", b.0, b.1)).collect::<Vec<_>>().join(", ")));
         Ok(serde_json::json!({ "xml": r.musicxml, "ms": ms }))
     })
     .await
