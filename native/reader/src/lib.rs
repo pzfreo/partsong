@@ -4,9 +4,11 @@
 //! three of homr's models run in homr-rs.
 use homr_rs::decoder::Decoder;
 use homr_rs::encoder::Encoder;
-use homr_rs::preprocess::Bgr;
+use homr_rs::preprocess::{Bgr, WIN};
 use homr_rs::segnet::Segnet;
+use partsong_omr::drawn::Drawing;
 use partsong_omr::Page;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// homr's end-of-sequence token (homr/transformer/configs.py).
@@ -19,6 +21,48 @@ pub struct Reader {
     pub threads: usize,
     /// Read the staves the layout will ask for several at once (the same result as one at a time).
     pub read_ahead: bool,
+}
+
+/// A page to read, as the site's worker gets it.
+pub struct PageIn<'a> {
+    /// RGBA pixels, w * h * 4.
+    pub rgba: &'a [u8],
+    pub w: usize,
+    pub h: usize,
+    /// The systems the user fixed, as (top, bottom) on the photo; empty: the reader's own.
+    pub systems: Vec<(f64, f64)>,
+    /// The photo's width when rgba is a smaller copy of it, else w or 0.
+    pub photo_w: usize,
+    /// A program-made PDF's drawing of the page (pdf-drawing.js), if it has one.
+    pub drawing: Option<&'a [f64]>,
+}
+
+/// The page's segmentation with the width it was made at (the site keeps it
+/// from finding the systems to reading the page).
+pub struct Classes {
+    pub maps: Vec<u8>,
+    pub width: usize,
+}
+
+/// The share of the page (per cent) segnet took for staff lines and for noteheads.
+#[derive(Debug, Clone, Copy)]
+pub struct Seen {
+    pub staff: f64,
+    pub heads: f64,
+}
+
+#[derive(Debug)]
+pub struct Failed {
+    pub msg: String,
+    pub seen: Option<Seen>,
+    /// Stopped by the app (Stop), not a failure.
+    pub stopped: bool,
+}
+
+impl Failed {
+    fn new(msg: String, seen: Option<Seen>) -> Failed {
+        Failed { msg, seen, stopped: false }
+    }
 }
 
 /// How long each part of a page took, in milliseconds.
@@ -37,6 +81,19 @@ pub struct Times {
     pub one_by_one: usize,
 }
 
+pub struct Read {
+    pub musicxml: String,
+    pub times: Times,
+}
+
+pub struct Layout {
+    /// omr-rs's Page::layout, as JSON.
+    pub json: String,
+    /// None when the staves came from the PDF's drawing.
+    pub classes: Option<Classes>,
+    pub times: Times,
+}
+
 struct Staff {
     tokens: Vec<i32>,
     attention: Vec<f32>,
@@ -44,14 +101,32 @@ struct Staff {
     decoder: f64,
 }
 
-pub struct Read {
-    pub musicxml: String,
-    pub layout: String,
-    pub times: Times,
+struct Opened {
+    page: Page,
+    classes: Option<Classes>,
+    seen: Option<Seen>,
+    times: Times,
 }
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
+}
+
+fn seen(maps: &[u8]) -> Seen {
+    let (mut staff, mut heads) = (0usize, 0usize);
+    for &c in maps {
+        if c == 4 {
+            staff += 1;
+        } else if c == 2 {
+            heads += 1;
+        }
+    }
+    let n = maps.len().max(1) as f64;
+    Seen { staff: 100.0 * staff as f64 / n, heads: 100.0 * heads as f64 / n }
+}
+
+fn stopped() -> Failed {
+    Failed { msg: "stopped".into(), seen: None, stopped: true }
 }
 
 impl Reader {
@@ -66,78 +141,149 @@ impl Reader {
         })
     }
 
-    /// A page as RGBA pixels (a photo, or a PDF's page rendered) to MusicXML.
-    pub fn read_rgba(&self, rgba: &[u8], w: usize, h: usize) -> Result<Read, String> {
-        if rgba.len() != w * h * 4 {
-            return Err(format!("{} bytes for {w}x{h}", rgba.len()));
+    /// The page open in omr-rs with its staves found: from the PDF's drawing
+    /// where it fits the page, else by segnet (or `kept`, an earlier layout's
+    /// segmentation made at the same width). As omr-worker.js's openPage.
+    fn open(&self, p: &PageIn, kept: Option<Classes>, log: &(dyn Fn(String) + Sync), stop: &AtomicBool) -> Result<Opened, Failed> {
+        if p.rgba.len() != p.w * p.h * 4 {
+            return Err(Failed::new(format!("{} bytes for a page {}x{}", p.rgba.len(), p.w, p.h), None));
         }
         let mut times = Times::default();
         let t = Instant::now();
         // cv2.imread: BGR, alpha dropped
-        let data = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
-        let mut page = Page::open(Bgr { w, h, data }, Vec::new(), 1.0);
+        let bgr = || Bgr { w: p.w, h: p.h, data: p.rgba.chunks_exact(4).flat_map(|px| [px[2], px[1], px[0]]).collect() };
+        let shrink = if p.photo_w > p.w { p.w as f64 / p.photo_w as f64 } else { 1.0 };
+        if let Some(d) = p.drawing {
+            match Drawing::parse(d).and_then(|d| Page::open_drawn(bgr(), p.systems.clone(), shrink, &d)) {
+                Ok(page) => {
+                    times.open = ms(t);
+                    log(format!("Staffs from the PDF's drawing (page {}x{})", p.w, p.h));
+                    return Ok(Opened { page, classes: None, seen: None, times });
+                }
+                Err(e) => log(format!("PDF's drawing not used: {e}")),
+            }
+        }
+        let mut page = Page::open(bgr(), p.systems.clone(), shrink);
         times.open = ms(t);
 
         let t = Instant::now();
         let n = page.tiles();
         times.tiles = n;
-        let tiles: Vec<Vec<f32>> = (0..n).map(|i| page.tile(i)).collect();
-        let per = n.div_ceil(self.threads).max(1);
-        let net = &self.segnet;
-        let classes: Result<Vec<Vec<u8>>, String> = std::thread::scope(|scope| {
-            let handles: Vec<_> = tiles
-                .chunks(per)
-                .map(|chunk| scope.spawn(move || chunk.iter().map(|t| net.classes(t)).collect::<Result<Vec<_>, _>>()))
-                .collect();
-            let mut all = Vec::with_capacity(n);
-            for h in handles {
-                all.extend(h.join().map_err(|_| "segnet panicked".to_string())??);
-            }
-            Ok(all)
-        });
-        drop(tiles);
-        let classes = classes?;
+        let width = p.w;
+        let maps = match kept {
+            Some(k) if k.width == width && k.maps.len() == n * WIN * WIN => k.maps,
+            _ => self.segment(&page, n, stop)?,
+        };
         times.segnet = ms(t);
+        let saw = seen(&maps);
+        log(format!("Seen on the page: staff lines {:.1}%, noteheads {:.1}%", saw.staff, saw.heads));
+        let tiles: Vec<Vec<u8>> = maps.chunks_exact(WIN * WIN).map(|c| c.to_vec()).collect();
+        page.segment(&tiles).map_err(|e| Failed::new(e, Some(saw)))?;
+        Ok(Opened { page, classes: Some(Classes { maps, width }), seen: Some(saw), times })
+    }
 
+    /// segnet over the page's tiles, on the reader's threads: one class map
+    /// (WIN x WIN) per tile, in tile order.
+    fn segment(&self, page: &Page, n: usize, stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
+        let next = AtomicUsize::new(0);
+        let net = &self.segnet;
+        let parts: Result<Vec<Vec<(usize, Vec<u8>)>>, Failed> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..self.threads.min(n.max(1)))
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut mine = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            if i >= n {
+                                return Ok(mine);
+                            }
+                            if stop.load(Ordering::Relaxed) {
+                                return Err(stopped());
+                            }
+                            // (a tile's input is made when it's read, not all 54 at once: 1.2 MB each)
+                            mine.push((i, net.classes(&page.tile(i)).map_err(|e| Failed::new(e, None))?));
+                        }
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().map_err(|_| Failed::new("the staff finder panicked".into(), None))?).collect()
+        });
+        let mut maps = vec![0u8; n * WIN * WIN];
+        for (i, m) in parts?.into_iter().flatten() {
+            maps[i * WIN * WIN..(i + 1) * WIN * WIN].copy_from_slice(&m);
+        }
+        Ok(maps)
+    }
+
+    /// The page's systems before any staff is read, and its segmentation to
+    /// read it with later (omr-worker.js's layout).
+    pub fn layout(&self, p: &PageIn, log: &(dyn Fn(String) + Sync), stop: &AtomicBool) -> Result<Layout, Failed> {
+        let mut o = self.open(p, None, log, stop)?;
         let t = Instant::now();
-        page.segment(&classes)?;
-        drop(classes);
-        let layout = page.layout();
-        times.layout = ms(t);
-        let t_staves = Instant::now();
+        let json = o.page.layout();
+        o.times.layout = ms(t);
+        Ok(Layout { json, classes: o.classes, times: o.times })
+    }
 
+    /// A page to MusicXML (omr-worker.js's recognise). kept: its segmentation
+    /// from an earlier layout.
+    pub fn recognise(&self, p: &PageIn, kept: Option<Classes>, log: &(dyn Fn(String) + Sync), stop: &AtomicBool) -> Result<Read, Failed> {
+        let Opened { mut page, classes, seen, mut times } = self.open(p, kept, log, stop)?;
+        drop(classes);
+        let fail = |e: String| Failed::new(e, seen);
+        let started = AtomicUsize::new(0);
+        let one = |input: &[f32]| {
+            if stop.load(Ordering::Relaxed) {
+                return Err(stopped());
+            }
+            let n = started.fetch_add(1, Ordering::Relaxed);
+            if n == 0 {
+                log("Found the staffs".into());
+            }
+            log(format!("Running TrOmr inference on staff image {n}"));
+            self.staff(input).map_err(fail)
+        };
         // The staves the layout will ask for, read several at once; then one at
         // a time for any it couldn't tell ahead (omr-rs: the same result either way).
+        let t = Instant::now();
         while self.read_ahead {
             let inputs = page.wanted();
             if inputs.is_empty() {
                 break;
             }
-            let per = inputs.len().div_ceil(self.threads).max(1);
-            let results: Result<Vec<Staff>, String> = std::thread::scope(|scope| {
-                let handles: Vec<_> = inputs
-                    .chunks(per)
-                    .map(|chunk| scope.spawn(move || chunk.iter().map(|(input, _)| self.staff(input)).collect::<Result<Vec<_>, _>>()))
+            let next = AtomicUsize::new(0);
+            let one = &one;
+            let parts: Result<Vec<Vec<(usize, Staff)>>, Failed> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..self.threads.min(inputs.len()))
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut mine = Vec::new();
+                            loop {
+                                let i = next.fetch_add(1, Ordering::Relaxed);
+                                if i >= inputs.len() {
+                                    return Ok(mine);
+                                }
+                                mine.push((i, one(&inputs[i].0)?));
+                            }
+                        })
+                    })
                     .collect();
-                let mut all = Vec::with_capacity(inputs.len());
-                for h in handles {
-                    all.extend(h.join().map_err(|_| "the transformer panicked".to_string())??);
-                }
-                Ok(all)
+                handles.into_iter().map(|h| h.join().map_err(|_| Failed::new("the music reader's transformer panicked".into(), None))?).collect()
             });
-            let results = results?;
+            let mut results: Vec<(usize, Staff)> = parts?.into_iter().flatten().collect();
+            results.sort_by_key(|r| r.0);
             times.staves += results.len();
-            times.encoder += results.iter().map(|r| r.encoder).sum::<f64>();
-            times.decoder += results.iter().map(|r| r.decoder).sum::<f64>();
-            let readings: Vec<(Vec<i32>, Vec<f32>)> = results.into_iter().map(|r| (r.tokens, r.attention)).collect();
+            times.encoder += results.iter().map(|r| r.1.encoder).sum::<f64>();
+            times.decoder += results.iter().map(|r| r.1.decoder).sum::<f64>();
+            let readings: Vec<(Vec<i32>, Vec<f32>)> = results.into_iter().map(|r| (r.1.tokens, r.1.attention)).collect();
             page.wanted_results(&readings);
         }
-        times.transformer = ms(t_staves);
+        times.transformer = ms(t);
         loop {
-            match page.step()? {
-                Some(musicxml) => return Ok(Read { musicxml, layout, times }),
+            match page.step().map_err(fail)? {
+                Some(musicxml) => return Ok(Read { musicxml, times }),
                 None => {
-                    let r = self.staff(page.input().0)?;
+                    let r = one(page.input().0)?;
                     times.encoder += r.encoder;
                     times.decoder += r.decoder;
                     times.staves += 1;
@@ -146,6 +292,12 @@ impl Reader {
                 }
             }
         }
+    }
+
+    /// A page as RGBA pixels to MusicXML, with nothing else said about it.
+    pub fn read_rgba(&self, rgba: &[u8], w: usize, h: usize) -> Result<Read, String> {
+        let page = PageIn { rgba, w, h, systems: Vec::new(), photo_w: 0, drawing: None };
+        self.recognise(&page, None, &|_| {}, &AtomicBool::new(false)).map_err(|e| e.msg)
     }
 
     /// One staff's image through the encoder and the decoder.

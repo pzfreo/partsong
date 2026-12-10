@@ -26,6 +26,8 @@ const remember = (list, item, max) => {
 // The kind of device, for counting errors by it (never anything finer).
 // (iPadOS asks for desktop sites, so it looks like a Mac with a touch screen.)
 const ua = navigator.userAgent;
+// The native app (native/): its own reader in the worker's place, and this page inside it.
+const NATIVE = !!window.PartsongNativeReader;
 const iDevice = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 // Apps' built-in browsers (Instagram, Facebook, Messenger) keep little storage
 // and memory: the music reader is best downloaded in the phone's own browser.
@@ -35,7 +37,7 @@ const iDevice = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigato
 // suggest instead (Safari on an iPhone or iPad, Chrome on Android).
 const inAppName = /Instagram/.test(ua) ? "Instagram" : /FBAN|FBAV|FB_IAB/.test(ua) ? "Facebook" : /Messenger/.test(ua) ? "Messenger"
   : /GSA\//.test(ua) ? "the Google app" : /LinkedInApp/.test(ua) ? "LinkedIn" : /Snapchat/.test(ua) ? "Snapchat" : /\bLine\//.test(ua) ? "LINE"
-  : /Android/.test(ua) && /; wv\)/.test(ua) ? "an app" : "";
+  : !NATIVE && /Android/.test(ua) && /; wv\)/.test(ua) ? "an app" : "";
 const inAppBrowser = !!inAppName;
 const realBrowser = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "Safari" : "Chrome";
 const IN_APP_TIP = ` This is ${inAppName}'s own browser: open partsong.app in ${realBrowser} instead.`;
@@ -687,7 +689,7 @@ let notKept = (() => {
 })();
 function startWorker() {
   if (worker) return;
-  worker = new Worker("omr-worker.js", { type: "module" });
+  worker = NATIVE ? new window.PartsongNativeReader() : new Worker("omr-worker.js", { type: "module" });
   const born = performance.now();
   let up = false;
   readerHeld = false;
@@ -1039,7 +1041,7 @@ const reported = new Map(); // problem -> times sent
 function report(kind, message, more = {}) {
   try {
     // (Tests run on localhost: only to a relay of their own.)
-    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !localStorage.getItem("partsong.relay")) return;
+    if ((NATIVE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !localStorage.getItem("partsong.relay")) return;
     // An error once; a failed or interrupted read up to three times (the second
     // "no music" is the one after the page was turned or retaken).
     const key = `${kind}: ${message}`;

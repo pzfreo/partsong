@@ -12,7 +12,7 @@ const status = (text) => (($("status").textContent = text), note(text));
 
 async function pdfPages(bytes, onPage) {
   const lib = await import(PDFJS + "build/pdf.min.mjs");
-  lib.GlobalWorkerOptions.workerSrc = new URL("pdf-worker.mjs", import.meta.url).href;
+  lib.GlobalWorkerOptions.workerSrc = PDFJS + "build/pdf.worker.min.mjs"; // (prepare.sh: with older-webview.js first)
   const task = lib.getDocument({ data: bytes, wasmUrl: PDFJS + "wasm/" });
   try {
     const doc = await task.promise;
@@ -100,7 +100,7 @@ async function read(name, bytes, isPdf, file) {
   busy(false);
 }
 
-const readSample = async () => read("the sample", new Uint8Array(await (await fetch("sample.pdf")).arrayBuffer()), true);
+const readSample = async () => read("the sample", new Uint8Array(await (await fetch("samples/tallis-if-ye-love-me.pdf")).arrayBuffer()), true);
 $("sample").onclick = readSample;
 $("file").onchange = async () => {
   const file = $("file").files[0];

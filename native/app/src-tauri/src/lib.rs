@@ -1,11 +1,11 @@
 //! The app's native side: the reader (../../reader) behind three commands.
-use partsong_native_reader::Reader;
+use partsong_native_reader::{Classes, Failed, PageIn, Reader};
 use serde::Serialize;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::path::BaseDirectory;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 
 static READER: OnceLock<Result<Reader, String>> = OnceLock::new();
@@ -58,7 +58,6 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
 #[derive(Serialize)]
 struct PageRead {
     musicxml: String,
-    layout: String,
     width: usize,
     height: usize,
     seconds: f64,
@@ -78,7 +77,9 @@ struct PageRead {
 }
 
 fn rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
-    let mut r = png::Decoder::new(png_bytes).read_info().map_err(|e| e.to_string())?;
+    let mut d = png::Decoder::new(png_bytes);
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    let mut r = d.read_info().map_err(|e| e.to_string())?;
     let mut buf = vec![0; r.output_buffer_size()];
     let info = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let px = &buf[..info.buffer_size()];
@@ -131,7 +132,6 @@ async fn read_page(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<P
         let mb = |b: u64| b as f64 / 1048576.0;
         Ok(PageRead {
             musicxml: read.musicxml,
-            layout: read.layout,
             width,
             height,
             seconds: t.elapsed().as_secs_f64(),
@@ -166,6 +166,181 @@ async fn load_models(app: AppHandle) -> Result<(f64, f64), String> {
     .map_err(|e| e.to_string())?
 }
 
+// ---- the app's reader: what omr-worker.js is on the site (dist/native-reader.js calls these) ----
+
+/// The last panic's message and place (a panic on one of the reader's threads
+/// reaches the command only as "panicked").
+static PANIC: Mutex<String> = Mutex::new(String::new());
+/// Set by reader_stop for the reads under way; each read holds the flag it began with.
+static STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
+fn stop_flag() -> Arc<AtomicBool> {
+    STOP.lock().unwrap().get_or_insert_with(|| Arc::new(AtomicBool::new(false))).clone()
+}
+
+/// A request's parts: a header (JSON), then the page's picture (a PNG), its
+/// kept segmentation (deflated) and its drawing (f64s), as the header's
+/// lengths say. Raw bytes where the webview sends them (iOS, computers), else
+/// base64 in {"b64": ...} (Android).
+struct Parts {
+    header: serde_json::Value,
+    image: Vec<u8>,
+    classes: Vec<u8>,
+    drawing: Vec<f64>,
+}
+
+fn parts(body: &tauri::ipc::InvokeBody) -> Result<Parts, String> {
+    use base64::Engine;
+    let bad = || "a reader request that doesn't parse".to_string();
+    let decoded;
+    let bytes: &[u8] = match body {
+        tauri::ipc::InvokeBody::Raw(b) => b,
+        tauri::ipc::InvokeBody::Json(v) => {
+            let text = v.get("b64").and_then(|b| b.as_str()).ok_or_else(bad)?;
+            decoded = base64::engine::general_purpose::STANDARD.decode(text).map_err(|_| bad())?;
+            &decoded
+        }
+    };
+    let n = u32::from_le_bytes(bytes.get(..4).ok_or_else(bad)?.try_into().unwrap()) as usize;
+    let header: serde_json::Value = serde_json::from_slice(bytes.get(4..4 + n).ok_or_else(bad)?).map_err(|_| bad())?;
+    let len = |k: &str| header.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let (i, c, d) = (len("image"), len("classes"), len("drawing"));
+    let rest = bytes.get(4 + n..).ok_or_else(bad)?;
+    if rest.len() != i + c + d || d % 8 != 0 {
+        return Err(bad());
+    }
+    Ok(Parts {
+        image: rest[..i].to_vec(),
+        classes: rest[i..i + c].to_vec(),
+        drawing: rest[i + c..].chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect(),
+        header,
+    })
+}
+
+/// The kept segmentation as the site packs it: deflated; the tiles' class
+/// maps, then the width they were made at (before that was added: the page's).
+fn unpack(packed: &[u8], page_w: usize) -> Option<Classes> {
+    use std::io::Read;
+    if packed.is_empty() {
+        return None;
+    }
+    let mut maps = Vec::new();
+    flate2::read::ZlibDecoder::new(packed).read_to_end(&mut maps).ok()?;
+    let tile = 320 * 320;
+    let width = match maps.len() % tile {
+        4 => {
+            let w = u32::from_le_bytes(maps[maps.len() - 4..].try_into().unwrap()) as usize;
+            maps.truncate(maps.len() - 4);
+            w
+        }
+        0 => page_w,
+        _ => return None,
+    };
+    Some(Classes { maps, width })
+}
+
+fn pack(c: &Classes) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = z.write_all(&c.maps);
+    let _ = z.write_all(&(c.width as u32).to_le_bytes());
+    z.finish().unwrap_or_default()
+}
+
+fn failure(f: Failed) -> serde_json::Value {
+    serde_json::json!({ "msg": f.msg, "stopped": f.stopped, "seen": f.seen.map(|s| serde_json::json!({ "staff": s.staff, "heads": s.heads })) })
+}
+
+/// One reader request on a thread of its own, its messages sent to the page
+/// as they come ("reader-log"); a panic comes back as the site's worker
+/// reports one.
+async fn reading<T: Send + 'static>(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+    work: impl FnOnce(&Reader, &PageIn, Option<Classes>, &(dyn Fn(String) + Sync), &AtomicBool) -> Result<T, Failed> + Send + 'static,
+) -> Result<T, serde_json::Value> {
+    let plain = |msg: String| serde_json::json!({ "msg": msg });
+    let p = parts(request.body()).map_err(plain)?;
+    let stop = stop_flag();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reader = reader(&app).map_err(plain)?;
+        let (rgba, w, h) = rgba(&p.image).map_err(|e| plain(format!("the page's picture couldn't be opened ({e})")))?;
+        drop(p.image);
+        let num = |k: &str| p.header.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let systems: Vec<(f64, f64)> = p.header.get("systems").and_then(|v| v.as_array()).map_or(vec![], |a| {
+            a.iter().filter_map(|r| Some((r.get(0)?.as_f64()?, r.get(1)?.as_f64()?))).collect()
+        });
+        let page = PageIn { rgba: &rgba, w, h, systems, photo_w: num("photoWidth"), drawing: (!p.drawing.is_empty()).then_some(&p.drawing[..]) };
+        let kept = unpack(&p.classes, w);
+        let log = |msg: String| {
+            let _ = app.emit("reader-log", msg);
+        };
+        PANIC.lock().unwrap().clear();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(reader, &page, kept, &log, &stop))) {
+            Ok(r) => r.map_err(|f| {
+                let text = std::mem::take(&mut *PANIC.lock().unwrap());
+                if text.is_empty() {
+                    failure(f)
+                } else {
+                    serde_json::json!({ "msg": format!("the music reader failed: {text}"), "panic": true })
+                }
+            }),
+            Err(_) => Err(serde_json::json!({ "msg": format!("the music reader failed: {}", PANIC.lock().unwrap()), "panic": true })),
+        }
+    })
+    .await
+    .map_err(|e| plain(e.to_string()))?
+}
+
+/// Loads the models (once). Returns the reader's threads.
+#[tauri::command]
+async fn reader_init(app: AppHandle) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || reader(&app).map(|r| r.threads)).await.map_err(|e| e.to_string())?
+}
+
+/// The page's systems and its segmentation (the worker's "layout").
+#[tauri::command]
+async fn reader_layout(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, serde_json::Value> {
+    use base64::Engine;
+    reading(app, request, |reader, page, _, log, stop| {
+        let t = std::time::Instant::now();
+        let l = reader.layout(page, log, stop)?;
+        let ms = t.elapsed().as_millis();
+        let x = &l.times;
+        log(match l.classes {
+            Some(_) => format!("Systems in {ms} ms: open {:.0} ms, segnet {:.0} ms over {} tiles on {} threads, layout {:.0} ms", x.open, x.segnet, x.tiles, reader.threads, x.layout),
+            None => format!("Systems in {ms} ms: from the PDF's drawing: open {:.0} ms, layout {:.0} ms", x.open, x.layout),
+        });
+        Ok(serde_json::json!({ "layout": l.json, "classes": l.classes.map(|c| base64::engine::general_purpose::STANDARD.encode(pack(&c))) }))
+    })
+    .await
+}
+
+/// A page to MusicXML (the worker's "recognise").
+#[tauri::command]
+async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, serde_json::Value> {
+    reading(app, request, |reader, page, kept, log, stop| {
+        let t = std::time::Instant::now();
+        let r = reader.recognise(page, kept, log, stop)?;
+        let ms = t.elapsed().as_millis() as u64;
+        let x = &r.times;
+        log(format!(
+            "Page in {ms} ms: open {:.0} ms, segnet {:.0} ms, {} staves in {:.0} ms on {} threads (encoder {:.0} ms + decoder {:.0} ms over the threads, {} one by one)",
+            x.open, x.segnet, x.staves, x.transformer, reader.threads, x.encoder, x.decoder, x.one_by_one
+        ));
+        Ok(serde_json::json!({ "xml": r.musicxml, "ms": ms }))
+    })
+    .await
+}
+
+/// The worker's terminate(): the reads under way stop at their next staff or tile.
+#[tauri::command]
+fn reader_stop() {
+    if let Some(flag) = STOP.lock().unwrap().take() {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+
 /// A line for the test log (prototype.log in the app's data folder, and the console): a test run
 /// reads it from outside the app. Returns whether this launch is such a run
 /// (PARTSONG_AUTORUN set).
@@ -187,7 +362,27 @@ fn note(app: AppHandle, line: String) -> bool {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note])
+        .setup(|_| {
+            // kept for the read that fails: a panic on one of the reader's threads says only "panicked"
+            let before = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if let Ok(mut p) = PANIC.try_lock() {
+                    *p = info.to_string().chars().take(300).collect();
+                }
+                before(info);
+            }));
+            Ok(())
+        })
+        // A test run (PARTSONG_DRIVE=<a script's path>, which the iOS simulator can read
+        // from the computer): the script runs in the page once it has loaded.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                if let Some(js) = std::env::var_os("PARTSONG_DRIVE").and_then(|p| std::fs::read_to_string(p).ok()) {
+                    let _ = webview.eval(js);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

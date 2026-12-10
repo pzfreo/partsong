@@ -20,6 +20,8 @@ png = "0.17"
 libc = "0.2"
 partsong-native-reader = { path = "../../reader" }
 tauri-plugin-fs = "2"
+flate2 = "1"
+base64 = "0.22"
 
 [profile.release]
 opt-level = 3
