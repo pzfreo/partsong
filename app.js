@@ -1451,8 +1451,10 @@ const READ_HIDDEN = "partsong-read-hidden";
 // Reading stops when the singer leaves the app (Android, 1 Dec: a new singer
 // left three times, 2 s into each read, and it gave up): say so when they come
 // back, once a visit. why: back (still reading), restarted, gave up.
+// (The Android app reads on out of sight: native/app, its ReadingService.)
+const readsOnHidden = () => NATIVE && deviceKind === "Android";
 function stayOpen(why) {
-  if (stayOpen.shown) return;
+  if (stayOpen.shown || (why === "back" && readsOnHidden())) return;
   stayOpen.shown = true;
   track(`stay-open (${deviceTag}): ${why}`);
   const phone = iDevice || deviceKind === "Android";
@@ -1948,7 +1950,7 @@ function openCheck(s) {
   // In the bar, where it's seen while checking (read-hint shows once reading the notes): phones close
   // apps left in the background, and this is the long wait (GoatCounter,
   // 18 Nov: most Android restarts here were "in the background").
-  $("check-keep").hidden = false;
+  $("check-keep").hidden = readsOnHidden();
   $("systems-check").hidden = false;
   $("systems-check").scrollIntoView({ behavior: "smooth", block: "start" });
   return {
@@ -2067,7 +2069,8 @@ async function readScan() {
       await Promise.race([workerReady, stopped]); // the new reader (see checkSystems)
     }
     // (GoatCounter, 19 Nov: reads restarted here too, in the background.)
-    $("read-step").hidden = $("read-hint").hidden = false;
+    $("read-step").hidden = false;
+    $("read-hint").hidden = readsOnHidden();
     let dropped = false;
     for (let i = 0; i < s.pages.length; i++) {
       if (s.pages[i].xml) continue;
