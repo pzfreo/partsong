@@ -394,6 +394,14 @@ impl Reader {
         self.recognise(&page, None, &|_| {}, &AtomicBool::new(false)).map_err(|e| e.msg)
     }
 
+    /// How long the encoder here takes over a staff (a blank one), in ms: for
+    /// the app to choose between it and one elsewhere.
+    pub fn encoder_ms(&self) -> Result<f64, String> {
+        let t = Instant::now();
+        self.encoder.encode(&vec![0.0; 256 * 1280])?;
+        Ok(ms(t))
+    }
+
     /// One staff's image through the encoder and the decoder.
     fn staff(&self, input: &[f32]) -> Result<Staff, String> {
         let t = Instant::now();

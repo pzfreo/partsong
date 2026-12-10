@@ -6,3 +6,12 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   window.__TAURI__.opener.openUrl(a.href).catch(() => {});
 });
+
+// And one the page makes and clicks itself, never in the document (the
+// problem report's email): the webview would try to go there ("Web page not
+// available", ERR_UNKNOWN_URL_SCHEME).
+const click = HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click = function () {
+  if (!this.isConnected && /^(https?:|mailto:)/.test(this.getAttribute("href") ?? "")) return void window.__TAURI__.opener.openUrl(this.href).catch(() => {});
+  return click.call(this);
+};

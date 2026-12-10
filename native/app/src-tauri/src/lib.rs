@@ -134,6 +134,18 @@ fn segment_in_page(app: &AppHandle, tiles: &[f32], count: usize) -> Option<Vec<u
     ask_page(app, &GPU_SEGNET, "reader-segment", tiles, count).filter(|maps| maps.len() == count * TILE)
 }
 
+/// How long the app's own encoder takes over a staff on one core (ms), and how
+/// many fast cores there are: the page sets its GPU's time against these.
+#[tauri::command]
+async fn encoder_speed(app: AppHandle) -> Result<(f64, usize), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let reader = reader(&app)?;
+        Ok((reader.encoder_ms()?, fast_cores(reader.threads)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The page's GPU encoder (or its staff finder) is ready, or has stopped being.
 #[tauri::command]
 fn reader_gpu(ready: bool, segnet: Option<bool>) {
@@ -577,6 +589,7 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
             x.open, x.segnet, x.staves, x.transformer, x.staff_threads, x.encoder, x.decoder, x.one_by_one
         ));
         log(format!("Staves asked for as {}", x.batches.iter().map(|b| format!("{} in {:.0} ms", b.0, b.1)).collect::<Vec<_>>().join(", ")));
+        log(format!("The app holds {:.0} MB (not the page's own share)", footprint() as f64 / 1048576.0));
         Ok(serde_json::json!({ "xml": r.musicxml, "ms": ms }))
     })
     .await
@@ -648,7 +661,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

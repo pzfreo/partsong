@@ -219,6 +219,7 @@ async function gpuHere() {
 // Started as the app opens; where there's no GPU, or it fails, the app's own
 // models read on.
 const MODEL_PIECE = 4 << 20;
+const CPU_STAFF_KEY = "partsong.native.cpuStaff.1";
 const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, batches: 0, tiles: 0, segment: 0, segmentAll: 0, said: "", systems: "" };
 let gpuEncoder = null;
 const beginGpuEncoder = (then) =>
@@ -283,15 +284,31 @@ async function startGpuEncoder() {
   const encoder = await first;
   if (encoder.type !== "ready") return `failed (${String(encoder.why).slice(0, 100)})`;
   const second = word();
-  await listen("reader-encode", passing("encode", { ready: false }, (_, t) => {
+  // The GPU's encoder only where it beats the app's own: a staff after
+  // another there, against a staff on each fast core here (timed once on this
+  // phone, a blank staff on one core; twice that, since the cores are slower
+  // all at work and have the decoders to run as well).
+  let cpu = null;
+  try {
+    cpu = JSON.parse(localStorage.getItem(CPU_STAFF_KEY) || "null");
+    if (!cpu) {
+      const [ms, fast] = await invoke("encoder_speed");
+      cpu = { ms: Math.round(ms), fast };
+      localStorage.setItem(CPU_STAFF_KEY, JSON.stringify(cpu));
+    }
+  } catch {}
+  const gpuStaff = Math.min(...encoder.alone);
+  const against = cpu ? `, the processor ${cpu.ms} ms on each of ${cpu.fast} fast cores` : "";
+  const worthIt = pretend || !cpu || gpuStaff < (2 * cpu.ms) / cpu.fast;
+  if (worthIt) await listen("reader-encode", passing("encode", { ready: false }, (_, t) => {
     gpuWork.staves++;
     gpuWork.unpack += t.unpack;
     gpuWork.encode += t.run;
     gpuWork.back += t.back;
     gpuWork.handOver += t.all;
   }));
-  await invoke("reader_gpu", { ready: true });
-  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}${encoder.fetched ? "" : " (model in pieces)"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${encoder.alone.join(", ")} ms`;
+  if (worthIt) await invoke("reader_gpu", { ready: true });
+  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}${encoder.fetched ? "" : " (model in pieces)"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${encoder.alone.join(", ")} ms${against}${worthIt ? "" : ": the processor reads the staves"}`;
   gpuWork.said = said + "; the staff finder not ready yet";
   const t1 = performance.now();
   const segnet = await second;
