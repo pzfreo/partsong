@@ -36,8 +36,13 @@ fn key(s: &Staff) -> Key {
     [s.min_x.to_bits(), s.min_y.to_bits(), s.max_x.to_bits(), s.max_y.to_bits(), s.grid.len() as u64]
 }
 
+/// What a staff's reading depends on beside the staff: the staves that limit
+/// its crop, and whether it's read as a grand staff.
+type Asked = (Key, Vec<(u64, u64)>, bool);
+
 struct Pending {
     key: Key,
+    asked: Asked,
     grand: bool,
     mapping: StaffMapping,
     boxes: [[f64; 4]; 2], // upper, lower: where the staff is on the input image
@@ -53,6 +58,12 @@ pub struct Page {
     user_ranges: Vec<(f64, f64)>,
     read: HashMap<Key, Vec<Symbol>>,
     pending: Option<Pending>,
+    /// Reading ahead (wanted): the staves a dry run of the layout asked for,
+    /// each with its input, and what the transformer read on them, kept until
+    /// the layout really asks for that staff in the same way.
+    gather: Option<Vec<(Pending, Vec<f32>, (usize, usize))>>,
+    wanted: Vec<Pending>,
+    ahead: HashMap<Asked, Vec<Symbol>>,
     input: Vec<f32>,
     input_dims: (usize, usize),
     vocab: Vocab,
@@ -69,6 +80,15 @@ impl Reader for Page {
         if let Some(s) = self.read.get(&k) {
             return Ok(s.clone());
         }
+        let asked: Asked = (k, regions.centers.iter().map(|c| (c.0.to_bits(), c.1.to_bits())).collect(), grand);
+        // read ahead, asked for in the same way: as if read now
+        if let Some(s) = self.ahead.remove(&asked) {
+            self.read.insert(k, s.clone());
+            return Ok(s);
+        }
+        if self.gather.as_ref().is_some_and(|g| g.iter().any(|w| w.0.asked == asked)) {
+            return Ok(vec![]);
+        }
         let prepared = prepare_staff(staff, &self.gray, regions)?;
         let (upper, lower) = match staff.halves.as_deref() {
             Some((a, b)) => (a, b),
@@ -80,14 +100,29 @@ impl Reader for Page {
             [x0, y0, x1, y1]
         };
         let boxes = [bx(upper), bx(lower)];
-        self.input = to_model_input(&prepared.canvas);
-        self.input_dims = (prepared.canvas.h, prepared.canvas.w);
-        self.pending = Some(Pending { key: k, grand, mapping: prepared.mapping, boxes });
+        let pending = Pending { key: k, asked, grand, mapping: prepared.mapping, boxes };
+        let (input, dims) = (to_model_input(&prepared.canvas), (prepared.canvas.h, prepared.canvas.w));
+        // a dry run: noted, and the layout goes on as if the staff were empty
+        if let Some(g) = &mut self.gather {
+            g.push((pending, input, dims));
+            return Ok(vec![]);
+        }
+        self.input = input;
+        self.input_dims = dims;
+        self.pending = Some(pending);
         Err(Stop::Need)
     }
     fn to_input(&self, p: (f64, f64)) -> (f64, f64) {
         let (x, y) = self.mapping.as_ref().unwrap().apply(p);
         (x / self.shrink, y / self.shrink)
+    }
+    /// A dry run that has noted unread staves goes no further: what the layout
+    /// decides from them would be decided from nothing.
+    fn decides(&mut self) -> Result<(), Stop> {
+        match &self.gather {
+            Some(g) if !g.is_empty() => Err(Stop::Need),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -150,6 +185,9 @@ impl Page {
             user_ranges,
             read: HashMap::new(),
             pending: None,
+            gather: None,
+            wanted: vec![],
+            ahead: HashMap::new(),
             input: vec![],
             input_dims: (0, 0),
             vocab: Vocab::default(),
@@ -232,6 +270,39 @@ impl Page {
     /// attention (the first two values are the symbol's position).
     pub fn staff_result(&mut self, tokens: &[i32], attention: &[f32]) {
         let p = self.pending.take().expect("no staff pending");
+        let symbols = self.symbols(&p, tokens, attention);
+        self.read.insert(p.key, symbols);
+    }
+
+    /// For a host that can read several staves at once (a native app's
+    /// threads): the inputs of the staves the layout would ask for next, found
+    /// by running it with every unread staff empty. Their readings go to
+    /// wanted_results, in the same order. Empty: step() needs nothing more that
+    /// can be told ahead. The result is the same as reading one staff at a
+    /// time: a reading is used only where step() asks for that staff with the
+    /// same neighbours and kind as here (else it asks again, as before).
+    pub fn wanted(&mut self) -> Vec<(Vec<f32>, (usize, usize))> {
+        self.gather = Some(vec![]);
+        let rows: Vec<Row> = self.multi.iter().map(|m| Row { staffs: m.staffs.iter().cloned().zip(m.grand.iter().copied()).collect() }).collect();
+        let ranges = self.user_ranges.clone();
+        let _ = parse_staffs_by_layout(rows, &ranges, self);
+        let (pending, inputs): (Vec<_>, Vec<_>) = self.gather.take().unwrap().into_iter().map(|(p, input, dims)| (p, (input, dims))).unzip();
+        self.wanted = pending;
+        inputs
+    }
+
+    /// What the transformer read on wanted()'s staves: per staff its tokens
+    /// and attention, as staff_result takes them.
+    pub fn wanted_results(&mut self, results: &[(Vec<i32>, Vec<f32>)]) {
+        let wanted = std::mem::take(&mut self.wanted);
+        assert_eq!(wanted.len(), results.len(), "a reading for each staff wanted");
+        for (p, (tokens, attention)) in wanted.into_iter().zip(results) {
+            let symbols = self.symbols(&p, tokens, attention);
+            self.ahead.insert(p.asked, symbols);
+        }
+    }
+
+    fn symbols(&self, p: &Pending, tokens: &[i32], attention: &[f32]) -> Vec<Symbol> {
         let steps = tokens.len() / 6;
         let per = if steps > 0 { attention.len() / steps } else { 0 };
         let mut symbols = Vec::new();
@@ -255,7 +326,7 @@ impl Page {
                 s.extra = b.iter().map(|v| format!("{}", v.round_ties_even() as i64)).collect();
             }
         }
-        self.read.insert(p.key, symbols);
+        symbols
     }
 }
 

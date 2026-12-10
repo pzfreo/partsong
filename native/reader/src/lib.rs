@@ -17,6 +17,8 @@ pub struct Reader {
     encoder: Encoder,
     decoder: Decoder,
     pub threads: usize,
+    /// Read the staves the layout will ask for several at once (the same result as one at a time).
+    pub read_ahead: bool,
 }
 
 /// How long each part of a page took, in milliseconds.
@@ -27,8 +29,19 @@ pub struct Times {
     pub layout: f64,
     pub encoder: f64,
     pub decoder: f64,
+    /// The staves' reading as the clock saw it (encoder and decoder are summed over threads).
+    pub transformer: f64,
     pub tiles: usize,
     pub staves: usize,
+    /// Staves the layout asked for that couldn't be told ahead.
+    pub one_by_one: usize,
+}
+
+struct Staff {
+    tokens: Vec<i32>,
+    attention: Vec<f32>,
+    encoder: f64,
+    decoder: f64,
 }
 
 pub struct Read {
@@ -49,6 +62,7 @@ impl Reader {
             encoder: Encoder::from_onnx(encoder)?,
             decoder: Decoder::from_onnx(decoder)?,
             threads: threads.max(1),
+            read_ahead: true,
         })
     }
 
@@ -90,26 +104,66 @@ impl Reader {
         drop(classes);
         let layout = page.layout();
         times.layout = ms(t);
+        let t_staves = Instant::now();
 
+        // The staves the layout will ask for, read several at once; then one at
+        // a time for any it couldn't tell ahead (omr-rs: the same result either way).
+        while self.read_ahead {
+            let inputs = page.wanted();
+            if inputs.is_empty() {
+                break;
+            }
+            let per = inputs.len().div_ceil(self.threads).max(1);
+            let results: Result<Vec<Staff>, String> = std::thread::scope(|scope| {
+                let handles: Vec<_> = inputs
+                    .chunks(per)
+                    .map(|chunk| scope.spawn(move || chunk.iter().map(|(input, _)| self.staff(input)).collect::<Result<Vec<_>, _>>()))
+                    .collect();
+                let mut all = Vec::with_capacity(inputs.len());
+                for h in handles {
+                    all.extend(h.join().map_err(|_| "the transformer panicked".to_string())??);
+                }
+                Ok(all)
+            });
+            let results = results?;
+            times.staves += results.len();
+            times.encoder += results.iter().map(|r| r.encoder).sum::<f64>();
+            times.decoder += results.iter().map(|r| r.decoder).sum::<f64>();
+            let readings: Vec<(Vec<i32>, Vec<f32>)> = results.into_iter().map(|r| (r.tokens, r.attention)).collect();
+            page.wanted_results(&readings);
+        }
+        times.transformer = ms(t_staves);
         loop {
             match page.step()? {
                 Some(musicxml) => return Ok(Read { musicxml, layout, times }),
                 None => {
-                    let t = Instant::now();
-                    let context = self.encoder.encode(page.input().0)?;
-                    times.encoder += ms(t);
-                    let t = Instant::now();
-                    let mut steps = self.decoder.generate(&context)?;
-                    times.decoder += ms(t);
-                    if steps.last().is_some_and(|s| s.tokens[0] == EOS_TOKEN) {
-                        steps.pop();
-                    }
-                    let tokens: Vec<i32> = steps.iter().flat_map(|s| s.tokens.map(|t| t as i32)).collect();
-                    let attention: Vec<f32> = steps.iter().flat_map(|s| s.attention).collect();
-                    page.staff_result(&tokens, &attention);
+                    let r = self.staff(page.input().0)?;
+                    times.encoder += r.encoder;
+                    times.decoder += r.decoder;
                     times.staves += 1;
+                    times.one_by_one += 1;
+                    page.staff_result(&r.tokens, &r.attention);
                 }
             }
         }
+    }
+
+    /// One staff's image through the encoder and the decoder.
+    fn staff(&self, input: &[f32]) -> Result<Staff, String> {
+        let t = Instant::now();
+        let context = self.encoder.encode(input)?;
+        let encoder = ms(t);
+        let t = Instant::now();
+        let mut steps = self.decoder.generate(&context)?;
+        let decoder = ms(t);
+        if steps.last().is_some_and(|s| s.tokens[0] == EOS_TOKEN) {
+            steps.pop();
+        }
+        Ok(Staff {
+            tokens: steps.iter().flat_map(|s| s.tokens.map(|t| t as i32)).collect(),
+            attention: steps.iter().flat_map(|s| s.attention).collect(),
+            encoder,
+            decoder,
+        })
     }
 }

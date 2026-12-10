@@ -76,7 +76,7 @@ async function read(name, bytes, isPdf, file) {
         sum.staves += r.staves;
         sum.notes += notes;
         sum.peak = Math.max(sum.peak, r.peak_mb);
-        note(`page ${n}/${of}: ${r.width}x${r.height} ${r.seconds.toFixed(1)} s (decode ${Math.round(r.decode_ms)}, open ${Math.round(r.open_ms)}, segnet ${Math.round(r.segnet_ms)} on ${r.threads} threads over ${r.tiles} tiles, layout ${Math.round(r.layout_ms)}, encoder ${Math.round(r.encoder_ms)}, decoder ${Math.round(r.decoder_ms)} ms) ${r.staves} staves ${notes} notes, peak ${Math.round(r.peak_mb)} MB, after ${Math.round(r.footprint_mb)} MB`);
+        note(`page ${n}/${of}: ${r.width}x${r.height} ${r.seconds.toFixed(1)} s (decode ${Math.round(r.decode_ms)}, open ${Math.round(r.open_ms)}, segnet ${Math.round(r.segnet_ms)} on ${r.threads} threads over ${r.tiles} tiles, layout ${Math.round(r.layout_ms)}, staves ${Math.round(r.transformer_ms)} ms: encoder ${Math.round(r.encoder_ms)} + decoder ${Math.round(r.decoder_ms)} over the threads, ${r.one_by_one} one by one) ${r.staves} staves ${notes} notes, peak ${Math.round(r.peak_mb)} MB, after ${Math.round(r.footprint_mb)} MB`);
       } catch (e) {
         sum.failed++;
         const cell = row.insertCell();

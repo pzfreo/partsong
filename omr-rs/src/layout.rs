@@ -50,6 +50,12 @@ pub fn ensure_same_number_of_staffs(rows: Vec<Row>) -> Vec<Row> {
 pub trait Reader {
     fn read(&mut self, staff: &Staff, grand: bool, regions: &Regions) -> Result<Vec<Symbol>, Stop>;
     fn to_input(&self, p: (f64, f64)) -> (f64, f64);
+    /// Called where the layout is about to decide from what it has read: a
+    /// reader that is only noting which staves are wanted (lib.rs's wanted)
+    /// stops here if any of them is still unread.
+    fn decides(&mut self) -> Result<(), Stop> {
+        Ok(())
+    }
 }
 
 pub enum Stop {
@@ -337,6 +343,7 @@ fn run_keys(row: &Row) -> Vec<(bool, usize)> {
 /// missing from a run empty bars there.
 pub fn parse_staffs_by_layout(rows: Vec<Row>, user_ranges: &[(f64, f64)], reader: &mut dyn Reader) -> Result<Vec<Vec<Symbol>>, Stop> {
     let rows = split_false_grand_staffs(rows, reader)?;
+    reader.decides()?;
     let (rows, runs) = if !user_ranges.is_empty() {
         let rows = user_systems(rows, user_ranges, reader);
         let runs = runs_of_alike_rows(rows.clone());
