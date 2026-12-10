@@ -8,14 +8,49 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 // Android's webview can't send bytes as they are: base64 there.
 const RAW_BYTES = !/Android/.test(navigator.userAgent);
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
 
-// The page's picture as a PNG: the reader opens that itself (a PNG says the
-// same pixels to every decoder; a JPEG doesn't, so a photo is decoded here, as
-// the site's worker does it, and handed on as a PNG).
+// A picture the reader can open itself: a PNG, or a JPEG turned as its tag
+// says (not mirrored), no larger than a page is read at. { w, h } as it's
+// shown and turn, the clockwise turn its tag asks for; null for any other.
+const MAX_SIDE = 4200; // (app.js: normalise)
+const TAG_TURN = { 1: 0, 3: 180, 6: 90, 8: 270 }; // (orient.js)
+function picture(bytes) {
+  const v = new DataView(bytes);
+  if (v.byteLength < 24) return null;
+  let w, h, turn = 0;
+  if (v.getUint32(0) === 0x89504e47) {
+    [w, h] = [v.getUint32(16), v.getUint32(20)];
+  } else if (v.getUint16(0) === 0xffd8) {
+    for (let p = 2; p + 9 < v.byteLength && v.getUint8(p) === 0xff; ) {
+      const marker = v.getUint8(p + 1);
+      const len = v.getUint16(p + 2);
+      if (marker === 0xe1 && v.getUint32(p + 4) === 0x45786966) {
+        const tiff = p + 10;
+        const le = v.getUint16(tiff) === 0x4949;
+        const ifd = tiff + v.getUint32(tiff + 4, le);
+        const count = ifd + 2 <= v.byteLength ? v.getUint16(ifd, le) : 0;
+        for (let i = 0; i < count; i++) {
+          const e = ifd + 2 + i * 12;
+          if (e + 10 > v.byteLength) break;
+          if (v.getUint16(e, le) === 0x0112) turn = TAG_TURN[v.getUint16(e + 8, le)];
+        }
+      }
+      // (the frame's size: SOF0 to SOF15, less the tables that share the numbers)
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        [h, w] = [v.getUint16(p + 5), v.getUint16(p + 7)];
+        break;
+      }
+      if (marker === 0xda) break;
+      p += 2 + len;
+    }
+    if (turn === 90 || turn === 270) [w, h] = [h, w];
+  }
+  if (!w || !h || turn === undefined || Math.max(w, h) > MAX_SIDE) return null;
+  return { w, h, turn };
+}
+
+// Any other picture, as a PNG: decoded here, as the site's worker does it.
 async function png(bytes) {
-  const head = new Uint8Array(bytes, 0, 4);
-  if (PNG_MAGIC.every((b, i) => head[i] === b)) return new Uint8Array(bytes);
   const bmp = await createImageBitmap(new Blob([bytes]), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   const canvas = new OffscreenCanvas(bmp.width, bmp.height);
   canvas.getContext("2d").drawImage(bmp, 0, 0);
@@ -34,10 +69,11 @@ function base64(bytes) {
 // A request's parts in one block: the header's length, the header (JSON),
 // then the picture, the kept segmentation and the drawing.
 async function request(data) {
-  const image = await png(data.image);
+  const pic = picture(data.image);
+  const image = pic ? new Uint8Array(data.image) : await png(data.image);
   const classes = data.classes ? new Uint8Array(data.classes.buffer ?? data.classes, data.classes.byteOffset ?? 0, data.classes.byteLength) : new Uint8Array(0);
   const drawing = data.drawing ? new Uint8Array(data.drawing.buffer, data.drawing.byteOffset, data.drawing.byteLength) : new Uint8Array(0);
-  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], sent: Date.now() }));
+  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], turn: pic?.turn ?? 0, sent: Date.now() }));
   const block = new Uint8Array(4 + header.length + image.length + classes.length + drawing.length);
   new DataView(block.buffer).setUint32(0, header.length, true);
   let at = 4;
@@ -63,6 +99,20 @@ for (const [owner, name, key] of [[window, "createImageBitmap", "decode"], [Offs
   };
 }
 
+// Whether this webview has a GPU a page can use (WebGPU), for the log: the
+// reader doesn't use one yet, and whether it could is a fact about the phone.
+async function gpuHere() {
+  try {
+    if (!navigator.gpu) return `WebGPU here: none (secure context: ${isSecureContext})`;
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) return "WebGPU here: no adapter";
+    const i = adapter.info ?? {};
+    return `WebGPU here: ${[i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(" ") || "an adapter"}${adapter.features.has("shader-f16") ? ", shader-f16" : ""}, buffers to ${Math.round(adapter.limits.maxBufferSize / 1e6)} MB`;
+  } catch (e) {
+    return `WebGPU here: failed (${e.message})`;
+  }
+}
+
 class NativeReader {
   onmessage = null;
   onerror = null;
@@ -83,6 +133,7 @@ class NativeReader {
         const t0 = performance.now();
         const threads = await invoke("reader_init");
         this.#post({ type: "log", msg: `Native reader ready in ${Math.round(performance.now() - t0)} ms (${threads} threads)` });
+        this.#post({ type: "log", msg: await gpuHere() });
         this.#post({ type: "ready", gpu: false });
       } else if (data.type === "tune") {
         this.#post({ type: "tuned", threads: null });
@@ -117,4 +168,9 @@ class NativeReader {
   }
 }
 
+// The size the reader will see a picture at ([w, h]), if it can open it as it is.
+NativeReader.size = (bytes) => {
+  const pic = picture(bytes);
+  return pic && [pic.w, pic.h];
+};
 window.PartsongNativeReader = NativeReader;

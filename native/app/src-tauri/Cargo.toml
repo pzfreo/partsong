@@ -23,6 +23,7 @@ tauri-plugin-fs = "2"
 flate2 = "1"
 base64 = "0.22"
 tauri-plugin-opener = "2"
+zune-jpeg = "0.5.15"
 
 [profile.release]
 opt-level = 3

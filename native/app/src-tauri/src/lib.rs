@@ -76,7 +76,37 @@ struct PageRead {
     peak_mb: f64,
 }
 
-fn rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
+/// A page's picture as RGBA: a PNG, or a JPEG turned clockwise by `turn`
+/// degrees (what its tag asks for: the page says, native-reader.js).
+fn rgba(bytes: &[u8], turn: u64) -> Result<(Vec<u8>, usize, usize), String> {
+    if !bytes.starts_with(&[0xff, 0xd8]) {
+        return png_rgba(bytes);
+    }
+    use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut d = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(bytes), options);
+    let px = d.decode().map_err(|e| e.to_string())?;
+    let (w, h) = d.dimensions().ok_or("a JPEG with no size")?;
+    if turn == 0 {
+        return Ok((px, w, h));
+    }
+    // (x, y) of the turned picture from the stored one
+    let (tw, th) = if turn == 180 { (w, h) } else { (h, w) };
+    let mut out = vec![0u8; px.len()];
+    for y in 0..th {
+        for x in 0..tw {
+            let (sx, sy) = match turn {
+                90 => (y, h - 1 - x),
+                180 => (w - 1 - x, h - 1 - y),
+                _ => (w - 1 - y, x),
+            };
+            out[(y * tw + x) * 4..][..4].copy_from_slice(&px[(sy * w + sx) * 4..][..4]);
+        }
+    }
+    Ok((out, tw, th))
+}
+
+fn png_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
     let mut d = png::Decoder::new(png_bytes);
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(|e| e.to_string())?;
@@ -120,7 +150,7 @@ async fn read_page(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<P
             })
         };
         let result = (|| {
-            let (px, w, h) = rgba(&png_bytes)?;
+            let (px, w, h) = rgba(&png_bytes, 0)?;
             drop(png_bytes);
             let decode_ms = t.elapsed().as_secs_f64() * 1000.0;
             let read = reader.read_rgba(&px, w, h)?;
@@ -269,7 +299,8 @@ async fn reading<T: Send + 'static>(
     let stop = stop_flag();
     tauri::async_runtime::spawn_blocking(move || {
         let reader = reader(&app).map_err(plain)?;
-        let (rgba, w, h) = rgba(&p.image).map_err(|e| plain(format!("the page's picture couldn't be opened ({e})")))?;
+        let turn = p.header.get("turn").and_then(|v| v.as_u64()).unwrap_or(0);
+        let (rgba, w, h) = rgba(&p.image, turn).map_err(|e| plain(format!("the page's picture couldn't be opened ({e})")))?;
         drop(p.image);
         let _ = app.emit("reader-log", format!("Request {on_its_way} ms on its way, unpacked in {unpacked} ms, picture opened {} ms after it arrived", t.elapsed().as_millis()));
         let num = |k: &str| p.header.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -392,4 +423,39 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rgba;
+
+    fn photo(name: &str) -> Option<Vec<u8>> {
+        std::fs::read(format!("{}/../../../testdata/{name}", env!("CARGO_MANIFEST_DIR"))).ok()
+    }
+
+    /// One photo's pixels under three tags (1, 3 and 6; testdata, not in this
+    /// repository: skipped without it): each comes out turned as its tag says.
+    #[test]
+    fn a_jpeg_is_turned_as_its_tag_says() {
+        let (Some(a), Some(b), Some(c)) = (photo("cam_0_exif1.jpg"), photo("cam_0_exif3.jpg"), photo("cam_0_exif6.jpg")) else { return };
+        let upright = rgba(&a, 0).unwrap();
+        let (w, h) = (upright.1, upright.2);
+        let at = |p: &(Vec<u8>, usize, usize), x: usize, y: usize| p.0[(y * p.1 + x) * 4..][..4].to_vec();
+        assert_eq!(rgba(&b, 0).unwrap().0, upright.0, "the same stored pixels");
+        let half = rgba(&b, 180).unwrap();
+        let quarter = rgba(&c, 90).unwrap();
+        assert_eq!((half.1, half.2), (w, h));
+        assert_eq!((quarter.1, quarter.2), (h, w));
+        for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (1234, 567), (w - 1, h - 1)] {
+            assert_eq!(at(&half, w - 1 - x, h - 1 - y), at(&upright, x, y), "half turn at {x},{y}");
+            // a quarter turn clockwise: the left edge goes to the top
+            assert_eq!(at(&quarter, h - 1 - y, x), at(&upright, x, y), "quarter turn at {x},{y}");
+        }
+        // (for comparing a reading with another decoder's: the upright page as a PNG)
+        if let Ok(out) = std::env::var("PARTSONG_WRITE_PNG") {
+            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(out).unwrap()), quarter.1 as u32, quarter.2 as u32);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header().unwrap().write_image_data(&quarter.0).unwrap();
+        }
+    }
 }

@@ -1722,17 +1722,18 @@ async function normalise(blob, page) {
 const LOST_PICTURE = "the phone has lost the picture of this page. Tap Discard this scan, then add the pages or PDF again";
 async function pagePixels(blob, page) {
   try {
-    // The native app's reader opens a PNG itself: a PDF's page (a PNG as
-    // pdf-pages.js made it, upright and no larger than the reader takes) goes
-    // as it is, not decoded and encoded again (14 s a page on a phone's WebView).
-    if (NATIVE && page?.from === "PDF" && blob.type === "image/png") {
+    // The native app's reader opens a PNG or a JPEG itself, turned as its tag
+    // says: the picture goes as it is, not decoded and made into a PNG again
+    // first (14 s a page on a phone's WebView). Not one it can't take so (too
+    // large, or another kind of picture).
+    if (NATIVE) {
       const bytes = await blob.arrayBuffer();
-      const size = new DataView(bytes);
-      const [w, h] = [size.getUint32(16), size.getUint32(20)]; // (a PNG's header)
-      if (Math.max(w, h) <= 4200) {
-        page.mp = Math.max(1, Math.round((w * h) / 1e6));
-        page.shape = w > h ? "landscape" : "portrait";
-        page.dims = [w, h];
+      const size = window.PartsongNativeReader.size(bytes);
+      if (size) {
+        const [w, h] = size;
+        if (page) page.mp = Math.max(1, Math.round((w * h) / 1e6));
+        if (page) page.shape = w > h ? "landscape" : "portrait";
+        if (page) page.dims = [w, h];
         return bytes;
       }
     }
