@@ -19,13 +19,14 @@ cp web/* dist/
 PDFJS=dist/lib/pdfjs-dist@6.4.299/build
 mv $PDFJS/pdf.worker.min.mjs $PDFJS/pdf.worker.real.mjs
 printf 'import "../../../older-webview.js";\nawait import("./pdf.worker.real.mjs");\n' > $PDFJS/pdf.worker.min.mjs
-# The native reader before the app; no usage counts from the app (a prototype's
-# runs aren't visits to the site).
+# The native reader before the app.
 python3 - <<'PY'
 import re
 p = "dist/index.html"
 s = open(p).read()
-s, n = re.subn(r'\s*<script data-goatcounter=[^>]*></script>', "", s)
+# The usage counts, as the site's, under the app's own page name ("/app": the
+# counter would otherwise skip a page at localhost, where the app's pages are).
+s, n = re.subn(r'(<script data-goatcounter="[^"]*")', r"""\1 data-goatcounter-settings='{"allow_local": true, "path": "/app"}'""", s)
 assert n == 1, "the usage counter's script tag"
 old = '<script type="module" src="app.js"></script>'
 assert s.count(old) == 1, "the app's script tag"

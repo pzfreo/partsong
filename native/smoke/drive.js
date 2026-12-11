@@ -9,6 +9,7 @@
   window.addEventListener("unhandledrejection", (e) => note(`PAGE REJECTION ${e.reason?.message ?? e.reason}`));
   try {
     await sleep(2500);
+    if (localStorage.getItem("skipgc") !== "t") throw new Error("this test run would be counted as a singer's (skipgc isn't set)");
     await note(`ux: version "${$("header-version").textContent}", native ${!!window.PartsongNativeReader}`);
     $("new-scan").click();
     await sleep(500);

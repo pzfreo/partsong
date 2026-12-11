@@ -41,9 +41,8 @@ mkdir -p out
 
 echo "== Android =="
 rm -f app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk # (so a build that fails can't pass off the last one)
-# Android's own number for the build goes up with BUILD (Play takes each number
-# once; 1000 was every build's before this).
-CODE="{\"bundle\":{\"android\":{\"versionCode\":$((1000 + N))}}}"
+# The stores' numbers, from the same place as the name (app/stamp.sh).
+CODE="{\"version\":\"$(sh app/stamp.sh version)\",\"bundle\":{\"android\":{\"versionCode\":$(sh app/stamp.sh code)}}}"
 (cd app/src-tauri && cargo tauri android build --apk --target aarch64 --config "$CODE" 2>&1 | grep -E "^error|error\[|^e: |Finished 1" -A4)
 "$BT/zipalign" -f -p 4 app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk out/aligned.apk
 "$BT/apksigner" sign --ks "$KEYS/partsong-upload.jks" --ks-key-alias upload --ks-pass "file:$KEYS/partsong-upload.password" --out out/partsong-0.1.0.apk out/aligned.apk
@@ -57,12 +56,12 @@ if [ -n "$AAB" ]; then
   cp $B out/partsong-$N.aab
   jarsigner -keystore "$KEYS/partsong-upload.jks" -storepass:file "$KEYS/partsong-upload.password" out/partsong-$N.aab upload > /dev/null
   jarsigner -verify out/partsong-$N.aab | grep -q "jar verified" || { echo "the bundle isn't signed"; exit 1; }
-  echo "for Play: native/out/partsong-$N.aab (version code $((1000 + N)))"
+  echo "for Play: native/out/partsong-$N.aab (version $(sh app/stamp.sh version), code $(sh app/stamp.sh code))"
 fi
 
 echo "== iPhone (simulator) =="
 rm -rf app/src-tauri/gen/apple/build/arm64-sim/Partsong.app
-(cd app/src-tauri && cargo tauri ios build --target aarch64-sim 2>&1 | grep -E "^error|error\[|Finished 1" -A2)
+(cd app/src-tauri && cargo tauri ios build --target aarch64-sim --config "$CODE" 2>&1 | grep -E "^error|error\[|Finished 1" -A2)
 [ -d app/src-tauri/gen/apple/build/arm64-sim/Partsong.app ] || { echo "the iPhone build failed"; exit 1; }
 
 if [ -n "$SMOKE" ]; then
@@ -76,7 +75,7 @@ if [ -n "$SITE" ]; then
   T=${PARTSONG_TEST_SITE:-$HOME/.cache/partsong-test-site}
   [ -d "$T/models" ] || { echo "no test site folder at $T (it keeps the models and libraries; set PARTSONG_TEST_SITE)"; exit 1; }
   # (as .github/workflows/pages.yml assembles the site)
-  (cd .. && cp *.html llms.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png robots.txt sitemap.xml "$T"/)
+  (cd .. && cp *.html llms.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml "$T"/)
   cp ../manifest.webmanifest "$T"/ && node ../scripts/stores.mjs "$T" # (where to get the apps: nothing until stores.json has a listing)
   node ../scripts/stamp-version.mjs "$T" "$NAME" > /dev/null
   # One Android app there, under this build's number (a new name each time:

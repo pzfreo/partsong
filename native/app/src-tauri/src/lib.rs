@@ -172,6 +172,24 @@ fn notices(ask: bool) -> bool {
     notices_allowed()
 }
 
+/// Whether this is a test, not a singer's phone: a run driven by a script
+/// (PARTSONG_DRIVE, the simulator), or an Android emulator.
+fn test_run() -> bool {
+    if std::env::var_os("PARTSONG_DRIVE").is_some() {
+        return true;
+    }
+    #[cfg(target_os = "android")]
+    {
+        let prop = |name: &str| {
+            std::process::Command::new("getprop").arg(name).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+        };
+        if prop("ro.boot.qemu") == "1" || prop("ro.kernel.qemu") == "1" || ["ranchu", "goldfish"].contains(&prop("ro.hardware").as_str()) {
+            return true;
+        }
+    }
+    false
+}
+
 /// The page's Landscape view, on or off: on Android the app turns the screen
 /// (a web view can't, as a browser's page can).
 #[tauri::command]
@@ -892,6 +910,16 @@ fn note(app: AppHandle, line: String) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // A test run isn't a singer: no usage counts from it (the counter's own
+        // switch, set before the page's scripts run).
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("counts")
+                .js_init_script(format!(
+                    "try {{ {} }} catch (e) {{}}",
+                    if test_run() { "localStorage.setItem('skipgc', 't')" } else { "localStorage.removeItem('skipgc')" }
+                ))
+                .build(),
+        )
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_| {

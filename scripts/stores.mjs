@@ -15,9 +15,10 @@ if (!play && !appStoreId) {
   process.exit(0);
 }
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-// (data-for: on a phone, app.js hides the other kind's)
-const playLink = play && `<a class="button store" data-for="Android" href="${esc(play)}" target="_blank" rel="noopener">Get the Android app</a>`;
-const appStoreLink = appStoreId && `<a class="button store" data-for="iPhone" href="https://apps.apple.com/app/id${esc(appStoreId)}" target="_blank" rel="noopener">Get the iPhone app</a>`;
+// The stores' own badges, as they give them (store-google-play.png has its clear space built in).
+// (data-for: on a phone, app.js hides the other kind's; a tap is counted, by the counter's own data-goatcounter-click)
+const playLink = play && `<a class="store" data-for="Android" data-goatcounter-click="store-link (Android)" href="${esc(play)}" target="_blank" rel="noopener"><img src="store-google-play.png" alt="Get it on Google Play" width="155" height="60"></a>`;
+const appStoreLink = appStoreId && `<a class="store" data-for="iPhone" data-goatcounter-click="store-link (iPhone)" href="https://apps.apple.com/app/id${esc(appStoreId)}" target="_blank" rel="noopener"><img src="store-app-store.svg" alt="Download on the App Store" width="120" height="40"></a>`;
 const links = [playLink, appStoreLink].filter(Boolean).join(" ");
 const line = `<p class="get-app">${links}${why ? ` <span class="muted">${esc(why)} <a href="get-partsong.html">Which should I use?</a></span>` : ""}</p>\n`;
 // get-partsong.html says what there is: its "coming soon" lines give way to the links.
@@ -40,7 +41,7 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
   if (name === "get-partsong.html") {
     if (play) text = filled(text, "play", `<p>${playLink}</p>`);
     if (appStoreId) text = filled(text, "appstore", `<p>The same Partsong, as an app.</p>\n    <p>${appStoreLink}</p>`);
-    if (!text.includes('class="button store"')) throw new Error("get-partsong.html: its store lines weren't found");
+    if (!text.includes('class="store"')) throw new Error("get-partsong.html: its store lines weren't found");
     writeFileSync(path, text);
     pages++;
     continue;

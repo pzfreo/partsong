@@ -502,6 +502,17 @@ const snoozed = () => {
     return false;
   }
 };
+// The app counts its own installs: its first opening on this phone, and its
+// first under each new build (an update).
+if (NATIVE) {
+  try {
+    const had = localStorage.getItem("partsong.appBuild");
+    if (had !== VERSION) {
+      localStorage.setItem("partsong.appBuild", VERSION);
+      track(`${had ? "update" : "install"} (${deviceKind} ${SHOWN_VERSION})`);
+    }
+  } catch {}
+}
 // Where the apps are, once they're listed (scripts/stores.mjs fills this in on a built site).
 const STORES = { play: "", appStore: "" };
 // On a phone, only that phone's app is offered.
@@ -1138,6 +1149,11 @@ function lastCrumbs(id) {
 
 function track(name, title = name, tries = 30) {
   if (tries === 30) noteAction(name);
+  // (the apps' counts beside the site's, told apart: "app: read ...")
+  if (NATIVE && !name.startsWith("app: ")) {
+    name = `app: ${name}`;
+    title = name;
+  }
   try {
     if (window.goatcounter?.count) return window.goatcounter.count({ path: name, title, event: true });
   } catch {
@@ -1220,6 +1236,7 @@ function firstShare() {
 // Like track, but says whether the count was handed over (false after about 15 s without GoatCounter's script).
 async function trackSent(name, tries = 30) {
   noteAction(name);
+  if (NATIVE) name = `app: ${name}`;
   for (let i = 0; i <= tries; i++) {
     try {
       if (window.goatcounter?.count) return (window.goatcounter.count({ path: name, title: name, event: true }), true);
@@ -3944,14 +3961,13 @@ function setPlaying(on) {
 
 // nav=false when responding to the back button (history already moved).
 // The sheet shows one thing at a time (`pane`: part, with the score's own
-// actions under it, tempo, mix, loop or share), each opened by its chip; all
-// of them in landscape view, where the dots stand in for the chips.
+// actions under it, tempo, mix, loop or share), each opened by its tab (down
+// the side in landscape view).
 let panelOpener = null;
 function setPanel(open, nav = true, pane = "part") {
   const wasOpen = !$("panel").hidden;
   const focusInside = $("panel").contains(document.activeElement); // (before it hides, which takes the focus off it)
   if (open) {
-    if (document.body.classList.contains("big")) pane = "";
     if (pane) $("panel").dataset.pane = pane;
     else delete $("panel").dataset.pane;
     for (const el of $("panel").querySelectorAll("[data-pane]")) el.classList.toggle("pane-off", !!pane && el.dataset.pane !== pane);
@@ -3982,7 +3998,7 @@ function setPanel(open, nav = true, pane = "part") {
   else if (history.state?.panel) history.back();
 }
 // A tap on what's open closes it; on another, changes to it.
-const openPane = (pane) => setPanel($("panel").hidden || ($("panel").dataset.pane ?? "") !== (document.body.classList.contains("big") ? "" : pane), true, pane);
+const openPane = (pane) => setPanel($("panel").hidden || ($("panel").dataset.pane ?? "") !== pane, true, pane);
 $("settings").onclick = () => openPane("part"); // (landscape only: the whole sheet)
 for (const chip of document.querySelectorAll(".chip")) chip.onclick = () => openPane(chip.dataset.open);
 // What each chip says: the part chosen, the tempo, and the bars set.
