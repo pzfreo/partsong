@@ -1467,20 +1467,17 @@ async function readAway(show) {
   if ($("read-away").hidden) return;
   const allowed = !!(await window.PartsongNativeReader.notices?.(false));
   $("read-away-ask").hidden = allowed;
-  $("read-away-text").textContent = "You can use other apps while Partsong reads." + (allowed ? " You'll get a notification when your score is ready." : "");
+  $("read-away-text").textContent = "You can use other apps while Partsong reads." + (allowed ? " You'll get a notification when your score is ready." : askedToNotify > 1 ? " If your phone doesn't ask, allow notifications for Partsong in its settings." : "");
 }
+// (After two refusals Android asks no more, and the page can't tell: from the
+// second tap, where to allow it instead.)
+let askedToNotify = 0;
 $("read-away-ask").onclick = async () => {
+  askedToNotify++;
   await window.PartsongNativeReader.notices?.(true);
   for (let i = 0; i < 60 && !$("read-away").hidden && !$("read-away-ask").hidden; i++) {
     await new Promise((r) => setTimeout(r, 500));
     await readAway(true);
-    // Android's question takes the focus from the page while it shows. It
-    // didn't come (refused twice, Android asks no more): where to allow it.
-    if (i === 3 && !$("read-away-ask").hidden && document.hasFocus()) {
-      $("read-away-ask").hidden = true;
-      $("read-away-text").textContent = "You can use other apps while Partsong reads. To be told when your score is ready, allow notifications for Partsong in your phone's settings.";
-      break;
-    }
   }
 };
 function stayOpen(why) {
