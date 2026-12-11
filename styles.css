@@ -578,3 +578,4 @@ body.big .follow { margin-top: 0; }
 .get-app .store[data-for="Android"] { margin: -10px; } /* (its picture has the clear space in it) */
 .get-app .store[hidden] { display: none; }
 .get-app .muted { flex: 1 1 14rem; font-size: 0.9rem; }
+.get-app .muted a { color: var(--accent); }
