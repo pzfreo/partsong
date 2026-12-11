@@ -129,14 +129,18 @@ fn ort_trial_runs(app: &AppHandle) -> Vec<String> {
         let name = session.inputs()[0].name().to_string();
         let mut alone = Vec::new();
         let mut values = 0;
+        // (a read going on at the same time would slow these: say so)
+        let reading = || READING.load(Ordering::SeqCst) > 0;
+        let mut busy = reading();
         for _ in 0..3 {
             let t = std::time::Instant::now();
             let input = ort::value::Tensor::from_array(([1usize, 1, 256, 1280], vec![0f32; 256 * 1280])).map_err(e)?;
             let out = session.run(ort::inputs![name.as_str() => input]).map_err(e)?;
             values = out[0].try_extract_tensor::<f32>().map_err(e)?.1.len();
             alone.push(t.elapsed().as_millis().to_string());
+            busy |= reading();
         }
-        Ok(format!("loaded in {loaded} ms, a staff alone {} ms ({values} values out)", alone.join(", ")))
+        Ok(format!("loaded in {loaded} ms, a staff alone {} ms ({values} values out), {}", alone.join(", "), if busy { "WHILE A READ WAS GOING" } else { "nothing else going" }))
     };
     [("on the GPU (WebGPU on Vulkan)", true), ("on the processor (4 threads)", false)]
         .into_iter()
