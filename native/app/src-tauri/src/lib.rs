@@ -89,6 +89,88 @@ fn fast_cores(cores: usize) -> usize {
     }
 }
 
+// ---- a trial: onnxruntime itself, built for Android with its WebGPU provider (on Vulkan), against the webview's ----
+
+/// The encoder through onnxruntime here, on the GPU and on the processor: what
+/// loading it takes and three staves alone (blank ones), in ms, for the log.
+#[tauri::command]
+async fn ort_trial(app: AppHandle, hidden: bool) -> Vec<String> {
+    let lines = tauri::async_runtime::spawn_blocking(move || ort_trial_runs(&app, hidden)).await.unwrap_or_else(|e| vec![format!("failed ({e})")]);
+    eprintln!("ort_trial: {}", lines.join(" | "));
+    lines
+}
+
+#[cfg(not(target_os = "android"))]
+fn ort_trial_runs(_app: &AppHandle, _hidden: bool) -> Vec<String> {
+    vec!["not built for here".into()]
+}
+
+#[cfg(target_os = "android")]
+fn ort_trial_runs(app: &AppHandle, hidden: bool) -> Vec<String> {
+    use ort::session::Session;
+    // (onnxruntime has one environment a process: kept for the second call)
+    static ENVIRONMENT: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+    let begun = ENVIRONMENT.get_or_init(|| {
+        std::panic::catch_unwind(|| ort::init_from("libonnxruntime.so").map_err(|e| e.to_string()).and_then(|b| b.with_telemetry(false).build().map_err(|e| e.to_string())))
+            .unwrap_or_else(|_| Err("it panicked".into()))
+    });
+    let environment = match begun {
+        Ok(environment) => environment,
+        Err(e) => return vec![format!("onnxruntime didn't load ({e})")],
+    };
+    // The second call: the same again once the app is out of sight (the singer
+    // has switched to another app), Android asked to keep the app going as
+    // for a read, from now, while the app is still in front.
+    let _kept = hidden.then(KeptGoing::new);
+    if hidden {
+        let asked = std::time::Instant::now();
+        while !HIDDEN.load(Ordering::Relaxed) {
+            if asked.elapsed().as_secs() > 180 {
+                return vec!["out of sight: the app stayed in front for 3 minutes".into()];
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+    let own = hidden as u64;
+    let place = if hidden { "out of sight, " } else { "on screen, " };
+    let run = |gpu: bool| -> Result<String, String> {
+        let e = |e: ort::Error| e.to_string();
+        let bytes = model_bytes(app, "encoder")?;
+        let t = std::time::Instant::now();
+        let builder = Session::builder(environment).map_err(e)?;
+        let mut builder = if gpu {
+            builder.with_execution_providers([ort::ep::WebGPU::default().build().error_on_failure()]).map_err(|e| e.to_string())?
+        } else {
+            builder.with_intra_threads(4).map_err(|e| e.to_string())?
+        };
+        let mut session = builder.commit_from_memory(&bytes).map_err(e)?;
+        let loaded = t.elapsed().as_millis();
+        let name = session.inputs()[0].name().to_string();
+        let mut alone = Vec::new();
+        let mut values = 0;
+        // (a read going on at the same time would slow these: say so)
+        let reading = || READING.load(Ordering::SeqCst) > own;
+        let mut busy = reading();
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let input = ort::value::Tensor::from_array(([1usize, 1, 256, 1280], vec![0f32; 256 * 1280])).map_err(e)?;
+            let out = session.run(ort::inputs![name.as_str() => input]).map_err(e)?;
+            values = out[0].try_extract_tensor::<f32>().map_err(e)?.1.len();
+            alone.push(t.elapsed().as_millis().to_string());
+            busy |= reading();
+        }
+        Ok(format!("loaded in {loaded} ms, a staff alone {} ms ({values} values out), {}", alone.join(", "), if busy { "WHILE A READ WAS GOING" } else if hidden && !HIDDEN.load(Ordering::Relaxed) { "BUT THE APP CAME BACK" } else { "nothing else going" }))
+    };
+    [("on the GPU (WebGPU on Vulkan)", true), ("on the processor (4 threads)", false)]
+        .into_iter()
+        .map(|(what, gpu)| {
+            let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(gpu))).unwrap_or_else(|_| Err("it panicked".into()));
+            format!("{place}{what}: {}", said.unwrap_or_else(|e| format!("failed ({})", e.chars().take(120).collect::<String>())))
+        })
+        .collect()
+}
+
 // ---- reading on while the app is out of sight (Android: android/ReadingService.kt) ----
 
 /// Held while the reader works on a page: Android is asked to keep the app
@@ -775,7 +857,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, ort_trial, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

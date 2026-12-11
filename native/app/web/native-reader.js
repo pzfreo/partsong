@@ -222,14 +222,34 @@ const MODEL_PIECE = 4 << 20;
 const CPU_STAFF_KEY = "partsong.native.cpuStaff.1";
 const gpuWork = { staves: 0, encode: 0, unpack: 0, pack: 0, back: 0, handOver: 0, batches: 0, tiles: 0, segment: 0, segmentAll: 0, said: "", systems: "" };
 let gpuEncoder = null;
+// (once a launch: onnxruntime has one environment a process)
+// then the same again once the page is out of sight, and the webview's own
+// GPU after it (gpuWork.alone), for the comparison that matters.
+const ortTrial = () =>
+  (ortTrial.asked ??= invoke("ort_trial", { hidden: false })
+    .then((lines) => {
+      gpuWork.trial = lines;
+      return invoke("ort_trial", { hidden: true });
+    })
+    .then(async (lines) => {
+      gpuWork.trial = [...gpuWork.trial, ...lines];
+      const said = await gpuWork.alone?.();
+      if (said) gpuWork.trial = [...gpuWork.trial, said];
+    })
+    .catch(() => {}));
 const beginGpuEncoder = (then) =>
   (gpuEncoder ??= startGpuEncoder()
     .catch((e) => `failed (${e.message})`)
-    .then((said) => void (gpuWork.said = said))).then(then);
+    .then((said) => {
+      gpuWork.said = said;
+      // (a trial, once the webview's GPU is set up: onnxruntime itself in the app; nothing waits for it)
+      ortTrial();
+    })).then(then);
 // (where there's a GPU: it takes some seconds to be ready (a phone: 6 s), and
 // a read that starts first uses the app's encoder)
 setTimeout(async () => {
   if (await navigator.gpu?.requestAdapter().catch(() => null)) beginGpuEncoder();
+  else ortTrial(); // (where the webview has no GPU)
 }, 300);
 // onnxruntime runs in a worker of its own (gpu-worker.js), so that loading the
 // models and each run don't hold this page up; the app's messages only reach
@@ -277,6 +297,25 @@ async function startGpuEncoder() {
         .then(() => count(payload, { unpack: unpacked - asked, run: answer.ms ?? 0, back: performance.now() - sent, all: performance.now() - asked }));
     });
     worker.postMessage({ type, id: payload.id, count: payload.count, values }, [values]);
+  };
+  // (the trial: three blank staves through the worker, timed there and here)
+  gpuWork.alone = async () => {
+    const hidden = document.hidden;
+    const there = [];
+    const round = [];
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      const id = `alone-${i}`;
+      const answer = await new Promise((resolve) => {
+        waiting.set(id, resolve);
+        const values = new Float32Array(256 * 1280).buffer;
+        worker.postMessage({ type: "encode", id, values }, [values]);
+      });
+      if (!answer.bytes) return `the webview's GPU ${hidden ? "out of sight" : "ON SCREEN"}: failed (${String(answer.why).slice(0, 80)})`;
+      there.push(Math.round(answer.ms));
+      round.push(Math.round(performance.now() - t));
+    }
+    return `the webview's GPU ${hidden && document.hidden ? "out of sight" : "ON SCREEN (the app came back)"}: a staff alone ${there.join(", ")} ms in its worker, ${round.join(", ")} ms there and back`;
   };
   const convert = window.__TAURI__.core.convertFileSrc;
   const first = word();
@@ -330,6 +369,7 @@ const per = (keys, n) => keys.map((k) => `${k} ${Math.round(gpuWork[k] / n)}`).j
 const gpuLines = () => [
   ...(gpuWork.systems ? [gpuWork.systems] : []),
   `Encoder on the GPU: ${gpuWork.said || "not started"}`,
+  ...(gpuWork.trial || []).map((l) => `Trial, ${l}`),
   ...(gpuWork.staves ? [`GPU staves: ${gpuWork.staves} so far, ${per(["encode", "unpack", "back", "handOver"], gpuWork.staves)} ms each`] : []),
   ...(gpuWork.batches ? [`GPU tiles: ${gpuWork.tiles} so far in ${gpuWork.batches} lots, ${per(["segment", "segmentAll"], gpuWork.batches)} ms a lot`] : []),
 ];
