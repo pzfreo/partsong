@@ -265,7 +265,7 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 
 /* Practice screen: music fills the page; transport is fixed at the bottom and
    the detailed controls slide up above it. */
-:root { --transport-h: calc(72px + env(safe-area-inset-bottom)); }
+:root { --transport-h: calc(120px + env(safe-area-inset-bottom)); }
 #practice { padding-bottom: var(--transport-h); }
 .transport {
   position: fixed;
@@ -275,13 +275,30 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   z-index: 3;
   height: var(--transport-h);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: center;
-  gap: 10px;
+  gap: 6px;
   padding: 0 12px env(safe-area-inset-bottom);
   background: var(--bg);
   border-top: 1px solid var(--border);
 }
+.transport-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+/* What a singer changes while practising, a tap from the music: each chip
+   opens its own short sheet, and says what is set. */
+.chips { display: flex; justify-content: center; gap: 8px; }
+.chip { min-height: 40px; padding: 0 14px; border-radius: 20px; font-size: 0.9rem; font-weight: 600; white-space: nowrap; min-width: 0; }
+.chip-part { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; display: inline-block; max-width: 9.5rem; background: var(--mine); border-color: var(--gold); }
+.chip[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.chip.set { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* The sheet shows the one thing asked for (app.js, setPanel). */
+.panel .pane-off { display: none !important; }
+.panel[data-pane] h2 { margin-top: 0; }
+.panel[data-pane] .controls { margin-top: 0; }
+.tempo-row { display: flex; align-items: center; gap: 12px; }
+.tempo-row label { flex: 1; text-align: center; }
+.tempo-row output { font-size: 1.6rem; font-weight: 700; }
+.step { flex: none; font-size: 1.5rem; line-height: 1; }
+.whole-row { margin: 0; }
 .icon-round { width: 50px; height: 50px; min-height: 0; padding: 0; border-radius: 50%; }
 .icon-round svg { width: 26px; height: 26px; fill: currentColor; }
 #play { width: 60px; height: 60px; background: var(--gold); border-color: var(--gold); color: var(--gold-text); box-shadow: 0 4px 14px color-mix(in srgb, var(--gold) 45%, transparent); }
@@ -326,6 +343,7 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 .grab { width: 44px; height: 5px; border-radius: 3px; background: var(--border); }
 .panel-close { position: absolute; right: 12px; min-height: 34px; padding: 0 14px; font-weight: 600; color: var(--accent); }
 .panel-backdrop { position: fixed; inset: 0; z-index: 1; background: rgb(0 0 0 / 0.18); }
+.panel-backdrop.clear { background: transparent; }
 .error-toast { position: fixed; top: 64px; left: 12px; right: 12px; z-index: 10; padding: 10px 14px; border-radius: 10px; background: var(--danger); color: #fff; font-size: 0.9rem; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
 .title-row { display: flex; align-items: center; gap: 4px; }
 .title-row .title-wrap { flex: 1; min-width: 0; }
@@ -489,6 +507,8 @@ body.big .follow { margin-top: 0; }
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
     border-top: 0; border-left: 1px solid var(--border);
   }
+  body.big .chips { display: none; }
+  body.big .transport-row { display: contents; }
   body.big .icon-round { width: 44px; height: 44px; }
   body.big #play { width: 50px; height: 50px; }
   body.big .position { min-width: 0; font-size: 0.85rem; }
@@ -496,7 +516,9 @@ body.big .follow { margin-top: 0; }
 }
 /* Six buttons across a narrow phone. */
 @media (max-width: 400px) {
-  .transport { gap: 6px; }
+  .transport-row { gap: 6px; }
+  .chips { gap: 6px; }
+  .chip { padding: 0 11px; }
   .icon-round { width: 44px; height: 44px; }
   .position { min-width: 52px; }
 }

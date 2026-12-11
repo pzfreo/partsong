@@ -220,7 +220,7 @@ window.addEventListener("popstate", (e) => {
   if (!st.zoom) closeZoom(false);
   if (st.screen && !$(st.screen).hidden) {
     if (st.screen === "practice") {
-      setPanel(!!st.panel, false);
+      setPanel(!!st.panel, false, st.pane ?? "part");
       if (!st.markup) endMarkup(false);
     }
   } else show("home", "none");
@@ -3347,6 +3347,7 @@ function sopranoLine() {
 
 function renderPartChoice() {
   const marked = Object.keys(current.manual).length;
+  updateChips();
   const doubt = partsDoubtful() && !showAllParts;
   // Systems you checked before reading aren't sent back to be checked again.
   const canFix = !!current.images?.length && !current.systemsChecked;
@@ -3738,6 +3739,7 @@ function restartIfPlaying() {
 }
 
 function renderLines() {
+  updateChips();
   $("lines").replaceChildren(
     ...score.lines.map((line) => {
       const li = document.createElement("li");
@@ -3781,6 +3783,7 @@ function applyMix() {
 function updateLabels() {
   $("others-val").textContent = `${$("others").value}%`;
   $("tempo-val").textContent = $("tempo").value;
+  updateChips();
 }
 
 $("others").oninput = () => {
@@ -3855,17 +3858,62 @@ function setPlaying(on) {
 }
 
 // nav=false when responding to the back button (history already moved).
-function setPanel(open, nav = true) {
+// The sheet shows one thing at a time (`pane`: part, tempo, mix, loop, or more
+// for sharing and the score's own actions), each opened by its chip or the
+// dots; all of them in landscape view, where there are no chips.
+function setPanel(open, nav = true, pane = "part") {
   const wasOpen = !$("panel").hidden;
+  if (open) {
+    if (document.body.classList.contains("big")) pane = "";
+    if (pane) $("panel").dataset.pane = pane;
+    else delete $("panel").dataset.pane;
+    for (const el of $("panel").querySelectorAll("[data-pane]")) el.classList.toggle("pane-off", !!pane && el.dataset.pane !== pane);
+    $("panel").scrollTop = 0;
+    // (a short sheet over the music being heard: the music isn't dimmed)
+    $("panel-backdrop").classList.toggle("clear", ["tempo", "mix", "loop"].includes(pane));
+  }
   $("panel").hidden = !open;
   $("panel-backdrop").hidden = !open;
-  $("settings").setAttribute("aria-expanded", String(open));
+  const shown = open ? $("panel").dataset.pane ?? "" : null;
+  $("settings").setAttribute("aria-expanded", String(open && (shown === "more" || shown === "")));
+  for (const chip of document.querySelectorAll(".chip")) chip.setAttribute("aria-expanded", String(shown === chip.dataset.open));
   if (open && current) updateAudioButton();
+  updateChips();
   if (!nav || open === wasOpen) return;
-  if (open) history.pushState({ screen: "practice", panel: true }, "");
+  if (open) history.pushState({ screen: "practice", panel: true, pane }, "");
   else if (history.state?.panel) history.back();
 }
-$("settings").onclick = () => setPanel($("panel").hidden);
+// A tap on what's open closes it; on another, changes to it.
+const openPane = (pane) => setPanel($("panel").hidden || ($("panel").dataset.pane ?? "") !== (document.body.classList.contains("big") ? "" : pane), true, pane);
+$("settings").onclick = () => openPane("more");
+for (const chip of document.querySelectorAll(".chip")) chip.onclick = () => openPane(chip.dataset.open);
+// What each chip says: the part chosen, the tempo, and the bars set.
+function updateChips() {
+  if (!current || !score) return;
+  const marked = Object.keys(current.manual ?? {}).length;
+  const mine = score.lines.find((l) => l.id === current.mine);
+  $("chip-part").textContent = marked ? "Your marks" : mine ? mine.label : "Your part";
+  $("chip-tempo").textContent = `\u2669 ${$("tempo").value}`;
+  const [from, to] = barNumbers();
+  const whole = from === 1 && to === score.measures.length;
+  $("chip-loop").textContent = $("loop").checked ? `Loop ${from}\u2013${to}` : whole ? "Bars" : `Bars ${from}\u2013${to}`;
+  $("chip-loop").classList.toggle("set", $("loop").checked || !whole);
+  $("whole-piece").parentElement.hidden = whole && !$("loop").checked;
+}
+$("whole-piece").onclick = () => {
+  $("from-bar").value = 1;
+  $("to-bar").value = score.measures.length;
+  $("loop").checked = false;
+  $("from-bar").onchange();
+};
+// A step slower or faster, as the slider does it.
+for (const [id, by] of [["tempo-down", -2], ["tempo-up", 2]]) {
+  $(id).onclick = () => {
+    $("tempo").value = Number($("tempo").value) + by;
+    $("tempo").oninput();
+    $("tempo").onchange();
+  };
+}
 // "?" buttons show and hide the explanation they point at.
 for (const q of document.querySelectorAll(".q")) {
   q.onclick = () => {
@@ -3957,6 +4005,7 @@ for (const id of ["from-bar", "to-bar", "loop"]) {
       showBar(from);
       $("position").textContent = `Bar ${barAt(from).number}`;
     }
+    updateChips();
   };
 }
 

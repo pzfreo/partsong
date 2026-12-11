@@ -263,9 +263,9 @@
           <span class="grab" aria-hidden="true"></span>
           <button id="panel-close" class="panel-close">Done</button>
         </div>
-        <h2>Which part do you sing? <button class="q" aria-controls="part-help" aria-expanded="false" aria-label="About choosing your part">?</button></h2>
-        <p id="part-help" class="hint" hidden>Marking works for any score: tap the staff you sing in each system. Picking from the list is quicker if your part stays on the same staff throughout. <a href="learn-your-choir-part.html#part" target="_blank" rel="noopener">More help</a></p>
-        <div id="auto-part">
+        <h2 data-pane="part">Which part do you sing? <button class="q" aria-controls="part-help" aria-expanded="false" aria-label="About choosing your part">?</button></h2>
+        <p id="part-help" class="hint" data-pane="part" hidden>Marking works for any score: tap the staff you sing in each system. Picking from the list is quicker if your part stays on the same staff throughout. <a href="learn-your-choir-part.html#part" target="_blank" rel="noopener">More help</a></p>
+        <div id="auto-part" data-pane="part">
           <div id="parts-doubt" class="parts-doubt" hidden>
             <p class="doubt-title">Partsong couldn't sort out the parts in this score</p>
             <p class="hint" id="doubt-intro">Its layout changes from page to page. Two steps get you your part exactly:</p>
@@ -285,63 +285,72 @@
           </div>
           <p id="parts-show" class="hint" hidden><button id="show-parts" class="link"></button></p>
         </div>
-        <div id="marked-part" class="marked-part" hidden>
+        <div id="marked-part" class="marked-part" data-pane="part" hidden>
           <p>Using your marks: <strong id="marked-count"></strong></p>
           <div class="actions">
             <button id="edit-markup">Edit marks</button>
             <button id="clear-marks" class="danger-text">Clear marks</button>
           </div>
         </div>
-        <p id="fix-link" class="hint">Parts out of step, or staves grouped wrongly on a page? <button id="start-fix" class="link">Check and fix systems</button></p>
+        <p id="fix-link" class="hint" data-pane="part">Parts out of step, or staves grouped wrongly on a page? <button id="start-fix" class="link">Check and fix systems</button></p>
 
-        <h2>Share</h2>
-        <div class="row2 share-item" aria-live="polite">
+        <h2 data-pane="more">Share</h2>
+        <div class="row2 share-item" data-pane="more" aria-live="polite">
           <button id="share-score">Send a link to another singer</button>
           <p class="hint">Opens this score in Partsong for them, with your part and settings. Works for a month.</p>
         </div>
-        <p id="panel-share-status" class="muted share-status" aria-live="polite"></p>
-        <div class="row2 share-item" aria-live="polite">
+        <p id="panel-share-status" class="muted share-status" data-pane="more" aria-live="polite"></p>
+        <div class="row2 share-item" data-pane="more" aria-live="polite">
           <button id="share-audio">Send a recording of my part</button>
           <p class="hint">What Play plays, as an audio file anyone can play.</p>
         </div>
-        <div class="row2 share-item" aria-live="polite">
+        <div class="row2 share-item" data-pane="more" aria-live="polite">
           <button id="export-pdf">Save as a PDF file</button>
           <p class="hint">To keep, print or attach to an email. Open PDF brings it back into Partsong.</p>
         </div>
 
         <div class="controls">
-          <label><span>Other parts <output id="others-val"></output></span>
+          <h2 data-pane="mix">Mix</h2>
+          <label data-pane="mix"><span>Other parts <output id="others-val"></output></span>
             <input id="others" type="range" min="0" max="100" value="25">
           </label>
-          <label class="octave-row"><span>Your part's pitch</span>
+          <label class="octave-row" data-pane="mix"><span>Your part's pitch</span>
             <select id="octave">
               <option value="0">As written</option>
               <option value="-1">An octave lower (tenor clef)</option>
               <option value="1">An octave higher</option>
             </select>
           </label>
-          <label class="octave-row"><span>Sound</span>
+          <label class="octave-row" data-pane="mix"><span>Sound</span>
             <select id="instrument">
               <option value="piano">Piano</option>
               <option value="organ">Organ</option>
               <option value="voice">Voice</option>
             </select>
           </label>
-          <label><span>Tempo <output id="tempo-val"></output> &#9833;/min</span>
-            <input id="tempo" type="range" min="30" max="180" value="80">
-          </label>
-          <div class="bars">
+          <h2 data-pane="tempo">Tempo</h2>
+          <div class="tempo-row" data-pane="tempo">
+            <button id="tempo-down" class="icon-round step" aria-label="Slower">&minus;</button>
+            <label><span><output id="tempo-val"></output> &#9833; per minute</span>
+              <input id="tempo" type="range" min="30" max="180" value="80" aria-label="Tempo">
+            </label>
+            <button id="tempo-up" class="icon-round step" aria-label="Faster">+</button>
+          </div>
+          <h2 data-pane="loop">Bars to practise</h2>
+          <div class="bars" data-pane="loop">
             <label>From bar <input id="from-bar" type="number" min="1" value="1" inputmode="numeric"></label>
             <label>to <input id="to-bar" type="number" min="1" inputmode="numeric"></label>
             <label class="check"><input id="loop" type="checkbox"> Loop</label>
           </div>
-          <div id="repeats" class="repeats" hidden>
+          <p data-pane="loop" class="hint whole-row"><button id="whole-piece" class="link">Back to the whole piece</button></p>
+          <div id="repeats" class="repeats" data-pane="loop" hidden>
             <label class="check"><input id="play-repeats" type="checkbox"> Play repeats</label>
             <ul id="repeat-list"></ul>
           </div>
         </div>
 
-        <div class="bottom">
+        <h2 data-pane="more">This score</h2>
+        <div class="bottom" data-pane="more">
           <div class="lock-box">
             <label class="check"><input type="checkbox" id="lock"> <strong>Lock</strong></label>
             <button class="q" aria-controls="lock-help" aria-expanded="false" aria-label="About locking">?</button>
@@ -349,8 +358,8 @@
           <button id="read-again">Read again</button>
           <button id="delete" class="danger">Delete</button>
         </div>
-        <p id="lock-help" class="hint" hidden>Locked: your part, the title, Read again and Delete can't be changed by accident.</p>
-        <p class="report-link"><button class="link report-open">Report a problem</button> · <button class="link about-open">About</button> · <a href="help.html" target="_blank" rel="noopener">Help</a></p>
+        <p id="lock-help" class="hint" data-pane="more" hidden>Locked: your part, the title, Read again and Delete can't be changed by accident.</p>
+        <p class="report-link" data-pane="more"><button class="link report-open">Report a problem</button> · <button class="link about-open">About</button> · <a href="help.html" target="_blank" rel="noopener">Help</a></p>
       </div>
 
       <div id="fix-bar" class="markup-bar" hidden>
@@ -365,6 +374,13 @@
       </div>
 
       <div class="transport">
+        <div id="chips" class="chips">
+          <button id="chip-part" class="chip chip-part" data-open="part" aria-controls="panel">Your part</button>
+          <button id="chip-tempo" class="chip" data-open="tempo" aria-controls="panel">Tempo</button>
+          <button id="chip-mix" class="chip" data-open="mix" aria-controls="panel">Mix</button>
+          <button id="chip-loop" class="chip" data-open="loop" aria-controls="panel">Bars</button>
+        </div>
+        <div class="transport-row">
         <button id="rewind" class="icon-round" aria-label="Back to start bar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg>
         </button>
@@ -381,9 +397,10 @@
         <button id="big" class="icon-round" aria-label="Landscape view" aria-pressed="false" title="Landscape view">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z"/></svg>
         </button>
-        <button id="settings" class="icon-round" aria-label="Settings" aria-expanded="false" aria-controls="panel">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="16" cy="7" r="2.2" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="10" cy="17" r="2.2" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+        <button id="settings" class="icon-round" aria-label="Share, and more for this score" aria-expanded="false" aria-controls="panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
         </button>
+        </div>
       </div>
     </section>
   </main>
