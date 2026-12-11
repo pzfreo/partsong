@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 
 // While the reader reads (the app starts and stops this: src/lib.rs,
 // keep_reading), Android keeps the app going though the singer has switched to
@@ -42,9 +41,11 @@ class ReadingService : Service() {
             else -> 0
         }
         try {
-            ServiceCompat.startForeground(this, 1, notification, kind)
+            // (not androidx's ServiceCompat: the one tauri builds with drops the media processing kind, and Android 15 refuses a service of no kind)
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, notification, kind) else startForeground(1, notification)
         } catch (e: Exception) {
             // (not allowed just now: the read goes on for as long as Android lets the app run)
+            android.util.Log.e("ReadingService", "not kept going: $e")
             stopSelf()
             return START_NOT_STICKY
         }
