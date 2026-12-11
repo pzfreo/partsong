@@ -31,7 +31,8 @@ trim="silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove
 total=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0","all.wav"]))
 cuts=[0.0]
 for a,b in zip(spans,spans[1:]):
-    best=[s for s in sil if s[1]>a[2]-0.3 and s[0]<b[1]+0.3]; s=max(best,key=lambda s:s[1]-s[0]); cuts.append((s[0]+s[1])/2)
+    lo,hi=a[2]-0.15,b[1]+0.15
+    best=[s for s in sil if s[1]>lo and s[0]<hi]; s=max(best,key=lambda s:min(s[1],hi)-max(s[0],lo)); cuts.append((s[0]+s[1])/2)
 if spans:
     a=spans[-1]; nxt=W[p][1] if p<len(W) else total
     best=[s for s in sil if s[1]>a[2]-0.3 and s[0]<nxt+0.3]; cuts.append((lambda s:(s[0]+s[1])/2)(max(best,key=lambda s:s[1]-s[0])) if best else total)
@@ -43,5 +44,12 @@ for k,t in lines.items():
     tts(t,f"{k}-raw.wav"); got="".join(norm(w["word"]) for w in words(f"{k}-raw.wav"))
     print("separate:",k,"ok" if got==norm(t) else "MISMATCH "+got)
     subprocess.run(["ffmpeg","-loglevel","error","-y","-i",f"{k}-raw.wav","-af",trim,f"{k}.wav"],check=True)
+# Every clip is heard back: one that lost its first or last words (a cut in the wrong pause) fails the take.
+fix=lambda t:norm(t).replace("partssong","partsong")
+bad=[]
+for k,t in lines.items():
+    got=fix("".join(w["word"] for w in words(f"{k}.wav"))); want=fix(t)
+    if not (got[:6]==want[:6] and got[-6:]==want[-6:] and abs(len(got)-len(want))<=max(4,len(want)//10)): bad.append(k); print("CLIP WRONG:",k,repr(got))
+if bad: raise SystemExit("clips cut wrongly: "+", ".join(bad))
 dur={k:round(float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",f"{k}.wav"])),2) for k in lines}
 json.dump(dur,open("durations.json","w")); print(dur, "total", round(sum(dur.values()),1))

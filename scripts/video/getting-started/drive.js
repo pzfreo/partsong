@@ -50,7 +50,7 @@ recorder.ondataavailable = (e) => chunks.push(e.data);
 recorder.start(); console.log("__MARK__ music");
 await voWait();
 await sleep(1500); // all four parts, full
-await voStart("others", "Open Mix: turn the other parts down…", "so your line stands out.");
+await voStart("others", "Tap Mix: turn the other parts down…", "so your line stands out.");
 await tap($("chip-mix"));
 await sleep(500);
 const others = $("others");
@@ -58,7 +58,7 @@ await tap(others, false);
 await slide(others, 10, 2500);
 await voWait();
 await sleep(1500);
-await voStart("tempo", "…then Tempo, to slow it down while you learn.");
+await voStart("tempo", "Tap Tempo, and slow it down while you learn.");
 await tap($("chip-tempo"));
 await sleep(500);
 const tempo = $("tempo");
@@ -74,7 +74,7 @@ recorder.stop(); await new Promise((r) => (recorder.onstop = r));
 await hush();
 // 4. Share.
 const share = $("share-score");
-await voStart("share", "Open Share to send it to the choir:", "they get a link with the score and your settings.");
+await voStart("share", "Tap Share to send it to the choir:", "they get a link with the score and your settings.");
 await tap($("chip-share"));
 await sleep(600);
 await tap(share, false);
