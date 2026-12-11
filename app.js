@@ -3366,6 +3366,13 @@ function renderPartChoice() {
   $("auto-part").hidden = marked > 0;
   $("marked-part").hidden = marked === 0;
   $("marked-count").textContent = `${marked} of ${score.systems.length} systems`;
+  // While marking: how far it has got, and what an unmarked line means.
+  const left = score.systems.length - marked;
+  $("markup-count").replaceChildren(
+    Object.assign(document.createElement("strong"), { textContent: `${marked} of ${plural(score.systems.length, "line")} marked.` }),
+    left && marked ? " In a line you haven't marked, your part isn't picked out." : "",
+  );
+  $("markup-next").hidden = left === 0;
   $("tap-hint").textContent = fixing ? "Green lines are where Partsong thinks one line of music (system) ends and the next begins. Tap between two staves to add or remove a line." : marking ? "Tap the staff you sing in each system." : "Tap a bar to start from there.";
 }
 
@@ -3436,6 +3443,7 @@ function startMarkup(mode = "part") {
   if (fromPanel) history.replaceState(state, "");
   else history.pushState(state, "");
   renderPartChoice();
+  renderMarks();
   window.scrollTo({ top: $("follow").offsetTop - 60, behavior: "smooth" });
 }
 $("start-markup").onclick = () => startMarkup();
@@ -3457,8 +3465,21 @@ function endMarkup(nav = true) {
   renderFix();
   if (nav && history.state?.markup) history.back();
   renderPartChoice();
+  renderMarks();
 }
 $("markup-done").onclick = () => endMarkup();
+// The first line of music not yet marked (its place on its page's picture).
+function nextUnmarked() {
+  const sys = score.systems.find((s) => !(s.index in current.manual) && s.staves?.length && pageViews[s.page]?.w);
+  if (!sys) return null;
+  return { sys, view: pageViews[sys.page], y0: Math.min(...sys.staves.map((st) => st.y0)), y1: Math.max(...sys.staves.map((st) => st.y1)) };
+}
+$("markup-next").onclick = () => {
+  const next = nextUnmarked();
+  if (!next) return;
+  const r = next.view.marks.getBoundingClientRect();
+  window.scrollTo({ top: window.scrollY + r.top + (next.y0 / next.view.h) * r.height - document.querySelector("header").offsetHeight - 24, behavior: "smooth" });
+};
 
 // ---------- Check and fix systems: where one system ends and the next begins ----------
 // For pages the reader grouped wrongly (parts then play out of step). Each
@@ -3620,11 +3641,21 @@ function toggleMark(page, e) {
   setMarks(manual, markedStaff);
 }
 
-// Shades the staff you've marked in each system.
+// Shades the staff you've marked in each system; while marking, the next line
+// still to mark is outlined.
 function renderMarks() {
+  const next = marking && !fixing && Object.keys(current.manual).length ? nextUnmarked() : null;
   for (const [p, view] of pageViews.entries()) {
     view.marks.replaceChildren();
     if (!view.w) continue;
+    if (next?.sys.page === p) {
+      const x0 = next.sys.box?.x0 ?? view.w * 0.04;
+      const x1 = next.sys.box?.x1 ?? view.w * 0.96;
+      const pad = view.h * 0.008;
+      const outline = document.createElementNS(SVG, "rect");
+      for (const [k, v] of Object.entries({ class: "unmarked-next", x: x0 - pad, y: next.y0 - pad, width: x1 - x0 + 2 * pad, height: next.y1 - next.y0 + 2 * pad, rx: view.w * 0.008 })) outline.setAttribute(k, v);
+      view.marks.append(outline);
+    }
     for (const [sysIndex, lineId] of Object.entries(current.manual)) {
       const sys = score.systems[sysIndex];
       const line = score.lines[lineId];

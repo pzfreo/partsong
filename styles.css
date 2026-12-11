@@ -234,6 +234,9 @@ select { min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(
 .parts-doubt .doubt-title { font-weight: 700; margin-bottom: 6px; }
 .parts-doubt .doubt-step { font-weight: 600; margin: 6px 0 4px; }
 .parts-doubt button { width: 100%; margin-bottom: 8px; }
+.photo-list .unmarked-next { fill: none; stroke: #2b2870; stroke-width: 5; stroke-dasharray: 16 12; }
+.markup-bar p.markup-count { font-size: 0.88rem; }
+.markup-bar p.markup-count:empty { display: none; }
 .photo-list .mark-label { fill: #a8690f; font-family: "Plus Jakarta Sans", system-ui, sans-serif; font-weight: 700; }
 .lines { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .lines li {
