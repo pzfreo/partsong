@@ -175,9 +175,13 @@ const screens = ["home", "scan", "practice"];
 // Each screen (and the open settings panel) is a history entry, so the phone's
 // back button steps back through the app instead of leaving it.
 // nav: "push" a new entry, "replace" the current one, or "none" (from popstate).
+// The score's title (tap to rename) and Share take the app's name's place in
+// the bar at the top while a score is open: more of the screen for the music.
+document.querySelector("header").insertBefore(document.querySelector(".title-row"), $("header-version"));
 function show(name, nav = "push") {
   for (const s of screens) $(s).hidden = s !== name;
   $("back").hidden = name === "home";
+  document.querySelector("header").classList.toggle("on-score", name === "practice");
   if (name !== "practice") {
     setBig(false);
     resetZoom();
@@ -3928,6 +3932,7 @@ function setPlaying(on) {
 let panelOpener = null;
 function setPanel(open, nav = true, pane = "part") {
   const wasOpen = !$("panel").hidden;
+  const focusInside = $("panel").contains(document.activeElement); // (before it hides, which takes the focus off it)
   if (open) {
     if (document.body.classList.contains("big")) pane = "";
     if (pane) $("panel").dataset.pane = pane;
@@ -3943,9 +3948,10 @@ function setPanel(open, nav = true, pane = "part") {
   // to what opened it.
   if (open && !wasOpen) {
     panelOpener = document.activeElement;
-    $("panel").focus({ preventScroll: true });
+    // (once it's in view: it can't take the focus while still hidden)
+    setTimeout(() => !$("panel").hidden && !$("panel").contains(document.activeElement) && $("panel").focus({ preventScroll: true }), 60);
   } else if (!open && wasOpen) {
-    if ($("panel").contains(document.activeElement) && panelOpener?.isConnected) panelOpener.focus({ preventScroll: true });
+    if (focusInside && panelOpener?.isConnected) panelOpener.focus({ preventScroll: true });
     panelOpener = null;
   }
   const shown = open ? $("panel").dataset.pane ?? "" : null;

@@ -350,6 +350,14 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 .panel-backdrop.clear { background: transparent; }
 .error-toast { position: fixed; top: 64px; left: 12px; right: 12px; z-index: 10; padding: 10px 14px; border-radius: 10px; background: var(--danger); color: #fff; font-size: 0.9rem; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
 .title-row { display: flex; align-items: center; gap: 4px; }
+/* In the bar at the top while a score is open (app.js, show). */
+header .title-row { display: none; flex: 1; min-width: 0; }
+header.on-score .title-row { display: flex; }
+header.on-score h1, header.on-score .header-version { display: none; }
+header .title-wrap { color: rgb(255 255 255 / 0.7); }
+header .title-input { font-size: 1.15rem; padding: 4px 6px; color: #ffffff; border-bottom-color: rgb(255 255 255 / 0.45); }
+header .title-input:focus { color: var(--text); }
+header .share-btn { color: #ffffff; }
 .title-row .title-wrap { flex: 1; min-width: 0; }
 .share-btn { flex: none; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--accent); }
 .report-link { margin: 32px auto 8px; text-align: center; }
