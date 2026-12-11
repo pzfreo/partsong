@@ -70,11 +70,3 @@ open(p, "w").write(s[:at] + service + s[at:])
 PY
   fi
 fi
-# A trial: onnxruntime built for Android with its WebGPU provider (not kept
-# here: ~/repos/ext/onnxruntime, build.py --android --use_webgpu --build_shared_lib).
-ORT=${PARTSONG_ORT_ANDROID:-$HOME/repos/ext/onnxruntime/build/android-webgpu/Release/libonnxruntime.so}
-if [ -f $MANIFEST ] && [ -f "$ORT" ]; then
-  mkdir -p src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a
-  cp "$ORT" src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
-fi
-
