@@ -322,6 +322,7 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   z-index: 2;
   max-height: min(70vh, calc(100vh - var(--transport-h) - 64px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 16px 16px;
   background: var(--bg);
   border-top: 1px solid var(--border);
@@ -348,7 +349,12 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   cursor: grab;
 }
 .grab { width: 44px; height: 5px; border-radius: 3px; background: var(--border); }
-.panel-close { position: absolute; right: 12px; min-height: 34px; padding: 0 14px; font-weight: 600; color: var(--accent); }
+/* One handle to put the sheet away: tap it, or drag it down. */
+.panel-close { width: 72px; min-height: 30px; height: 30px; padding: 0; border-radius: 15px; border: 0; background: color-mix(in srgb, var(--text) 11%, var(--bg)); color: var(--accent); display: flex; align-items: center; justify-content: center; touch-action: none; }
+.panel-close svg { width: 24px; height: 24px; }
+.panel-close::after { content: ""; position: absolute; inset: 0 25%; } /* (the tap: the middle half of the bar) */
+/* The music behind a dimmed sheet stays put while the sheet scrolls. */
+html.sheet-over { overflow: hidden; }
 .panel-backdrop { position: fixed; inset: 0; z-index: 1; background: rgb(0 0 0 / 0.18); }
 .panel-backdrop.clear { background: transparent; }
 .error-toast { position: fixed; top: 64px; left: 12px; right: 12px; z-index: 10; padding: 10px 14px; border-radius: 10px; background: var(--danger); color: #fff; font-size: 0.9rem; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }

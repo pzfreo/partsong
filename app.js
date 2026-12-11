@@ -190,6 +190,7 @@ function show(name, nav = "push") {
     releasePhotos("practice");
     $("photo-list").replaceChildren();
     $("panel").hidden = $("panel-backdrop").hidden = true;
+    document.documentElement.classList.remove("sheet-over");
   }
   if (name === "home") renderLibrary();
   if (name !== "home" && nav === "push") history.pushState({ screen: name }, "");
@@ -3941,6 +3942,7 @@ function setPanel(open, nav = true, pane = "part") {
   }
   $("panel").hidden = !open;
   $("panel-backdrop").hidden = !open;
+  document.documentElement.classList.toggle("sheet-over", open && !$("panel-backdrop").classList.contains("clear"));
   // For a keyboard or a screen reader: into the sheet as it opens, and back
   // to what opened it.
   if (open && !wasOpen) {
@@ -4010,9 +4012,10 @@ $("panel-backdrop").onclick = () => setPanel(false);
 // Swipe the panel's handle down to close it.
 {
   let startY = null;
+  let onHandle = false;
   const head = $("panel-head");
   head.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
+    onHandle = !!e.target.closest("button");
     startY = e.clientY;
     try {
       head.setPointerCapture(e.pointerId);
@@ -4027,7 +4030,8 @@ $("panel-backdrop").onclick = () => setPanel(false);
     const dragged = e.clientY - startY;
     startY = null;
     $("panel").style.transform = "";
-    if (dragged > 60) setPanel(false);
+    // (a tap on the handle too: the head holds the pointer, so no click comes)
+    if (dragged > 60 || (onHandle && e.type === "pointerup" && Math.abs(dragged) < 8)) setPanel(false);
   };
   head.addEventListener("pointerup", end);
   head.addEventListener("pointercancel", end);
