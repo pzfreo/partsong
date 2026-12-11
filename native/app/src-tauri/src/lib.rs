@@ -186,6 +186,9 @@ static HIDDEN_GAVE_UP: AtomicU64 = AtomicU64::new(0);
 #[tauri::command]
 fn page_hidden(hidden: bool) {
     HIDDEN.store(hidden, Ordering::Relaxed);
+    if hidden {
+        watch_hidden();
+    }
     if !hidden {
         HIDDEN_OFF.store(false, Ordering::Relaxed);
     }
@@ -252,6 +255,74 @@ async fn encoder_speed(app: AppHandle) -> Result<(f64, usize), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What the processor is worth to the app while it is out of sight, for the
+/// log: Android's group for the app and the cores it allows, how much
+/// processor time the app got, and what a fixed sum takes on one core.
+static SEEN_HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static ON_SCREEN_SUM: OnceLock<f64> = OnceLock::new();
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+fn fixed_sum_ms() -> f64 {
+    (0..3)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            let mut x = 1u64;
+            for i in 0..30_000_000u64 {
+                x = std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(i));
+            }
+            std::hint::black_box(x);
+            t.elapsed().as_secs_f64() * 1000.0
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+fn processor_seconds() -> f64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t) };
+    t.tv_sec as f64 + t.tv_nsec as f64 / 1e9
+}
+
+/// From 3 s after the page goes out of sight, every 15 s till it is back:
+/// the first look and the last two are kept.
+fn watch_hidden() {
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        SEEN_HIDDEN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let began = std::time::Instant::now();
+        let mut wait = 3;
+        'watch: loop {
+            let (t, used) = (std::time::Instant::now(), processor_seconds());
+            for _ in 0..wait * 4 {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                if !HIDDEN.load(Ordering::Relaxed) {
+                    break 'watch;
+                }
+            }
+            wait = 15;
+            let share = (processor_seconds() - used) / t.elapsed().as_secs_f64();
+            let line = format!(
+                "Out of sight {} s: group {}, cores {}, {} reads going, the app got {:.1} cores' time, a fixed sum {:.0} ms (on screen {:.0})",
+                began.elapsed().as_secs(),
+                std::fs::read_to_string("/proc/self/cpuset").unwrap_or_default().trim(),
+                std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("Cpus_allowed_list")).map(|l| l[18..].trim().to_string())).unwrap_or_default(),
+                READING.load(Ordering::SeqCst),
+                share,
+                fixed_sum_ms(),
+                ON_SCREEN_SUM.get().copied().unwrap_or(0.0)
+            );
+            eprintln!("{line}");
+            let mut seen = SEEN_HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
+            if seen.len() == 3 {
+                seen.remove(1);
+            }
+            seen.push(line);
+        }
+        WATCHING.store(false, Ordering::SeqCst);
+    });
 }
 
 /// The page's GPU encoder (or its staff finder) is ready, or has stopped being.
@@ -630,6 +701,9 @@ async fn reading<T: Send + 'static>(
     let stop = stop_flag();
     tauri::async_runtime::spawn_blocking(move || {
         let _kept = KeptGoing::new();
+        if !HIDDEN.load(Ordering::Relaxed) {
+            ON_SCREEN_SUM.get_or_init(fixed_sum_ms);
+        }
         let reader = reader(&app).map_err(plain)?;
         let turn = p.header.get("turn").and_then(|v| v.as_u64()).unwrap_or(0);
         let (rgba, w, h) = rgba(&p.image, turn).map_err(|e| plain(format!("the page's picture couldn't be opened ({e})")))?;
@@ -699,14 +773,9 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
         ));
         log(format!("Staves asked for as {}", x.batches.iter().map(|b| format!("{} in {:.0} ms", b.0, b.1)).collect::<Vec<_>>().join(", ")));
         log(format!("The app holds {:.0} MB (not the page's own share)", footprint() as f64 / 1048576.0));
-        // (out of sight Android may leave the app the slow cores only: its word on that)
-        #[cfg(target_os = "android")]
-        log(format!(
-            "Cores this page ended on: group {}, allowed {}, the page {}",
-            std::fs::read_to_string("/proc/self/cpuset").unwrap_or_default().trim(),
-            std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("Cpus_allowed_list")).map(|l| l[18..].trim().to_string())).unwrap_or_default(),
-            if HIDDEN.load(Ordering::Relaxed) { "out of sight" } else { "on screen" }
-        ));
+        for line in SEEN_HIDDEN.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            log(line.clone());
+        }
         log(format!("Android asked to keep the app going while it reads: {}", if *KEPT.lock().unwrap_or_else(|e| e.into_inner()) { "yes" } else { "no" }));
         let (answered, gave_up) = (HIDDEN_ANSWERED.load(Ordering::Relaxed), HIDDEN_GAVE_UP.load(Ordering::Relaxed));
         if answered + gave_up > 0 {
