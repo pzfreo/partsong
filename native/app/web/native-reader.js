@@ -340,6 +340,10 @@ class NativeReader {
   static notices(ask) {
     return invoke("notices", { ask }).catch(() => false);
   }
+  // Landscape view: the Android app turns the screen itself.
+  static sideways(on) {
+    invoke("sideways", { on }).catch(() => {});
+  }
   static ready(title) {
     invoke("read_ready", { title }).catch(() => {});
   }

@@ -496,7 +496,7 @@ details { margin-top: 24px; }
 .photo-list .page { position: relative; }
 .photo-list .page-label { display: none; }
 /* Checking the systems before reading (scan screen). */
-.systems-check { margin-top: 12px; border-left: 4px solid var(--system); padding-left: 12px; }
+.systems-check { margin-top: 12px; }
 /* Once reading starts (steps 2 and 3), step 1's pages are put away. */
 #scan.reading .step1 { display: none; }
 /* Stop reading, where Read music was: not the main thing to do there. */

@@ -172,6 +172,13 @@ fn notices(ask: bool) -> bool {
     notices_allowed()
 }
 
+/// The page's Landscape view, on or off: on Android the app turns the screen
+/// (a web view can't, as a browser's page can).
+#[tauri::command]
+fn sideways(on: bool) {
+    service_told(if on { "landscape" } else { "portrait" }, "");
+}
+
 /// A score has been read: a notice of it, if the app is out of sight.
 #[tauri::command]
 fn read_ready(title: String) {
@@ -923,7 +930,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

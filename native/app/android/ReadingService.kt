@@ -44,8 +44,12 @@ class ReadingService : Service() {
         // Two things the app passes through here, not reading itself: the
         // singer's wish to be told (Android asks them to allow notices), and
         // the notice that a score is ready.
-        if (intent?.action == "ask" || intent?.action == "ready") {
-            if (intent.action == "ask") MainActivity.askToNotify() else ready(intent.getStringExtra("title") ?: "")
+        if (intent?.action in listOf("ask", "ready", "landscape", "portrait")) {
+            when (intent?.action) {
+                "ask" -> MainActivity.askToNotify()
+                "ready" -> ready(intent.getStringExtra("title") ?: "")
+                else -> MainActivity.sideways(intent?.action == "landscape") // (the page's Landscape view)
+            }
             if (!reading) stopSelf()
             return START_NOT_STICKY
         }

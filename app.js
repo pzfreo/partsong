@@ -4264,7 +4264,9 @@ function setBig(on) {
   if (document.body.classList.contains("big") === on) return;
   document.body.classList.toggle("big", on);
   $("big").setAttribute("aria-pressed", on);
-  if (on && matchMedia("(pointer: coarse)").matches) {
+  // (the Android app turns the screen itself: a web view has no full screen to ask for)
+  if (readsOnHidden()) window.PartsongNativeReader.sideways?.(on);
+  else if (on && matchMedia("(pointer: coarse)").matches) {
     document.documentElement
       .requestFullscreen?.({ navigationUI: "hide" })
       .then(() => screen.orientation?.lock?.("landscape"))
