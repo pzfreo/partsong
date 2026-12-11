@@ -43,6 +43,9 @@ jobs:
       # The version is the number of commits on main: it only ever goes up
       # (v121, v122, ...), and `git rev-list --reverse HEAD | sed -n 121p`
       # gives the commit a version came from.
+      # Nothing until stores.json names a listing.
+      - name: Add where to get the apps
+        run: node scripts/stores.mjs _site
       - name: Stamp the version onto the app's CSS/JS references
         run: node scripts/stamp-version.mjs _site "$(git rev-list --count HEAD)"
       - name: Check every precached app file is in the site

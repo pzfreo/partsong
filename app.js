@@ -638,7 +638,13 @@ async function renderLibrary() {
           share.setAttribute("aria-label", `Share ${entry.title}`);
           share.title = "Share";
           share.innerHTML = $("share").innerHTML;
-          share.onclick = () => shareScore(entry.id, share, $("library-status"));
+          // The same choices as in the score: it opens, at its Share sheet.
+          share.onclick = async () => {
+            const full = await db.get(entry.id).catch(() => null);
+            if (!full) return renderLibrary();
+            await openScore(full);
+            setPanel(true, true, "share");
+          };
           li.append(copy, share);
         } else {
           for (let i = 0; i < 2; i++) li.append(Object.assign(document.createElement("span"), { className: "share-spacer" }));
@@ -2480,9 +2486,12 @@ async function allowedToShare(id) {
 // error banner), or on a status line for the icon buttons.
 function shareReporter(button, status, label) {
   clearTimeout(button.revert);
+  // (while it works, the button turns: styles.css, .busy)
+  const busy = (kind) => { button.classList.toggle("busy", kind === "busy"); button.setAttribute("aria-busy", String(kind === "busy")); };
   if (!status) {
     return (kind, long, short) => {
       clearTimeout(button.revert);
+      busy(kind);
       if (kind === "error") showError(long);
       button.textContent = kind === "error" || kind === "idle" ? label : short;
       if (kind === "done") button.revert = setTimeout(() => (button.textContent = label), 2500);
@@ -2490,6 +2499,8 @@ function shareReporter(button, status, label) {
   }
   return (kind, long) => {
     clearTimeout(button.revert);
+    busy(kind);
+    status.classList.toggle("working", kind === "busy");
     status.textContent = long;
     if (kind !== "busy" && kind !== "ready") button.revert = setTimeout(() => (status.textContent = ""), 4000);
   };
@@ -2576,7 +2587,7 @@ async function shareScore(id, button, status, label) {
   }
 }
 
-$("share").onclick = () => current && shareScore(current.id, $("share"), $("share-status"));
+$("share").onclick = () => current && openPane("share"); // (the same choices wherever Share is tapped)
 
 // Partsong itself, from the home screen and About: the share sheet on
 // phones, the link copied on computers. Said on the button for a moment.

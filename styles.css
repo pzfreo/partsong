@@ -446,6 +446,11 @@ header a.icon-btn { color: inherit; text-decoration: none; display: inline-flex;
 .danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .share-btn svg { width: 24px; height: 24px; fill: currentColor; }
 .share-status { margin: 0 8px; font-size: 0.85rem; }
+/* Something is on its way (a link being made, a recording): the button turns, and its line says so plainly. */
+@keyframes turn { to { transform: rotate(360deg); } }
+button.busy::before, .share-status.working::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 0.5em; vertical-align: -0.15em; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.8s linear infinite; }
+button.busy { opacity: 1; }
+.share-status.working { color: var(--text); font-weight: 600; font-size: 0.95rem; }
 .share-status:empty { display: none; }
 .panel .danger { margin: 24px auto 8px; display: flex; }
 /* Compact panel: explanations behind small "?" buttons. */
@@ -560,3 +565,8 @@ body.big .follow { margin-top: 0; }
   .icon-round { width: 44px; height: 44px; }
   .position { min-width: 52px; }
 }
+
+/* Where to get the apps (scripts/stores.mjs adds the line to a built site). */
+.get-app { margin: 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.get-app .store { font-weight: 600; }
+.get-app .muted { flex: 1 1 14rem; font-size: 0.9rem; }

@@ -7,6 +7,7 @@
 #   native/build-all.sh --bump     the same as a new build (BUILD goes up by one)
 #   --no-site                      don't touch the test site
 #   --no-smoke                     don't try the apps
+#   --aab                          also the signed bundle for Google Play (out/partsong-N.aab)
 #
 # Needs: JDK 17, the Android SDK and NDK, Xcode with a booted simulator,
 # the upload key (~/keys/partsong-upload.jks, its password beside it), the
@@ -14,12 +15,13 @@
 # models and libraries between builds; default ~/.cache/partsong-test-site).
 set -e
 cd "$(dirname "$0")"
-BUMP= SITE=1 SMOKE=1
+BUMP= SITE=1 SMOKE=1 AAB=
 for a in "$@"; do
   case $a in
     --bump) BUMP=1 ;;
     --no-site) SITE= ;;
     --no-smoke) SMOKE= ;;
+    --aab) AAB=1 ;;
     *) echo "unknown: $a"; exit 2 ;;
   esac
 done
@@ -39,10 +41,24 @@ mkdir -p out
 
 echo "== Android =="
 rm -f app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk # (so a build that fails can't pass off the last one)
-(cd app/src-tauri && cargo tauri android build --apk --target aarch64 2>&1 | grep -E "^error|error\[|^e: |Finished 1" -A4)
+# Android's own number for the build goes up with BUILD (Play takes each number
+# once; 1000 was every build's before this).
+CODE="{\"bundle\":{\"android\":{\"versionCode\":$((1000 + N))}}}"
+(cd app/src-tauri && cargo tauri android build --apk --target aarch64 --config "$CODE" 2>&1 | grep -E "^error|error\[|^e: |Finished 1" -A4)
 "$BT/zipalign" -f -p 4 app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk out/aligned.apk
 "$BT/apksigner" sign --ks "$KEYS/partsong-upload.jks" --ks-key-alias upload --ks-pass "file:$KEYS/partsong-upload.password" --out out/partsong-0.1.0.apk out/aligned.apk
 grep -q "app.js?v=$NAME" app/dist/index.html || { echo "the app's pages aren't stamped $NAME"; exit 1; }
+
+if [ -n "$AAB" ]; then
+  echo "== Android, for Play =="
+  B=app/src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab
+  rm -f $B
+  (cd app/src-tauri && cargo tauri android build --aab --target aarch64 --config "$CODE" 2>&1 | grep -E "^error|error\[|^e: |Finished 1" -A4)
+  cp $B out/partsong-$N.aab
+  jarsigner -keystore "$KEYS/partsong-upload.jks" -storepass:file "$KEYS/partsong-upload.password" out/partsong-$N.aab upload > /dev/null
+  jarsigner -verify out/partsong-$N.aab | grep -q "jar verified" || { echo "the bundle isn't signed"; exit 1; }
+  echo "for Play: native/out/partsong-$N.aab (version code $((1000 + N)))"
+fi
 
 echo "== iPhone (simulator) =="
 rm -rf app/src-tauri/gen/apple/build/arm64-sim/Partsong.app
@@ -61,6 +77,7 @@ if [ -n "$SITE" ]; then
   [ -d "$T/models" ] || { echo "no test site folder at $T (it keeps the models and libraries; set PARTSONG_TEST_SITE)"; exit 1; }
   # (as .github/workflows/pages.yml assembles the site)
   (cd .. && cp *.html llms.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png robots.txt sitemap.xml "$T"/)
+  cp ../manifest.webmanifest "$T"/ && node ../scripts/stores.mjs "$T" # (where to get the apps: nothing until stores.json has a listing)
   node ../scripts/stamp-version.mjs "$T" "$NAME" > /dev/null
   # One Android app there, under this build's number (a new name each time:
   # a phone's download of the old name would otherwise be offered again).
