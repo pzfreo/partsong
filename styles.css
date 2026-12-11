@@ -209,6 +209,7 @@ a.button { text-decoration: none; color: inherit; }
 .check-row p { flex: 1 1 12em; }
 .check-keep, .markup-bar p.check-keep { background: var(--surface); border-left: 4px solid var(--gold); border-radius: 6px; padding: 6px 10px; font-size: 0.88rem; }
 .check-keep[hidden], .markup-bar p.check-keep[hidden] { display: none; }
+#read-away-ask { display: block; margin: 8px 0 4px; }
 .markup-bar button { flex: 1; }
 .markup-bar button.link { flex: 0 0 auto; }
 /* The current-bar highlight would look like part of the marking. */

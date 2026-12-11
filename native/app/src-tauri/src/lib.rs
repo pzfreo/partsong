@@ -161,6 +161,77 @@ fn keep_reading(on: bool) -> bool {
     on && done.is_ok()
 }
 
+/// Whether the singer has allowed the app's notices (Android 13 and later ask;
+/// before that they are allowed), asking them first if told to: the service
+/// passes that to the activity, which Android's question needs.
+#[tauri::command]
+fn notices(ask: bool) -> bool {
+    if ask {
+        service_told("ask", "");
+    }
+    notices_allowed()
+}
+
+/// A score has been read: a notice of it, if the app is out of sight.
+#[tauri::command]
+fn read_ready(title: String) {
+    if HIDDEN.load(Ordering::Relaxed) {
+        service_told("ready", &title);
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn notices_allowed() -> bool {
+    false
+}
+#[cfg(not(target_os = "android"))]
+fn service_told(_what: &str, _title: &str) {}
+
+#[cfg(target_os = "android")]
+fn notices_allowed() -> bool {
+    use jni::objects::{JObject, JValue};
+    let ctx = ndk_context::android_context();
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else { return false };
+    let Ok(mut env) = vm.attach_current_thread() else { return false };
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let allowed = (|| -> Result<bool, jni::errors::Error> {
+        if env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()? < 33 {
+            return Ok(true);
+        }
+        let name = env.new_string("android.permission.POST_NOTIFICATIONS")?;
+        Ok(env.call_method(&context, "checkSelfPermission", "(Ljava/lang/String;)I", &[JValue::Object(&name)])?.i()? == 0)
+    })();
+    if allowed.is_err() {
+        let _ = env.exception_clear();
+    }
+    allowed.unwrap_or(false)
+}
+
+#[cfg(target_os = "android")]
+fn service_told(what: &str, title: &str) {
+    use jni::objects::{JObject, JValue};
+    let ctx = ndk_context::android_context();
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else { return };
+    let Ok(mut env) = vm.attach_current_thread() else { return };
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let done = (|| -> Result<(), jni::errors::Error> {
+        let package = env.call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])?.l()?;
+        let class = env.new_string("app.partsong.ReadingService")?;
+        let intent = env.new_object("android/content/Intent", "()V", &[])?;
+        env.call_method(&intent, "setClassName", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[JValue::Object(&package), JValue::Object(&class)])?;
+        let (action, key, value) = (env.new_string(what)?, env.new_string("title")?, env.new_string(title)?);
+        env.call_method(&intent, "setAction", "(Ljava/lang/String;)Landroid/content/Intent;", &[JValue::Object(&action)])?;
+        env.call_method(&intent, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[JValue::Object(&key), JValue::Object(&value)])?;
+        env.call_method(&context, "startService", "(Landroid/content/Intent;)Landroid/content/ComponentName;", &[JValue::Object(&intent)])?;
+        Ok(())
+    })();
+    if let Err(e) = &done {
+        eprintln!("service_told({what}): {e}");
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+}
+
 // ---- the encoder and the staff finder on the webview's GPU (dist/native-reader.js: onnxruntime on WebGPU, as the site's reader) ----
 
 /// Whether the page has said its GPU encoder, and its staff finder, are ready (reader_gpu).
@@ -852,7 +923,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, share])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

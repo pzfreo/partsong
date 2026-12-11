@@ -335,6 +335,14 @@ const gpuLines = () => [
 ];
 
 class NativeReader {
+  // Whether the singer has allowed notices (Android), asking them first if
+  // told to; and a notice that a score is ready, if the app is out of sight.
+  static notices(ask) {
+    return invoke("notices", { ask }).catch(() => false);
+  }
+  static ready(title) {
+    invoke("read_ready", { title }).catch(() => {});
+  }
   onmessage = null;
   onerror = null;
   #stopped = false;

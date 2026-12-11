@@ -1453,6 +1453,22 @@ const READ_HIDDEN = "partsong-read-hidden";
 // back, once a visit. why: back (still reading), restarted, gave up.
 // (The Android app reads on out of sight: native/app, its ReadingService.)
 const readsOnHidden = () => NATIVE && deviceKind === "Android";
+// There, while it reads: that the singer can leave, and the offer of a notice
+// when the score is ready (Android asks them to allow notices on that tap).
+async function readAway(show) {
+  $("read-away").hidden = !show || !readsOnHidden();
+  if ($("read-away").hidden) return;
+  const allowed = !!(await window.PartsongNativeReader.notices?.(false));
+  $("read-away-ask").hidden = allowed;
+  $("read-away-text").textContent = "You can use other apps while Partsong reads." + (allowed ? " You'll get a notification when your score is ready." : "");
+}
+$("read-away-ask").onclick = async () => {
+  await window.PartsongNativeReader.notices?.(true);
+  for (let i = 0; i < 60 && !$("read-away").hidden && !$("read-away-ask").hidden; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    await readAway(true);
+  }
+};
 function stayOpen(why) {
   if (stayOpen.shown || (why === "back" && readsOnHidden())) return;
   stayOpen.shown = true;
@@ -2071,6 +2087,7 @@ async function readScan() {
     // (GoatCounter, 19 Nov: reads restarted here too, in the background.)
     $("read-step").hidden = false;
     $("read-hint").hidden = readsOnHidden();
+    readAway(true);
     let dropped = false;
     for (let i = 0; i < s.pages.length; i++) {
       if (s.pages[i].xml) continue;
@@ -2103,6 +2120,7 @@ async function readScan() {
     pageLabel = "";
     const secs = Math.round((performance.now() - t0) / 1000);
     readSeconds = fresh ? secs : null;
+    if (NATIVE) window.PartsongNativeReader.ready?.($("scan-name").value.trim());
     remember(readerLog, `Read ${plural(s.pages.length, "page")} in ${duration(secs)}${fresh ? "" : " (carried on from an earlier read)"}`, 40);
     setPageStatus(`Done in ${duration(secs)}`);
     track("read-ok", `${s.pages.length} page${s.pages.length === 1 ? "" : "s"}`);
@@ -2219,6 +2237,7 @@ async function readScan() {
     $("systems-check").hidden = true;
     $("read-step").hidden = true;
     $("read-hint").hidden = true;
+    readAway(false);
     $("recognise").textContent = "Read music";
     $("recognise").disabled = s.adding > 0 || s.pages.length === 0;
     release();

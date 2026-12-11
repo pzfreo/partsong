@@ -17,11 +17,38 @@ import androidx.core.app.NotificationCompat
 // tauri makes.
 class ReadingService : Service() {
     private var awake: PowerManager.WakeLock? = null
+    private var reading = false
+
+    private fun ready(title: String) {
+        val notices = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            notices.createNotificationChannel(NotificationChannel("ready", "Score ready", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        try {
+            notices.notify(2, NotificationCompat.Builder(this, "ready")
+                .setContentTitle("Your score is ready")
+                .setContentText(if (title.isEmpty()) "Tap to open it in Partsong." else "$title: tap to open it in Partsong.")
+                .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build())
+        } catch (e: Exception) {
+            android.util.Log.e("ReadingService", "no notice that the score is ready: $e")
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        MainActivity.askToNotify()
+        // Two things the app passes through here, not reading itself: the
+        // singer's wish to be told (Android asks them to allow notices), and
+        // the notice that a score is ready.
+        if (intent?.action == "ask" || intent?.action == "ready") {
+            if (intent.action == "ask") MainActivity.askToNotify() else ready(intent.getStringExtra("title") ?: "")
+            if (!reading) stopSelf()
+            return START_NOT_STICKY
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel("reading", "Reading music", NotificationManager.IMPORTANCE_LOW))
@@ -50,6 +77,7 @@ class ReadingService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        reading = true
         // With the screen off the processor may sleep, service or not.
         if (awake == null) {
             awake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partsong:reading").apply { acquire(30 * 60 * 1000L) }
@@ -63,6 +91,7 @@ class ReadingService : Service() {
     override fun onDestroy() {
         awake?.let { if (it.isHeld) it.release() }
         awake = null
+        reading = false
         super.onDestroy()
     }
 }
