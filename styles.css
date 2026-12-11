@@ -228,6 +228,7 @@ select { min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(
 .photo-list .mark { fill: var(--gold); fill-opacity: 0.16; stroke: var(--gold); stroke-opacity: 0.6; stroke-width: 4; }
 /* Check and fix systems: red where a system ends, dotted between the staves of one. */
 .photo-list .fix-split { stroke: #0f7b6c; stroke-width: 12; stroke-linecap: round; }
+.photo-list .fix-bracket { stroke: #0f7b6c; stroke-linecap: round; }
 .photo-list .fix-gap { stroke: #2b2870; stroke-opacity: 0.45; stroke-width: 5; stroke-dasharray: 14 14; }
 .parts-doubt { border: 1px solid var(--border); border-left: 4px solid var(--gold); border-radius: 10px; padding: 12px 14px; background: var(--surface); }
 .parts-doubt p { margin: 0 0 8px; }
@@ -468,6 +469,8 @@ details { margin-top: 24px; }
 .systems-check { margin-top: 12px; border-left: 4px solid var(--system); padding-left: 12px; }
 /* Once reading starts (steps 2 and 3), step 1's pages are put away. */
 #scan.reading .step1 { display: none; }
+/* Stop reading, where Read music was: not the main thing to do there. */
+#scan.reading #recognise { background: var(--surface); border-color: var(--edge); color: var(--text); }
 .systems-check[hidden] { display: none; }
 .systems-check > p { margin: 0 0 8px; }
 .systems-check .check-page { margin: 8px 0 0; font-weight: 700; }

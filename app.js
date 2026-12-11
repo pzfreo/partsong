@@ -885,6 +885,7 @@ function setEngineStatus(s) {
   engineStatus = s;
   $("status").textContent = [engineStatus, pageStatus].filter(Boolean).join("\n");
 }
+const PAGE_SECONDS_KEY = "partsong.pageSeconds"; // what a page took to read, the last time
 let pageLabel = "";
 function setPageStatus(s) {
   pageStatus = pageLabel ? `${pageLabel}: ${s}` : s;
@@ -1785,8 +1786,11 @@ function ask(msg, transfer) {
   });
 }
 
+let readTapped = 0;
 $("recognise").onclick = () => {
-  if (reading) return stopReading?.();
+  // (Read music becomes Stop reading under the same thumb: a second tap straight after isn't a wish to stop)
+  if (reading) return Date.now() - readTapped > 1500 ? stopReading?.() : undefined;
+  readTapped = Date.now();
   firstStep("read music");
   readScan();
 };
@@ -1947,7 +1951,7 @@ async function checkSystems(s, stopped) {
 // marks the unusual ones, lets Read music be tapped, and resolves with the
 // systems of the pages changed (page -> [top, bottom] ranges).
 $("check-stop").onclick = () => $("recognise").click();
-const CHECK_LINES = "Each green line marks where one line of music (system) ends: all the voices sung together. If a green line is in the wrong place, tap between two staves to add or remove one.";
+const CHECK_LINES = "Staves sung at the same moment belong to one line of music: the bar down the left shows each one, and a green line where it ends. If a green line is in the wrong place, tap between two staves to add or remove one.";
 const CHECK_INTRO = `Pages appear as they're found. ${CHECK_LINES}`;
 function openCheck(s) {
   const drafts = {};
@@ -2009,7 +2013,7 @@ function openCheck(s) {
     done(doubtful) {
       finished = true;
       $("check-systems").textContent = systemsCount(drafts);
-      for (const i of doubtful) if (labels[i]) labels[i].textContent += ": looks unusual";
+      for (const i of doubtful) if (labels[i]) labels[i].textContent += ": laid out differently from the others, so check its green lines";
       const which = doubtful.map((i) => i + 1);
       const named = which.length > 1 ? `Pages ${which.slice(0, -1).join(", ")} and ${which.at(-1)} look` : `Page ${which[0]} looks`;
       $("check-intro").textContent = CHECK_LINES + (which.length ? ` ${named} unusual.` : "") + splitNote(s);
@@ -2089,9 +2093,17 @@ async function readScan() {
     $("read-hint").hidden = readsOnHidden();
     readAway(true);
     let dropped = false;
+    // How long is left, from the pages read so far (before the first is done,
+    // from what a page took the last time on this device).
+    const began = performance.now();
+    let pagesRead = 0;
+    let perPage = 0;
+    try { perPage = Number(localStorage.getItem(PAGE_SECONDS_KEY)) || 0; } catch {}
     for (let i = 0; i < s.pages.length; i++) {
       if (s.pages[i].xml) continue;
-      pageLabel = `Page ${i + 1} of ${s.pages.length}`;
+      if (pagesRead) perPage = (performance.now() - began) / 1000 / pagesRead;
+      const left = perPage * s.pages.slice(i).filter((q) => !q.xml).length;
+      pageLabel = `Page ${i + 1} of ${s.pages.length}${left ? (left < 50 ? " \u00b7 under a minute left" : ` \u00b7 about ${Math.round(left / 60)} min left`) : ""}`;
       s.working = i;
       crumb(`reading the notes: page ${i + 1} of ${s.pages.length}`);
       setPageStatus("finding staves…");
@@ -2099,6 +2111,7 @@ async function readScan() {
         const classes = s.pages[i].classes;
         s.pages[i].classes = null;
         s.pages[i].xml = await Promise.race([recognisePage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], classes, s.pages[i].drawing), stopped]);
+        pagesRead++;
       } catch (e) {
         // A cover or words-only page: leave it out and read the rest (unless
         // it's the only page left, when the error is the answer).
@@ -2120,6 +2133,7 @@ async function readScan() {
     pageLabel = "";
     const secs = Math.round((performance.now() - t0) / 1000);
     readSeconds = fresh ? secs : null;
+    if (pagesRead) try { localStorage.setItem(PAGE_SECONDS_KEY, String((performance.now() - began) / 1000 / pagesRead)); } catch {}
     if (NATIVE) window.PartsongNativeReader.ready?.($("scan-name").value.trim());
     remember(readerLog, `Read ${plural(s.pages.length, "page")} in ${duration(secs)}${fresh ? "" : " (carried on from an earlier read)"}`, 40);
     setPageStatus(`Done in ${duration(secs)}`);
@@ -3531,9 +3545,19 @@ function toggleGap(d, y) {
   return true;
 }
 
-// A page's gaps as lines on its overlay: red where a system ends, dotted inside one.
+// A page's gaps as lines on its overlay: green where a system ends, dotted
+// inside one; and down the left margin a bracket for each system, so that the
+// staves it holds are seen at a glance.
 function drawGaps(g, d, w) {
   g.replaceChildren();
+  let first = 0;
+  d.rows.forEach((row, i) => {
+    if (i < d.splits.length && !d.splits[i]) return;
+    const bracket = document.createElementNS(SVG, "line");
+    for (const [k, v] of Object.entries({ class: "fix-bracket", "stroke-width": w * 0.011, x1: w * 0.02, x2: w * 0.02, y1: d.rows[first].y0, y2: row.y1 })) bracket.setAttribute(k, v);
+    g.append(bracket);
+    first = i + 1;
+  });
   d.splits.forEach((split, i) => {
     const y = (d.rows[i].y1 + d.rows[i + 1].y0) / 2;
     const line = document.createElementNS(SVG, "line");
@@ -3574,7 +3598,7 @@ function renderFix() {
 function systemsCount(drafts, finished = true) {
   const n = Object.values(drafts).reduce((sum, d) => sum + (d.rows.length ? d.splits.filter(Boolean).length + 1 : 0), 0);
   // ("so far" beside "Finding systems: page 2 of 6…", which says what they are.)
-  return finished ? `${n} system${n === 1 ? "" : "s"} in all.` : `${n} so far.`;
+  return finished ? `${n} line${n === 1 ? "" : "s"} of music in all.` : `${n} so far.`;
 }
 
 $("start-fix").onclick = () => startMarkup("systems");
