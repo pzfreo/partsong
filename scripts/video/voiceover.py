@@ -40,7 +40,7 @@ for j,(k,_,_) in enumerate(spans):
 done={k for k,_,_ in spans}
 for k,t in lines.items():
     if k in done: continue
-    tts(t,f"{k}-raw.wav"); got="".join(w[0] for w in words(f"{k}-raw.wav"))
+    tts(t,f"{k}-raw.wav"); got="".join(norm(w["word"]) for w in words(f"{k}-raw.wav"))
     print("separate:",k,"ok" if got==norm(t) else "MISMATCH "+got)
     subprocess.run(["ffmpeg","-loglevel","error","-y","-i",f"{k}-raw.wav","-af",trim,f"{k}.wav"],check=True)
 dur={k:round(float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",f"{k}.wav"])),2) for k in lines}
