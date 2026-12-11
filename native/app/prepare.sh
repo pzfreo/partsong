@@ -56,6 +56,7 @@ fi
 # for as long as it reads (android/ReadingService.kt; src/lib.rs, keep_reading).
 if [ -f $MANIFEST ]; then
   cp android/ReadingService.kt src-tauri/gen/android/app/src/main/java/app/partsong/ReadingService.kt
+  cp android/MainActivity.kt src-tauri/gen/android/app/src/main/java/app/partsong/MainActivity.kt
   if ! grep -q ReadingService $MANIFEST; then
     python3 - $MANIFEST <<'PY'
 import sys
