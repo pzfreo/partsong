@@ -521,6 +521,36 @@ for (const link of document.querySelectorAll(".get-app [data-for]")) {
   const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
   link.hidden = !!phone && link.dataset.for !== phone;
 }
+// A regular (three or more days' use) on an Android phone's browser is asked
+// once whether they'd test the Android app: yes writes to Paul, who adds them
+// to Play's testers; either answer puts the question away for good.
+{
+  const BETA_ASKED = "partsong.beta.asked";
+  const days = () => {
+    try {
+      return JSON.parse(localStorage.getItem("partsong-use-days") || "{}").days || 0;
+    } catch {
+      return 0;
+    }
+  };
+  const answered = (what) => {
+    $("beta-card").hidden = true;
+    try {
+      localStorage.setItem(BETA_ASKED, what);
+    } catch {}
+    track(`beta-ask: ${what}`);
+  };
+  let asked = true;
+  try {
+    asked = !!localStorage.getItem(BETA_ASKED);
+  } catch {}
+  if (!NATIVE && deviceKind === "Android" && !asked && days() >= 3) {
+    $("beta-card").hidden = false;
+    setTimeout(() => track("beta-ask: shown"), 0); // (once the page's script has run through: counting isn't ready before)
+  }
+  $("beta-yes").onclick = () => answered("yes"); // (the link opens their mail app)
+  $("beta-no").onclick = () => answered("no");
+}
 let installPrompt = null;
 function showInstallCard() {
   if (installed() || snoozed()) return;
