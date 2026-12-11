@@ -579,3 +579,5 @@ body.big .follow { margin-top: 0; }
 .get-app .store[hidden] { display: none; }
 .get-app .muted { flex: 1 1 14rem; font-size: 0.9rem; }
 .get-app .muted a { color: var(--accent); }
+.get-app .store.soon { flex-direction: column; align-items: center; gap: 2px; line-height: 1.2; font-size: 0.8rem; color: var(--muted); }
+.get-app .store.soon img { filter: grayscale(1); opacity: 0.4; }

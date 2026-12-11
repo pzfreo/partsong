@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 const [dir, file = new URL("../stores.json", import.meta.url)] = process.argv.slice(2);
 if (!dir) throw new Error("usage: stores.mjs <site-dir> [stores.json]");
-const { play, appStoreId, why } = JSON.parse(readFileSync(file, "utf8"));
+const { play, appStoreId, appStoreSoon, why } = JSON.parse(readFileSync(file, "utf8"));
 if (!play && !appStoreId) {
   console.log("stores: no listing set, nothing added");
   process.exit(0);
@@ -19,7 +19,9 @@ const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g
 // (data-for: on a phone, app.js hides the other kind's; a tap is counted, by the counter's own data-goatcounter-click)
 const playLink = play && `<a class="store" data-for="Android" data-goatcounter-click="store-link (Android)" href="${esc(play)}" target="_blank" rel="noopener"><img src="store-google-play.png" alt="Get it on Google Play" width="155" height="60"></a>`;
 const appStoreLink = appStoreId && `<a class="store" data-for="iPhone" data-goatcounter-click="store-link (iPhone)" href="https://apps.apple.com/app/id${esc(appStoreId)}" target="_blank" rel="noopener"><img src="store-app-store.svg" alt="Download on the App Store" width="120" height="40"></a>`;
-const links = [playLink, appStoreLink].filter(Boolean).join(" ");
+// (not there yet: its badge greyed, and saying so; not a link)
+const soon = !appStoreId && appStoreSoon && `<span class="store soon" data-for="iPhone"><img src="store-app-store.svg" alt="The iPhone app:" width="120" height="40"><span>Coming soon</span></span>`;
+const links = [playLink, appStoreLink, soon].filter(Boolean).join(" ");
 const line = `<p class="get-app">${links}${why ? ` <span class="muted">${esc(why)} <a href="get-partsong.html">Which should I use?</a></span>` : ""}</p>\n`;
 // get-partsong.html says what there is: its "coming soon" lines give way to the links.
 const filled = (text, name, html) => text.replace(new RegExp(`<!-- stores:${name} -->[\\s\\S]*?<!-- /stores:${name} -->`), html);
@@ -53,8 +55,8 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
   writeFileSync(path, text);
   pages++;
 }
-// app.js knows too: on an Android phone it offers the Play app, not installing
-// the site (a computer still can); on a phone it shows only that phone's link.
+// app.js knows too: with a Play listing it no longer offers to install the
+// site; and on a phone it shows only that phone's link.
 {
   const path = join(dir, "app.js");
   const text = readFileSync(path, "utf8");

@@ -504,14 +504,15 @@ const snoozed = () => {
 };
 // The app counts its own installs: its first opening on this phone, and its
 // first under each new build (an update).
+// (Once the page's script has run through: counting isn't ready before that,
+// and the first try at this, in build 44, failed without a word.)
 if (NATIVE) {
-  try {
+  setTimeout(() => {
     const had = localStorage.getItem("partsong.appBuild");
-    if (had !== VERSION) {
-      localStorage.setItem("partsong.appBuild", VERSION);
-      track(`${had ? "update" : "install"} (${deviceKind} ${SHOWN_VERSION})`);
-    }
-  } catch {}
+    if (had === VERSION) return;
+    track(`${had ? "update" : "install"} (${deviceKind} ${SHOWN_VERSION})`);
+    localStorage.setItem("partsong.appBuild", VERSION);
+  }, 0);
 }
 // Where the apps are, once they're listed (scripts/stores.mjs fills this in on a built site).
 const STORES = { play: "", appStore: "" };
@@ -523,7 +524,7 @@ for (const link of document.querySelectorAll(".get-app [data-for]")) {
 let installPrompt = null;
 function showInstallCard() {
   if (installed() || snoozed()) return;
-  if (deviceKind === "Android" && STORES.play) return; // (the Play app is offered there instead)
+  if (STORES.play) return; // (not offered now there are apps: the stores' links are, instead)
   $("install-card").hidden = false;
 }
 // Chrome/Edge (Android, desktop): use the browser's own install prompt.
@@ -4397,7 +4398,7 @@ async function renderRead() {
   }
 }
 
-if ("serviceWorker" in navigator && location.hostname !== "localhost") {
+if ("serviceWorker" in navigator && location.hostname !== "localhost" && !NATIVE) { // (the app has none: its files are in it)
   // Some browsers refuse (seen: Android, "Rejected"; an in-app browser or a
   // private mode). Partsong works without it, only not offline: counted, not shown.
   navigator.serviceWorker.register("sw.js").catch((e) => track(`no-service-worker (${deviceTag}): ${failureReason(e)}`));
