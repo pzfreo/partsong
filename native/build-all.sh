@@ -7,6 +7,7 @@
 #   native/build-all.sh --bump     the same as a new build (BUILD goes up by one)
 #   --no-site                      don't touch the test site
 #   --no-smoke                     don't try the apps
+#   --site-only                    only the test site, from this code (the apps there stay as they are)
 #   --aab                          also the signed bundle for Google Play (out/partsong-N.aab)
 #
 # Needs: JDK 17, the Android SDK and NDK, Xcode with a booted simulator,
@@ -15,13 +16,14 @@
 # models and libraries between builds; default ~/.cache/partsong-test-site).
 set -e
 cd "$(dirname "$0")"
-BUMP= SITE=1 SMOKE=1 AAB=
+BUMP= SITE=1 SMOKE=1 AAB= APPS=1
 for a in "$@"; do
   case $a in
     --bump) BUMP=1 ;;
     --no-site) SITE= ;;
     --no-smoke) SMOKE= ;;
     --aab) AAB=1 ;;
+    --site-only) APPS= SMOKE= ;;
     *) echo "unknown: $a"; exit 2 ;;
   esac
 done
@@ -39,6 +41,7 @@ BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
 KEYS=${PARTSONG_KEYS:-$HOME/keys}
 mkdir -p out
 
+if [ -n "$APPS" ]; then
 echo "== Android =="
 rm -f app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk # (so a build that fails can't pass off the last one)
 # The stores' numbers, from the same place as the name (app/stamp.sh).
@@ -64,6 +67,8 @@ rm -rf app/src-tauri/gen/apple/build/arm64-sim/Partsong.app
 (cd app/src-tauri && cargo tauri ios build --target aarch64-sim --config "$CODE" 2>&1 | grep -E "^error|error\[|Finished 1" -A2)
 [ -d app/src-tauri/gen/apple/build/arm64-sim/Partsong.app ] || { echo "the iPhone build failed"; exit 1; }
 
+fi
+
 if [ -n "$SMOKE" ]; then
   echo "== trying the apps =="
   python3 smoke/android.py "$NAME" out/partsong-0.1.0.apk
@@ -80,13 +85,15 @@ if [ -n "$SITE" ]; then
   node ../scripts/stamp-version.mjs "$T" "$NAME" > /dev/null
   # One Android app there, under this build's number (a new name each time:
   # a phone's download of the old name would otherwise be offered again).
-  find "$T" -maxdepth 1 -name "partsong-*.apk" -delete
-  cp out/partsong-0.1.0.apk "$T/partsong-$N.apk"
+  if [ -n "$APPS" ]; then
+    find "$T" -maxdepth 1 -name "partsong-*.apk" -delete
+    cp out/partsong-0.1.0.apk "$T/partsong-$N.apk"
+  fi
   (cd "$T" && vercel deploy --prod --yes --project partsong-test > /dev/null 2>&1) || { echo "the deploy failed"; exit 1; }
   sleep 5
   curl -s "https://partsong-test.vercel.app/index.html?$(date +%s)" | grep -q "app.js?v=$NAME" || { echo "the test site isn't $NAME"; exit 1; }
-  [ "$(curl -s "https://partsong-test.vercel.app/partsong-$N.apk" | shasum | cut -d' ' -f1)" = "$(shasum out/partsong-0.1.0.apk | cut -d' ' -f1)" ] || { echo "the app on the test site isn't this build"; exit 1; }
+  [ -z "$APPS" ] || [ "$(curl -s "https://partsong-test.vercel.app/partsong-$N.apk" | shasum | cut -d' ' -f1)" = "$(shasum out/partsong-0.1.0.apk | cut -d' ' -f1)" ] || { echo "the app on the test site isn't this build"; exit 1; }
   echo "test site: https://partsong-test.vercel.app ($NAME)"
-  echo "Android:   https://partsong-test.vercel.app/partsong-$N.apk"
+  [ -z "$APPS" ] || echo "Android:   https://partsong-test.vercel.app/partsong-$N.apk"
 fi
 echo "== done: $NAME =="

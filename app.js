@@ -4072,6 +4072,25 @@ for (const q of document.querySelectorAll(".q")) {
 // (a slider let go), not for every step of a drag.
 $("panel").addEventListener("input", () => current && updateAudioButton(false));
 $("panel").addEventListener("change", () => current && updateAudioButton());
+// What gets used on the practice screen, each counted once per opening of a
+// score: which sheets are opened, and whether the tempo, the mix, the bars or
+// the part were changed (and the part how: marked, or from the list).
+const usedHere = new Set();
+function used(what) {
+  const key = `${current?.id}:${what}`;
+  if (usedHere.has(key)) return;
+  usedHere.add(key);
+  track(`practice: ${what}`);
+}
+for (const chip of document.querySelectorAll(".chip")) chip.addEventListener("click", () => !$("panel").hidden && used(`${chip.dataset.open} sheet`));
+$("panel").addEventListener("change", (e) => {
+  if (e.target.id === "tempo") used("tempo changed");
+  else if (e.target.name === "mine") used("part from the list");
+  else if (e.target.closest('[data-pane="mix"]')) used("mix changed");
+  else if (e.target.closest('[data-pane="loop"]')) used("bars set");
+});
+for (const id of ["tempo-down", "tempo-up"]) $(id).addEventListener("click", () => used("tempo changed"));
+$("markup-done").addEventListener("click", () => used("part marked"));
 $("panel-close").onclick = () => setPanel(false);
 $("panel-backdrop").onclick = () => setPanel(false);
 
