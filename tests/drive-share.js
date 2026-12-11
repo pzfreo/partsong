@@ -23,13 +23,13 @@ const setPhone = (on) => Object.defineProperty(navigator, "userAgentData", { val
 setPhone(true);
 navigator.canShare = () => true;
 navigator.share = async ({ files }) => { shared = files[0]; };
-const sendPdf = async () => (await waitFor(() => [...$("share-status").querySelectorAll("button")].find((x) => x.textContent === "Send as a PDF instead"), 60000, "PDF choice")).click();
+const sendPdf = async () => (await waitFor(() => [...$("panel-share-status").querySelectorAll("button")].find((x) => x.textContent === "Send as a PDF instead"), 60000, "PDF choice")).click();
 $("settings").click(); await sleep(300);
-$("share").click();
+$("share-score").click();
 await sendPdf();
 await waitFor(() => shared, 60000, "share");
 r.file = { name: shared.name, type: shared.type, mb: +(shared.size / 1e6).toFixed(1) };
-r.status = await waitFor(() => $("share-status").textContent, 5000, "status");
+r.status = await waitFor(() => $("panel-share-status").textContent, 5000, "status");
 // Opened outside the app it's a PDF of the page photos plus a page saying how
 // to open it in Partsong.
 const { pdfPages } = await import("/pdf-pages.js");
@@ -43,7 +43,7 @@ setPhone(false);
 navigator.canShare = () => true;
 const origClick = HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click = function () { if (this.download) downloaded = this.download; else origClick.call(this); };
-$("share").click();
+$("share-score").click();
 await sendPdf();
 await waitFor(() => downloaded, 60000, "download");
 r.downloadName = downloaded;

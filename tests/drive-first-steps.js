@@ -31,7 +31,7 @@ $("camera").files = dt.files;
 $("camera").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 20000, "photo added");
 $("recognise").click();
-await sleep(500);
+await sleep(1700); // (a second tap within 1.5 s is taken as a slip, not Stop)
 const reading = $("recognise").textContent;
 $("recognise").click(); // stop
 await waitFor(() => $("recognise").textContent === "Read music", 10000, "stopped");

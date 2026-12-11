@@ -42,5 +42,5 @@ const r = {
   shown: [...document.querySelectorAll("#lines li .pick")].map((l) => l.textContent.replace(/\s+/g, " ").trim()).join(" | "),
 };
 r.ok = r.labels === "Part 1 Soprano,Part 2 Alto,Part 3 Tenor,Part 4 Bass" && r.by === "voice" && !r.doubt && r.oldLines === 8 && r.altoBar1 === "F4 F4 F4 C4" && r.altoBar23 === "D4 D4" &&
-  r.page2Top === "Soprano+Alto" && r.layout === 4 && r.mine === "Part 2";
+  r.page2Top === "Soprano+Alto" && r.layout === 5 && r.mine === "Part 2";
 window.result = r;

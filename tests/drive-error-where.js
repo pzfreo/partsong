@@ -5,7 +5,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => document.getElementById(id);
 await sleep(500);
 for (const id of ["others", "tempo"]) { $(id).dispatchEvent(new Event("input")); $(id).dispatchEvent(new Event("change")); }
-$("share").click(); $("share-score").click();
+$("share-score").click(); $("share-score").click();
 await sleep(300);
 const before = events.filter((p) => p.startsWith("error"));
 // The lock switch with no score open still throws (nothing calls it then): an

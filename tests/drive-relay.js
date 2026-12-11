@@ -19,7 +19,7 @@ let shared;
 Object.defineProperty(navigator, "userAgentData", { value: { mobile: true }, configurable: true });
 navigator.canShare = () => true;
 navigator.share = async (data) => { shared = data; };
-const share = async (button = "share", statusId = "share-status") => {
+const share = async (button = "share-score", statusId = "panel-share-status") => {
   shared = null;
   $("new-scan").click(); history.back(); await sleep(400);
   await waitFor(() => document.querySelector('#library li[data-id="rel-1"] button'), 5000, "library").then((b) => b.click());
@@ -101,10 +101,10 @@ shared = null;
 $("new-scan").click(); history.back(); await sleep(400);
 await waitFor(() => document.querySelector('#library li[data-id="rel-1"] button'), 5000, "library").then((b) => b.click());
 await sleep(500);
-$("share").click();
-const offered = await sendPdf("share-status");
+$("share-score").click();
+const offered = await sendPdf("panel-share-status");
 await waitFor(() => shared, 30000, "PDF shared");
-r.relayDown = { offered, status: await waitFor(() => $("share-status").textContent, 5000, "status"), text: shared.text ?? null, file: shared.files[0].name, pdfHasLink: await pdfHasLink(shared.files[0]) };
+r.relayDown = { offered, status: await waitFor(() => $("panel-share-status").textContent, 5000, "status"), text: shared.text ?? null, file: shared.files[0].name, pdfHasLink: await pdfHasLink(shared.files[0]) };
 
 // 6. The same on a computer, from Send a link in the panel: the reason and
 // the choice under the button; the PDF is downloaded.
@@ -126,8 +126,8 @@ Object.defineProperty(navigator, "userAgentData", { value: { mobile: true }, con
 $("tempo").value = 120; $("tempo").dispatchEvent(new Event("input", { bubbles: true })); $("tempo").dispatchEvent(new Event("change", { bubbles: true })); await sleep(600);
 $("panel-close").click(); await sleep(200);
 shared = null;
-$("share").click();
-const retry = await waitFor(() => [...$("share-status").querySelectorAll("button")].find((x) => x.textContent === "Try again"), 90000, "Try again");
+$("share-score").click();
+const retry = await waitFor(() => [...$("panel-share-status").querySelectorAll("button")].find((x) => x.textContent === "Try again"), 90000, "Try again");
 localStorage.setItem("partsong.relay", "http://localhost:8787");
 retry.click();
 await waitFor(() => shared, 90000, "link shared");

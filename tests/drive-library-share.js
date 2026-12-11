@@ -30,15 +30,19 @@ Object.defineProperty(navigator, "userAgentData", { value: { mobile: true }, con
 navigator.canShare = () => true;
 navigator.share = async ({ files }) => { calls++; if (calls === 1) throw new DOMException("no activation", "NotAllowedError"); shared.push(files[0]); };
 const statuses = [];
-const obs = new MutationObserver(() => statuses.push($("library-status").textContent));
-obs.observe($("library-status"), { childList: true, characterData: true, subtree: true });
-const pdfChoice = () => [...$("library-status").querySelectorAll("button")].find((x) => x.textContent === "Send as a PDF instead");
+const obs = new MutationObserver(() => statuses.push($("panel-share-status").textContent));
+obs.observe($("panel-share-status"), { childList: true, characterData: true, subtree: true });
+const pdfChoice = () => [...$("panel-share-status").querySelectorAll("button")].find((x) => x.textContent === "Send as a PDF instead");
+// The row's Share opens the score on its Share sheet: the same choices as everywhere.
 btn.click();
+await waitFor(() => !$("panel").hidden && !$("share-score").closest(".pane-off"), 10000, "share sheet");
+r.opensShareSheet = true;
+$("share-score").click();
 (await waitFor(pdfChoice, 30000, "PDF choice")).click();
-await waitFor(() => /Ready to share: tap again/.test($("library-status").textContent), 30000, "retry prompt");
+await waitFor(() => /Ready to share: tap again/.test($("panel-share-status").textContent), 30000, "retry prompt");
 pdfChoice().click();
 await waitFor(() => shared.length, 10000, "shared");
 r.statuses = [...new Set(statuses.filter(Boolean))];
 r.file = shared[0].name;
-r.stayedOnHome = !$("home").hidden;
+r.openedTheScore = !$("practice").hidden; // (the row's Share opens the score on its Share sheet)
 window.result = r;

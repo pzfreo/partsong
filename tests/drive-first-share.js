@@ -37,7 +37,7 @@ const shareOne = async () => {
   $("new-scan").click(); history.back(); await sleep(400);
   await waitFor(() => document.querySelector(`#library li[data-id="${id}"] button`), 5000, "library").then((b) => b.click());
   await waitFor(() => !$("practice").hidden, 20000, "practice");
-  $("share").click();
+  $("share-score").click();
   await waitFor(() => shared > before, 30000, "shared");
   await sleep(300);
   return events.filter((p) => p.startsWith("first-share"));
