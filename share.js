@@ -75,7 +75,7 @@ async function pdfFile(entry, photos) {
     readBy: entry.readBy,
     sharedBy: { version: SHOWN_VERSION, browser: navigator.userAgent, at: Date.now() },
   };
-  const appUrl = new URL("./", location.href).href;
+  const appUrl = appBase();
   const app = appUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
   const pages = `${entry.pages.length} page${entry.pages.length === 1 ? "" : "s"}`;
   const lines = [
@@ -162,6 +162,9 @@ async function pdfFile(entry, photos) {
 // Tapping the link brings the whole score to Safari, Chrome or the installed
 // app alike. If the upload fails, the PDF is shared instead.
 
+// Where a shared score's link and file point: this page's folder; from the
+// native app (native/), whose pages have no address of their own, the site.
+const appBase = () => (window.PartsongNativeReader ? "https://partsong.app/" : new URL("./", location.href).href);
 const RELAY_MAGIC = "PSR1";
 const RELAY_WAIT = 60000; // ms before an upload or fetch counts as failed (at least)
 const RELAY_MAX = 40e6; // the relay's limit (relay/index.js)
@@ -212,7 +215,7 @@ export async function shareableScore(entry) {
   const file = await scoreFile(entry);
   const id = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const raw = crypto.getRandomValues(new Uint8Array(32));
-  const link = `${new URL("./", location.href).href}#s=${id}.${b64url(raw)}`;
+  const link = `${appBase()}#s=${id}.${b64url(raw)}`;
   const mb = Math.max(1, Math.round(file.size / 1e6));
   try {
     const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);

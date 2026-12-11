@@ -17,7 +17,7 @@
       <video:title>How to learn your choir part with Partsong</video:title>
       <video:description>An 84-second walkthrough: open a score, check the lines of music, pick your part, turn the other parts down, slow it down, and share it with your choir. Free on iPhone, Android and desktop.</video:description>
       <video:content_loc>https://partsong.app/video/partsong-getting-started.mp4</video:content_loc>
-      <video:duration>84</video:duration>
+      <video:duration>89</video:duration>
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
@@ -28,7 +28,7 @@
       <video:title>Difficult choir scores in Partsong: fixing the lines of music and marking your part</video:title>
       <video:description>A walkthrough on a score that changes layout: remove and add the red lines that mark each line of music, then mark your part on the music, including the lower voice on a shared staff.</video:description>
       <video:content_loc>https://partsong.app/video/partsong-difficult-scores.mp4</video:content_loc>
-      <video:duration>106</video:duration>
+      <video:duration>108</video:duration>
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
@@ -36,6 +36,7 @@
   <url><loc>https://partsong.app/cpdl.html</loc></url>
   <url><loc>https://partsong.app/help.html</loc></url>
   <url><loc>https://partsong.app/faq.html</loc></url>
+  <url><loc>https://partsong.app/get-partsong.html</loc></url>
   <url><loc>https://partsong.app/whats-new.html</loc></url>
   <url><loc>https://partsong.app/privacy.html</loc></url>
   <url><loc>https://partsong.app/terms.html</loc></url>

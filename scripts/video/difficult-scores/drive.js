@@ -1,4 +1,4 @@
-// Difficult scores: fixing the red lines (systems) and marking your part, on
+// Difficult scores: fixing the green lines (systems) and marking your part, on
 // score.ly (In the Bleak Midwinter laid out to trip Partsong up: verse 1 on
 // four staves with one system's bracket hidden, so it's split; verse 4 on two
 // staves with two systems close, so they're merged). Positions are fractions of
@@ -25,13 +25,13 @@ rec(false);
 window.scrollTo({ top: $("systems-check").getBoundingClientRect().top + scrollY - 60, behavior: "instant" });
 await sleep(1500);
 rec(true);
-await vo("systems", "Red lines mark where each line of music ends.", "", "top");
-await voStart("remove", "Here it split one line of music in two:", "tap the red line to remove it.", "top");
+await vo("systems", "Green lines mark where each line of music ends.", "", "top");
+await voStart("remove", "Here it split one line of music in two:", "tap the green line to remove it.", "top");
 await sleep(600);
 await tapPage("#check-list", 0, 0.35, 432 / 990, 2.2);
 await sleep(1200);
 await voWait();
-await voStart("add", "Here two lines of music run together:", "tap between them to add a red line.", "top");
+await voStart("add", "Here two lines of music run together:", "tap between them to add a green line.", "top");
 await sleep(600);
 await tapPage("#check-list", 1, 0.35, 304 / 990, 2.2);
 await sleep(1200);
@@ -48,12 +48,12 @@ await hush();
 // The panel opens by itself after a first reading: close it, to show where it's opened from.
 if (!$("panel").hidden) { $("panel-close").click(); await sleep(800); }
 rec(true);
-await voStart("settings", "To choose your part:", "tap the settings button.", "top");
+await voStart("settings", "To choose your part:", "tap the Part tab.", "top");
 await sleep(600);
-await tap($("settings"));
+await tap($("chip-part"));
 await sleep(1000);
 await voWait();
-into($("lines")); await sleep(800);
+await sleep(800); // (Mark your part on the music is at the top of the Part sheet: no scrolling to it)
 await voStart("parts", "If the list doesn't make sense,", "or to fine-tune it: mark your part on the music.", "top");
 // The tap once the voiceover has said "mark your part on the music".
 await voWait();

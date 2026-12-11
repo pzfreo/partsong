@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""The Android app in the emulator: installs the build, reads the sample and
+tries the practice screen, finding each thing to tap by its words on the screen
+(uiautomator), not by where it was last time. Passes if every step is found.
+Usage: smoke/android.py <build name> <apk> [avd, default partsong_test]"""
+import os, re, subprocess, sys, time
+
+NAME, APK = sys.argv[1], sys.argv[2]
+AVD = sys.argv[3] if len(sys.argv) > 3 else "partsong_test"
+SDK = os.environ.get("ANDROID_HOME", os.path.expanduser("~/Library/Android/sdk"))
+ADB = f"{SDK}/platform-tools/adb"
+
+
+def adb(*args, timeout=60):
+    return subprocess.run([ADB, *args], capture_output=True, text=True, timeout=timeout).stdout
+
+
+def screen():
+    """What's on the screen: (words, left, top, right, bottom) for each thing with words."""
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    found = []
+    for node in re.findall(r"<node [^>]*>", adb("shell", "cat", "/sdcard/ui.xml")):
+        words = re.search(r' text="([^"]*)"', node).group(1) or re.search(r'content-desc="([^"]*)"', node).group(1)
+        box = [int(n) for n in re.findall(r"\d+", re.search(r'bounds="([^"]*)"', node).group(1))]
+        if words.strip():
+            found.append((words.replace("&#10;", " ").replace("&amp;", "&"), *box))
+    return found
+
+
+def find(pattern, wait=30):
+    """The first thing whose words match, waiting for it."""
+    end = time.time() + wait
+    while True:
+        for thing in screen():
+            if re.search(pattern, thing[0]) and thing[3] - thing[1] < 1080:
+                return thing
+        if time.time() > end:
+            raise SystemExit(f"android: FAILED (nothing on the screen matches {pattern!r})")
+        time.sleep(1)
+
+
+def tap(pattern, wait=30):
+    words, left, top, right, bottom = find(pattern, wait)
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    print(f"android: tapped {words!r}")
+    time.sleep(1.5)
+
+
+started = False
+if "emulator-" not in adb("devices"):
+    subprocess.Popen([f"{SDK}/emulator/emulator", "-avd", AVD, "-no-window", "-no-audio", "-no-snapshot", "-memory", "6144", "-cores", "6"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    started = True
+    adb("wait-for-device", timeout=180)
+    for _ in range(90):
+        if adb("shell", "getprop", "sys.boot_completed").strip() == "1":
+            break
+        time.sleep(2)
+    time.sleep(10)
+try:
+    print("android:", adb("install", "-r", APK, timeout=180).strip().splitlines()[-1])
+    adb("shell", "pm", "clear", "app.partsong")
+    adb("shell", "am", "start", "-n", "app.partsong/.MainActivity")
+    version = find(r"^beta · ", 60)[0]
+    if version != f"beta · {NAME}":
+        raise SystemExit(f"android: FAILED (the app says {version!r}, not build {NAME})")
+    tap(r"^Try a sample$")
+    tap(r"^Read music$", 60)
+    find(r"lines of music in all", 120)
+    tap(r"^Next: read the notes")
+    find(r"^Share\b", 300)  # the practice screen's tabs
+    print("android: read the sample")
+    if any(re.search(r"^Which part do you sing", t[0]) for t in screen()):
+        tap(r"^Close$")
+    for tab, heading in [(r"^\S ?\d+$", r"^Tempo$"), (r"^Mix$", r"^Other parts"), (r"^Bars$", r"^Bars to practise$"), (r"^Share$", r"^Send a link to another singer$"), (r"^Part \d|^Your part$", r"^Read again$")]:
+        tap(tab)
+        find(heading, 10)
+    find(r"^Report a problem$", 10)
+    tap(r"^Close$")
+    tap(r"^Play$")
+    find(r"^Pause$", 20)
+    tap(r"^Pause$")
+    print(f"android: passed ({NAME})")
+finally:
+    adb("shell", "am", "force-stop", "app.partsong")  # (before the emulator goes: stopping it mid-write once spoiled the app's store)
+    time.sleep(2)
+    if started:
+        adb("emu", "kill")

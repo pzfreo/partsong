@@ -37,12 +37,15 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site
-          cp -r *.html llms.txt f52e18cebc78124fcd0ce6bed3cb1ef1.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png robots.txt sitemap.xml \
+          cp -r *.html llms.txt f52e18cebc78124fcd0ce6bed3cb1ef1.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml \
             omr models lib fonts video _site/
           mkdir -p _site/samples && cp samples/tallis-if-ye-love-me.pdf _site/samples/
       # The version is the number of commits on main: it only ever goes up
       # (v121, v122, ...), and `git rev-list --reverse HEAD | sed -n 121p`
       # gives the commit a version came from.
+      # Nothing until stores.json names a listing.
+      - name: Add where to get the apps
+        run: node scripts/stores.mjs _site
       - name: Stamp the version onto the app's CSS/JS references
         run: node scripts/stamp-version.mjs _site "$(git rev-list --count HEAD)"
       - name: Check every precached app file is in the site

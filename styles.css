@@ -2,13 +2,15 @@
   --bg: #f6f6f3;
   --surface: #ffffff;
   --text: #16181f;
-  --muted: #6b6d75;
+  --muted: #5f6169;
   --border: #e2e2dc;
+  --edge: #868890; /* a control's edge: 3:1 on the background and on white */
+  --system: #0f7b6c; /* where a line of music (system) ends: not coral (yours), not red (delete) */
   --accent: #2b2870;
   --accent-text: #ffffff;
   --header: #2b2870;
   --gold: #ff6a55;
-  --gold-text: #ffffff;
+  --gold-text: #1a0a07;
   --gold-ink: #e2432d; /* coral text on the light background */
   --mine: #ffe5e0;
   --danger: #c0392b;
@@ -22,6 +24,8 @@
     --text: #ece8df;
     --muted: #9d99a6;
     --border: #30344a;
+    --edge: #757a91;
+    --system: #4fd1b5;
     --accent: #b3b0ff;
     --accent-text: #12141c;
     --header: #24215c;
@@ -40,6 +44,8 @@
   --text: #ece8df;
   --muted: #9d99a6;
   --border: #30344a;
+    --edge: #757a91;
+    --system: #4fd1b5;
   --accent: #b3b0ff;
   --accent-text: #12141c;
   --header: #24215c;
@@ -69,7 +75,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.45 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 100%/1.45 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 header {
   position: sticky;
@@ -101,7 +107,7 @@ button, .button {
   justify-content: center;
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
@@ -111,7 +117,7 @@ button, .button {
   transition: transform 0.1s ease;
 }
 button:active:not(:disabled), .button:active { transform: scale(0.97); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled { opacity: 0.55; cursor: default; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .danger { color: var(--danger); margin-top: 32px; }
 .wide { width: 100%; margin-top: 16px; }
@@ -133,7 +139,7 @@ a.button { text-decoration: none; color: inherit; }
 #intro-more { margin: 10px 0 0; font-size: 0.98rem; }
 
 .library { list-style: none; padding: 0; margin: 0; }
-.library-search { width: 100%; min-height: 44px; margin: 0 0 12px; padding: 0 14px; font: inherit; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
+.library-search { width: 100%; min-height: 44px; margin: 0 0 12px; padding: 0 14px; font: inherit; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); color: var(--text); }
 .library li { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .library li > button:first-child { border: 0; box-shadow: var(--shadow); min-height: 64px; flex: 1; min-width: 0; gap: 12px; justify-content: flex-start; padding-left: 8px; text-align: left; }
 .library .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -152,7 +158,7 @@ a.button { text-decoration: none; color: inherit; }
 .pages .num { position: absolute; bottom: 4px; left: 4px; background: var(--surface); border-radius: 6px; padding: 0 6px; font-size: 0.8rem; }
 
 .name-field { display: grid; gap: 4px; margin-top: 16px; font-size: 0.95rem; }
-.name-field input { min-height: 44px; font: inherit; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.name-field input { min-height: 44px; font: inherit; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); }
 .status { margin-top: 16px; white-space: pre-line; }
 .discard { margin-top: 24px; color: var(--muted); }
 .status progress { width: 100%; height: 8px; }
@@ -209,24 +215,29 @@ a.button { text-decoration: none; color: inherit; }
 .check-row p { flex: 1 1 12em; }
 .check-keep, .markup-bar p.check-keep { background: var(--surface); border-left: 4px solid var(--gold); border-radius: 6px; padding: 6px 10px; font-size: 0.88rem; }
 .check-keep[hidden], .markup-bar p.check-keep[hidden] { display: none; }
+#read-away-ask { display: block; margin: 8px 0 4px; }
 .markup-bar button { flex: 1; }
 .markup-bar button.link { flex: 0 0 auto; }
 /* The current-bar highlight would look like part of the marking. */
 body.marking .photo-list .bar { display: none; }
 body.marking .transport { display: none; }
-select { min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+select { min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); }
 .open-musicxml { margin: 10px 0 0; }
 .open-musicxml .link { cursor: pointer; }
 .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font-weight: 400; }
 .photo-list .mark { fill: var(--gold); fill-opacity: 0.16; stroke: var(--gold); stroke-opacity: 0.6; stroke-width: 4; }
 /* Check and fix systems: red where a system ends, dotted between the staves of one. */
-.photo-list .fix-split { stroke: #e2432d; stroke-width: 12; stroke-linecap: round; }
+.photo-list .fix-split { stroke: #0f7b6c; stroke-width: 12; stroke-linecap: round; }
+.photo-list .fix-bracket { stroke: #0f7b6c; stroke-linecap: round; }
 .photo-list .fix-gap { stroke: #2b2870; stroke-opacity: 0.45; stroke-width: 5; stroke-dasharray: 14 14; }
 .parts-doubt { border: 1px solid var(--border); border-left: 4px solid var(--gold); border-radius: 10px; padding: 12px 14px; background: var(--surface); }
 .parts-doubt p { margin: 0 0 8px; }
 .parts-doubt .doubt-title { font-weight: 700; margin-bottom: 6px; }
 .parts-doubt .doubt-step { font-weight: 600; margin: 6px 0 4px; }
 .parts-doubt button { width: 100%; margin-bottom: 8px; }
+.photo-list .unmarked-next { fill: none; stroke: #2b2870; stroke-width: 5; stroke-dasharray: 16 12; }
+.markup-bar p.markup-count { font-size: 0.88rem; }
+.markup-bar p.markup-count:empty { display: none; }
 .photo-list .mark-label { fill: #a8690f; font-family: "Plus Jakarta Sans", system-ui, sans-serif; font-weight: 700; }
 .lines { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .lines li {
@@ -249,16 +260,16 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 .controls label { display: grid; gap: 4px; font-size: 0.95rem; }
 .controls input[type="range"] { width: 100%; accent-color: var(--accent); }
 .bars { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
-.bars input[type="number"] { width: 72px; min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.bars input[type="number"] { width: 72px; min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); }
 .bars .check, .repeats .check { display: flex; align-items: center; gap: 6px; min-height: 40px; }
 .repeats { margin-top: 12px; }
 .repeats ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .repeats li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.95rem; }
-.repeats input[type="number"] { width: 72px; min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.repeats input[type="number"] { width: 72px; min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); }
 
 /* Practice screen: music fills the page; transport is fixed at the bottom and
    the detailed controls slide up above it. */
-:root { --transport-h: calc(72px + env(safe-area-inset-bottom)); }
+:root { --transport-h: calc(120px + env(safe-area-inset-bottom)); }
 #practice { padding-bottom: var(--transport-h); }
 .transport {
   position: fixed;
@@ -268,13 +279,37 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   z-index: 3;
   height: var(--transport-h);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
   padding: 0 12px env(safe-area-inset-bottom);
   background: var(--bg);
-  border-top: 1px solid var(--border);
 }
+.transport-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+/* What a singer changes while practising, a tap from the music: each chip
+   opens its own short sheet, and says what is set. */
+/* Tabs for the sheet above them: a band of five, and the open one takes the
+   sheet's colour and hangs from it, with a coral foot. */
+.chips { display: flex; gap: 0; margin: 0 -12px; padding: 0 4px; background: color-mix(in srgb, var(--text) 11%, var(--bg)); border-top: 1px solid var(--edge); }
+.chip { flex: 1 1 auto; min-width: 0; min-height: 42px; padding: 0 4px; margin: 0 2px 4px; border: 0; border-radius: 0 0 12px 12px; background: none; color: var(--text); font-size: 0.88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Each says it opens: a small arrow up, down on the one that's open; and a line between neighbours. */
+.chip::after { content: ""; display: inline-block; width: 0; height: 0; margin-left: 5px; vertical-align: 0.12em; border: 4px solid transparent; border-top: 0; border-bottom: 5px solid currentColor; opacity: 0.6; }
+.chip[aria-expanded="true"]::after { border-bottom: 0; border-top: 5px solid currentColor; opacity: 1; }
+.chip + .chip:not([aria-expanded="true"]) { box-shadow: -3px 0 0 -2px var(--edge); }
+.chip[aria-expanded="true"] { margin-top: -1px; background: var(--bg); color: var(--accent); font-weight: 800; border: 1px solid var(--edge); border-top: 0; box-shadow: inset 0 -4px 0 var(--gold); }
+/* (the dots, from before the tabs: kept for the tests that open the sheet by them) */
+#settings { display: none; }
+/* (a loop, or a part of the piece, is set) */
+.chip.set { text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 3px; text-underline-offset: 5px; }
+/* The sheet shows the one thing asked for (app.js, setPanel). */
+.panel .pane-off { display: none !important; }
+.panel[data-pane] h2 { margin-top: 0; }
+.panel[data-pane] .controls { margin-top: 0; }
+.tempo-row { display: flex; align-items: center; gap: 12px; }
+.tempo-row label { flex: 1; text-align: center; }
+.tempo-row output { font-size: 1.6rem; font-weight: 700; }
+.step { flex: none; font-size: 1.5rem; line-height: 1; }
+.whole-row { margin: 0; }
 .icon-round { width: 50px; height: 50px; min-height: 0; padding: 0; border-radius: 50%; }
 .icon-round svg { width: 26px; height: 26px; fill: currentColor; }
 #play { width: 60px; height: 60px; background: var(--gold); border-color: var(--gold); color: var(--gold-text); box-shadow: 0 4px 14px color-mix(in srgb, var(--gold) 45%, transparent); }
@@ -291,6 +326,7 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   z-index: 2;
   max-height: min(70vh, calc(100vh - var(--transport-h) - 64px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 16px 16px;
   background: var(--bg);
   border-top: 1px solid var(--border);
@@ -317,18 +353,33 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   cursor: grab;
 }
 .grab { width: 44px; height: 5px; border-radius: 3px; background: var(--border); }
-.panel-close { position: absolute; right: 12px; min-height: 34px; padding: 0 14px; font-weight: 600; color: var(--accent); }
+/* One handle to put the sheet away: tap it, or drag it down. */
+.panel-close { width: 72px; min-height: 30px; height: 30px; padding: 0; border-radius: 15px; border: 0; background: color-mix(in srgb, var(--text) 11%, var(--bg)); color: var(--accent); display: flex; align-items: center; justify-content: center; touch-action: none; }
+.panel-close svg { width: 24px; height: 24px; }
+.panel-close::after { content: ""; position: absolute; inset: 0 25%; } /* (the tap: the middle half of the bar) */
+/* The music behind a dimmed sheet stays put while the sheet scrolls. */
+html.sheet-over { overflow: hidden; }
 .panel-backdrop { position: fixed; inset: 0; z-index: 1; background: rgb(0 0 0 / 0.18); }
+.panel-backdrop.clear { background: transparent; }
 .error-toast { position: fixed; top: 64px; left: 12px; right: 12px; z-index: 10; padding: 10px 14px; border-radius: 10px; background: var(--danger); color: #fff; font-size: 0.9rem; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
 .title-row { display: flex; align-items: center; gap: 4px; }
+/* In the bar at the top while a score is open (app.js, show). */
+header .title-row { display: none; flex: 1; min-width: 0; }
+header.on-score .title-row { display: flex; }
+header.on-score h1, header.on-score .header-version { display: none; }
+header .title-wrap { color: rgb(255 255 255 / 0.7); }
+header .title-input { font-size: 1.15rem; padding: 4px 6px; color: #ffffff; border-bottom-color: rgb(255 255 255 / 0.45); }
+header .title-input:focus { color: var(--text); }
+header .share-btn { color: #ffffff; }
 .title-row .title-wrap { flex: 1; min-width: 0; }
 .share-btn { flex: none; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--accent); }
 .report-link { margin: 32px auto 8px; text-align: center; }
+.panel[data-pane] .report-link { margin-top: 18px; font-size: 0.9rem; }
 .report-overlay { position: fixed; inset: 0; z-index: 9; display: flex; align-items: flex-start; justify-content: center; padding: 72px 12px 12px; background: rgb(0 0 0 / 0.3); overflow-y: auto; }
 .report-card { width: 100%; max-width: 560px; padding: 16px; border-radius: 14px; background: var(--bg); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
 .report-card h2 { margin: 0 0 12px; }
 .report-card label { display: block; margin-bottom: 6px; }
-.report-card textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); resize: vertical; }
+.report-card textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); resize: vertical; }
 .report-card .report-include { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; }
 .report-card details { margin: 12px 0; }
 .report-card pre { max-height: 30vh; overflow: auto; padding: 8px; border-radius: 8px; background: var(--surface); font-size: 0.75rem; white-space: pre-wrap; word-break: break-word; }
@@ -395,10 +446,23 @@ header a.icon-btn { color: inherit; text-decoration: none; display: inline-flex;
 .danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .share-btn svg { width: 24px; height: 24px; fill: currentColor; }
 .share-status { margin: 0 8px; font-size: 0.85rem; }
+/* Something is on its way (a link being made, a recording): the button turns, and its line says so plainly. */
+@keyframes turn { to { transform: rotate(360deg); } }
+button.busy::before, .share-status.working::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 0.5em; vertical-align: -0.15em; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.8s linear infinite; }
+button.busy { opacity: 1; }
+.share-status.working { color: var(--text); font-weight: 600; font-size: 0.95rem; }
 .share-status:empty { display: none; }
 .panel .danger { margin: 24px auto 8px; display: flex; }
 /* Compact panel: explanations behind small "?" buttons. */
 .panel h2 { display: flex; align-items: center; gap: 8px; }
+/* Small round buttons, with room around them that takes the tap too (44px). */
+.q { position: relative; }
+.q::after { content: ""; position: absolute; inset: -8px; }
+.pages .remove::after, .pages .rotate::after { content: ""; position: absolute; inset: -6px -4px -12px; }
+.panel:focus, .report-overlay:focus, .page-zoom:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
 .q { flex: none; box-sizing: border-box; width: 28px; height: 28px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; font-size: 0.85rem; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 .panel-head + h2 { margin-top: 0; }
 .share-status:empty { display: none; }
@@ -437,9 +501,11 @@ details { margin-top: 24px; }
 .photo-list .page { position: relative; }
 .photo-list .page-label { display: none; }
 /* Checking the systems before reading (scan screen). */
-.systems-check { margin-top: 12px; border-left: 4px solid #e2432d; padding-left: 12px; }
+.systems-check { margin-top: 12px; }
 /* Once reading starts (steps 2 and 3), step 1's pages are put away. */
 #scan.reading .step1 { display: none; }
+/* Stop reading, where Read music was: not the main thing to do there. */
+#scan.reading #recognise { background: var(--surface); border-color: var(--edge); color: var(--text); }
 .systems-check[hidden] { display: none; }
 .systems-check > p { margin: 0 0 8px; }
 .systems-check .check-page { margin: 8px 0 0; font-weight: 700; }
@@ -447,7 +513,7 @@ details { margin-top: 24px; }
    room under the last page so the bar doesn't cover it. */
 .systems-check { padding-bottom: 120px; }
 body.fixing .photo-list .page-label { display: block; margin: 0; font-weight: 700; color: var(--text); }
-body.fixing .photo-list .page + .page-label { margin-top: 8px; padding-top: 12px; border-top: 6px solid #e2432d; }
+body.fixing .photo-list .page + .page-label { margin-top: 8px; padding-top: 12px; border-top: 6px solid var(--system); }
 .photo-list img { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--border); }
 .photo-list svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 /* The music is one big tap target: no tap flash, no long-press selection. */
@@ -482,14 +548,37 @@ body.big .follow { margin-top: 0; }
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
     border-top: 0; border-left: 1px solid var(--border);
   }
-  body.big .icon-round { width: 44px; height: 44px; }
-  body.big #play { width: 50px; height: 50px; }
+  /* The tabs too, down the side under the buttons: small, and the open one filled. */
+  body.big .transport { justify-content: center; gap: 4px; overflow-y: auto; }
+  body.big .chips { order: 1; flex-direction: column; align-self: stretch; gap: 2px; margin: 2px 0 0; padding: 4px 3px 0; background: none; border-top: 1px solid var(--border); }
+  body.big .chips .chip { flex: none; min-height: 27px; margin: 0; padding: 0 2px; border: 0; border-radius: 7px; box-shadow: none; font-size: 0.74rem; }
+  body.big .chips .chip::after { display: none; }
+  body.big .chips .chip[aria-expanded="true"] { background: var(--accent); color: var(--accent-text); }
+  body.big .chips .chip.set { text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  body.big .transport-row { display: contents; }
+  body.big .icon-round { width: 42px; height: 42px; }
+  body.big #play { width: 48px; height: 48px; }
   body.big .position { min-width: 0; font-size: 0.85rem; }
   body.big .panel { right: var(--side-w); max-height: calc(100dvh - 32px); }
 }
 /* Six buttons across a narrow phone. */
 @media (max-width: 400px) {
-  .transport { gap: 6px; }
+  .transport-row { gap: 6px; }
+  .chips { padding: 0; }
+  .chip { font-size: 0.8rem; margin: 0 0 4px; padding: 0 2px; }
+  .chip::after { margin-left: 3px; }
   .icon-round { width: 44px; height: 44px; }
   .position { min-width: 52px; }
 }
+
+/* Where to get the apps (scripts/stores.mjs adds the line to a built site). */
+.get-app { margin: 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.get-app .store { display: inline-flex; line-height: 0; }
+.get-app .store img { display: block; }
+.get-app .store[data-for="Android"] { margin: -10px; } /* (its picture has the clear space in it) */
+.get-app .store[hidden] { display: none; }
+.get-app .muted { flex: 1 1 14rem; font-size: 0.9rem; }
+.get-app .muted a { color: var(--accent); }
+.get-app .store.soon { flex-direction: column; align-items: center; gap: 2px; line-height: 1.2; font-size: 0.8rem; color: var(--muted); }
+.get-app .store.soon img { filter: grayscale(1); opacity: 0.4; }
+#beta-yes { color: var(--accent-text); }

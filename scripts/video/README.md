@@ -13,6 +13,10 @@ Each video is a folder here:
 - `drive.js`: what happens on screen. It runs in the page (after `lib.js`),
   taps through the app with a dot where it taps, shows the captions, and marks
   when each voiceover line starts.
+- `vo/`: the voiceover take the video was made with, one clip per line. It was
+  chosen by ear from several (the accent changes from take to take), so it is
+  kept and used again while `lines.json` is unchanged. Change a line and a new
+  take is made: listen to it before publishing, and keep it here.
 - `lines.json`: the voiceover, one line per step, keyed as `drive.js` uses them.
 - `score.ly` (difficult-scores): the score it opens, in LilyPond. It's
   *In the Bleak Midwinter* (Holst, Rossetti; public domain) laid out to trip
@@ -27,8 +31,8 @@ Shared parts:
   stamped site, records, and builds the MP4.
 - `voiceover.py`: the voiceover in OpenAI's `nova` voice with a British
   accent, as one take so the voice stays the same throughout. The take is split
-  into lines with Whisper's word timings. A line the take leaves out (`nova`
-  sometimes stops early) is made on its own. Needs `OPENAI_API_KEY`. Each run
+  into lines with Whisper's word timings. A take that leaves a line out (`nova`
+  sometimes stops early), clips a line or drifts from the accent is refused: run make.sh again. Needs `OPENAI_API_KEY`. Each run
   is a new take, so `make.sh` keeps it in `$OUT/NAME/vo`.
 - `record.mjs`: headless Chrome as a 412×915 phone. It saves screencast frames
   while the drive has `rec(true)`, so waits such as reading are cut.

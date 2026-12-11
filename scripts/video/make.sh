@@ -9,6 +9,11 @@ set -e
 cd "$(dirname "$0")/../.."
 NAME=${1:?usage: make.sh NAME}; HERE=$PWD/scripts/video; OUT=${OUT:-/tmp/partsong-video}/$NAME
 mkdir -p "$OUT"
+# The take the video was made with is kept in NAME/vo (chosen by ear: the voice and its accent
+# change from take to take), and used while the lines are the same.
+if [ ! -f "$OUT/vo/durations.json" ] && cmp -s "$HERE/$NAME/lines.json" "$HERE/$NAME/vo/lines.json"; then
+  mkdir -p "$OUT/vo"; cp "$HERE/$NAME/vo/"* "$OUT/vo/"
+fi
 if [ ! -f "$OUT/vo/durations.json" ]; then
   mkdir -p "$OUT/vo"; cp "$HERE/$NAME/lines.json" "$OUT/vo/"
   (cd "$OUT/vo" && python3 -I "$HERE/voiceover.py")

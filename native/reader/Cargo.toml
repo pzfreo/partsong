@@ -1,0 +1,22 @@
+[package]
+name = "partsong-native-reader"
+version = "0.1.0"
+edition = "2021"
+description = "Prototype: Partsong's music reader (omr-rs on homr-rs) driven natively, all three models in Rust, no browser"
+license = "AGPL-3.0-only"
+
+[dependencies]
+partsong-omr = { path = "../../omr-rs" }
+# the same revision omr-rs is built on
+homr-rs = { git = "https://github.com/pzfreo/homr-rs", rev = "8d7acf767f03031b452c8f63a42cbff594fd29aa" }
+
+[dev-dependencies]
+png = "0.17"
+
+[[example]]
+name = "read_png"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -26,6 +26,10 @@ const remember = (list, item, max) => {
 // The kind of device, for counting errors by it (never anything finer).
 // (iPadOS asks for desktop sites, so it looks like a Mac with a touch screen.)
 const ua = navigator.userAgent;
+// The native app (native/): its own reader in the worker's place, and this page inside it.
+const NATIVE = !!window.PartsongNativeReader;
+// (for those who've asked their device for less motion: scrolling goes straight there)
+const SMOOTH = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 const iDevice = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 // Apps' built-in browsers (Instagram, Facebook, Messenger) keep little storage
 // and memory: the music reader is best downloaded in the phone's own browser.
@@ -35,7 +39,7 @@ const iDevice = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigato
 // suggest instead (Safari on an iPhone or iPad, Chrome on Android).
 const inAppName = /Instagram/.test(ua) ? "Instagram" : /FBAN|FBAV|FB_IAB/.test(ua) ? "Facebook" : /Messenger/.test(ua) ? "Messenger"
   : /GSA\//.test(ua) ? "the Google app" : /LinkedInApp/.test(ua) ? "LinkedIn" : /Snapchat/.test(ua) ? "Snapchat" : /\bLine\//.test(ua) ? "LINE"
-  : /Android/.test(ua) && /; wv\)/.test(ua) ? "an app" : "";
+  : !NATIVE && /Android/.test(ua) && /; wv\)/.test(ua) ? "an app" : "";
 const inAppBrowser = !!inAppName;
 const realBrowser = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "Safari" : "Chrome";
 const IN_APP_TIP = ` This is ${inAppName}'s own browser: open partsong.app in ${realBrowser} instead.`;
@@ -171,9 +175,13 @@ const screens = ["home", "scan", "practice"];
 // Each screen (and the open settings panel) is a history entry, so the phone's
 // back button steps back through the app instead of leaving it.
 // nav: "push" a new entry, "replace" the current one, or "none" (from popstate).
+// The score's title (tap to rename) and Share take the app's name's place in
+// the bar at the top while a score is open: more of the screen for the music.
+document.querySelector("header").insertBefore(document.querySelector(".title-row"), $("header-version"));
 function show(name, nav = "push") {
   for (const s of screens) $(s).hidden = s !== name;
   $("back").hidden = name === "home";
+  document.querySelector("header").classList.toggle("on-score", name === "practice");
   if (name !== "practice") {
     setBig(false);
     resetZoom();
@@ -182,6 +190,7 @@ function show(name, nav = "push") {
     releasePhotos("practice");
     $("photo-list").replaceChildren();
     $("panel").hidden = $("panel-backdrop").hidden = true;
+    document.documentElement.classList.remove("sheet-over");
   }
   if (name === "home") renderLibrary();
   if (name !== "home" && nav === "push") history.pushState({ screen: name }, "");
@@ -218,7 +227,7 @@ window.addEventListener("popstate", (e) => {
   if (!st.zoom) closeZoom(false);
   if (st.screen && !$(st.screen).hidden) {
     if (st.screen === "practice") {
-      setPanel(!!st.panel, false);
+      setPanel(!!st.panel, false, st.pane ?? "part");
       if (!st.markup) endMarkup(false);
     }
   } else show("home", "none");
@@ -493,9 +502,59 @@ const snoozed = () => {
     return false;
   }
 };
+// The app counts its own installs: its first opening on this phone, and its
+// first under each new build (an update).
+// (Once the page's script has run through: counting isn't ready before that,
+// and the first try at this, in build 44, failed without a word.)
+if (NATIVE) {
+  setTimeout(() => {
+    const had = localStorage.getItem("partsong.appBuild");
+    if (had === VERSION) return;
+    track(`${had ? "update" : "install"} (${deviceKind} ${SHOWN_VERSION})`);
+    localStorage.setItem("partsong.appBuild", VERSION);
+  }, 0);
+}
+// Where the apps are, once they're listed (scripts/stores.mjs fills this in on a built site).
+const STORES = { play: "", appStore: "" };
+// On a phone, only that phone's app is offered.
+for (const link of document.querySelectorAll(".get-app [data-for]")) {
+  const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
+  link.hidden = !!phone && link.dataset.for !== phone;
+}
+// A regular (three or more days' use) on an Android phone's browser is asked
+// once whether they'd test the Android app: yes writes to Paul, who adds them
+// to Play's testers; either answer puts the question away for good.
+{
+  const BETA_ASKED = "partsong.beta.asked";
+  const days = () => {
+    try {
+      return JSON.parse(localStorage.getItem("partsong-use-days") || "{}").days || 0;
+    } catch {
+      return 0;
+    }
+  };
+  const answered = (what) => {
+    $("beta-card").hidden = true;
+    try {
+      localStorage.setItem(BETA_ASKED, what);
+    } catch {}
+    track(`beta-ask: ${what}`);
+  };
+  let asked = true;
+  try {
+    asked = !!localStorage.getItem(BETA_ASKED);
+  } catch {}
+  if (!NATIVE && deviceKind === "Android" && !asked && days() >= 3) {
+    $("beta-card").hidden = false;
+    setTimeout(() => track("beta-ask: shown"), 0); // (once the page's script has run through: counting isn't ready before)
+  }
+  $("beta-yes").onclick = () => answered("yes"); // (the link opens their mail app)
+  $("beta-no").onclick = () => answered("no");
+}
 let installPrompt = null;
 function showInstallCard() {
   if (installed() || snoozed()) return;
+  if (STORES.play) return; // (not offered now there are apps: the stores' links are, instead)
   $("install-card").hidden = false;
 }
 // Chrome/Edge (Android, desktop): use the browser's own install prompt.
@@ -629,7 +688,13 @@ async function renderLibrary() {
           share.setAttribute("aria-label", `Share ${entry.title}`);
           share.title = "Share";
           share.innerHTML = $("share").innerHTML;
-          share.onclick = () => shareScore(entry.id, share, $("library-status"));
+          // The same choices as in the score: it opens, at its Share sheet.
+          share.onclick = async () => {
+            const full = await db.get(entry.id).catch(() => null);
+            if (!full) return renderLibrary();
+            await openScore(full);
+            setPanel(true, true, "share");
+          };
           li.append(copy, share);
         } else {
           for (let i = 0; i < 2; i++) li.append(Object.assign(document.createElement("span"), { className: "share-spacer" }));
@@ -687,7 +752,7 @@ let notKept = (() => {
 })();
 function startWorker() {
   if (worker) return;
-  worker = new Worker("omr-worker.js", { type: "module" });
+  worker = NATIVE ? new window.PartsongNativeReader() : new Worker("omr-worker.js", { type: "module" });
   const born = performance.now();
   let up = false;
   readerHeld = false;
@@ -883,6 +948,7 @@ function setEngineStatus(s) {
   engineStatus = s;
   $("status").textContent = [engineStatus, pageStatus].filter(Boolean).join("\n");
 }
+const PAGE_SECONDS_KEY = "partsong.pageSeconds"; // what a page took to read, the last time
 let pageLabel = "";
 function setPageStatus(s) {
   pageStatus = pageLabel ? `${pageLabel}: ${s}` : s;
@@ -1039,7 +1105,7 @@ const reported = new Map(); // problem -> times sent
 function report(kind, message, more = {}) {
   try {
     // (Tests run on localhost: only to a relay of their own.)
-    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !localStorage.getItem("partsong.relay")) return;
+    if ((NATIVE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !localStorage.getItem("partsong.relay")) return;
     // An error once; a failed or interrupted read up to three times (the second
     // "no music" is the one after the page was turned or retaken).
     const key = `${kind}: ${message}`;
@@ -1114,6 +1180,11 @@ function lastCrumbs(id) {
 
 function track(name, title = name, tries = 30) {
   if (tries === 30) noteAction(name);
+  // (the apps' counts beside the site's, told apart: "app: read ...")
+  if (NATIVE && !name.startsWith("app: ")) {
+    name = `app: ${name}`;
+    title = name;
+  }
   try {
     if (window.goatcounter?.count) return window.goatcounter.count({ path: name, title, event: true });
   } catch {
@@ -1196,6 +1267,7 @@ function firstShare() {
 // Like track, but says whether the count was handed over (false after about 15 s without GoatCounter's script).
 async function trackSent(name, tries = 30) {
   noteAction(name);
+  if (NATIVE) name = `app: ${name}`;
   for (let i = 0; i <= tries; i++) {
     try {
       if (window.goatcounter?.count) return (window.goatcounter.count({ path: name, title: name, event: true }), true);
@@ -1449,8 +1521,30 @@ const READ_HIDDEN = "partsong-read-hidden";
 // Reading stops when the singer leaves the app (Android, 1 Dec: a new singer
 // left three times, 2 s into each read, and it gave up): say so when they come
 // back, once a visit. why: back (still reading), restarted, gave up.
+// (The Android app reads on out of sight: native/app, its ReadingService.)
+const readsOnHidden = () => NATIVE && deviceKind === "Android";
+// There, while it reads: that the singer can leave, and the offer of a notice
+// when the score is ready (Android asks them to allow notices on that tap).
+async function readAway(show) {
+  $("read-away").hidden = !show || !readsOnHidden();
+  if ($("read-away").hidden) return;
+  const allowed = !!(await window.PartsongNativeReader.notices?.(false));
+  $("read-away-ask").hidden = allowed;
+  $("read-away-text").textContent = "You can use other apps while Partsong reads." + (allowed ? " You'll get a notification when your score is ready." : askedToNotify > 1 ? " If your phone doesn't ask, allow notifications for Partsong in its settings." : "");
+}
+// (After two refusals Android asks no more, and the page can't tell: from the
+// second tap, where to allow it instead.)
+let askedToNotify = 0;
+$("read-away-ask").onclick = async () => {
+  askedToNotify++;
+  await window.PartsongNativeReader.notices?.(true);
+  for (let i = 0; i < 60 && !$("read-away").hidden && !$("read-away-ask").hidden; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    await readAway(true);
+  }
+};
 function stayOpen(why) {
-  if (stayOpen.shown) return;
+  if (stayOpen.shown || (why === "back" && readsOnHidden())) return;
   stayOpen.shown = true;
   track(`stay-open (${deviceTag}): ${why}`);
   const phone = iDevice || deviceKind === "Android";
@@ -1720,6 +1814,21 @@ async function normalise(blob, page) {
 const LOST_PICTURE = "the phone has lost the picture of this page. Tap Discard this scan, then add the pages or PDF again";
 async function pagePixels(blob, page) {
   try {
+    // The native app's reader opens a PNG or a JPEG itself, turned as its tag
+    // says: the picture goes as it is, not decoded and made into a PNG again
+    // first (14 s a page on a phone's WebView). Not one it can't take so (too
+    // large, or another kind of picture).
+    if (NATIVE) {
+      const bytes = await blob.arrayBuffer();
+      const size = window.PartsongNativeReader.size(bytes);
+      if (size) {
+        const [w, h] = size;
+        if (page) page.mp = Math.max(1, Math.round((w * h) / 1e6));
+        if (page) page.shape = w > h ? "landscape" : "portrait";
+        if (page) page.dims = [w, h];
+        return bytes;
+      }
+    }
     return await normalise(blob, page);
   } catch {
     throw new Error(LOST_PICTURE);
@@ -1750,8 +1859,11 @@ function ask(msg, transfer) {
   });
 }
 
+let readTapped = 0;
 $("recognise").onclick = () => {
-  if (reading) return stopReading?.();
+  // (Read music becomes Stop reading under the same thumb: a second tap straight after isn't a wish to stop)
+  if (reading) return Date.now() - readTapped > 1500 ? stopReading?.() : undefined;
+  readTapped = Date.now();
   firstStep("read music");
   readScan();
 };
@@ -1912,7 +2024,7 @@ async function checkSystems(s, stopped) {
 // marks the unusual ones, lets Read music be tapped, and resolves with the
 // systems of the pages changed (page -> [top, bottom] ranges).
 $("check-stop").onclick = () => $("recognise").click();
-const CHECK_LINES = "Each red line marks where one line of music (system) ends: all the voices sung together. If a red line is in the wrong place, tap between two staves to add or remove one.";
+const CHECK_LINES = "Staves sung at the same moment belong to one line of music: the bar down the left shows each one, and a green line where it ends. If a green line is in the wrong place, tap between two staves to add or remove one.";
 const CHECK_INTRO = `Pages appear as they're found. ${CHECK_LINES}`;
 function openCheck(s) {
   const drafts = {};
@@ -1931,9 +2043,9 @@ function openCheck(s) {
   // In the bar, where it's seen while checking (read-hint shows once reading the notes): phones close
   // apps left in the background, and this is the long wait (GoatCounter,
   // 18 Nov: most Android restarts here were "in the background").
-  $("check-keep").hidden = false;
+  $("check-keep").hidden = readsOnHidden();
   $("systems-check").hidden = false;
-  $("systems-check").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("systems-check").scrollIntoView({ behavior: SMOOTH, block: "start" });
   return {
     add(i) {
       const label = (labels[i] = Object.assign(document.createElement("p"), { className: "check-page", textContent: `Page ${i + 1}` }));
@@ -1974,11 +2086,11 @@ function openCheck(s) {
     done(doubtful) {
       finished = true;
       $("check-systems").textContent = systemsCount(drafts);
-      for (const i of doubtful) if (labels[i]) labels[i].textContent += ": looks unusual";
+      for (const i of doubtful) if (labels[i]) labels[i].textContent += ": laid out differently from the others, so check its green lines";
       const which = doubtful.map((i) => i + 1);
       const named = which.length > 1 ? `Pages ${which.slice(0, -1).join(", ")} and ${which.at(-1)} look` : `Page ${which[0]} looks`;
       $("check-intro").textContent = CHECK_LINES + (which.length ? ` ${named} unusual.` : "") + splitNote(s);
-      $("check-wait").textContent = "Red lines look right?";
+      $("check-wait").textContent = "Green lines look right?";
       $("check-keep").hidden = true;
       $("check-stop").hidden = true;
       $("check-done").hidden = false;
@@ -2050,11 +2162,21 @@ async function readScan() {
       await Promise.race([workerReady, stopped]); // the new reader (see checkSystems)
     }
     // (GoatCounter, 19 Nov: reads restarted here too, in the background.)
-    $("read-step").hidden = $("read-hint").hidden = false;
+    $("read-step").hidden = false;
+    $("read-hint").hidden = readsOnHidden();
+    readAway(true);
     let dropped = false;
+    // How long is left, from the pages read so far (before the first is done,
+    // from what a page took the last time on this device).
+    const began = performance.now();
+    let pagesRead = 0;
+    let perPage = 0;
+    try { perPage = Number(localStorage.getItem(PAGE_SECONDS_KEY)) || 0; } catch {}
     for (let i = 0; i < s.pages.length; i++) {
       if (s.pages[i].xml) continue;
-      pageLabel = `Page ${i + 1} of ${s.pages.length}`;
+      if (pagesRead) perPage = (performance.now() - began) / 1000 / pagesRead;
+      const left = perPage * s.pages.slice(i).filter((q) => !q.xml).length;
+      pageLabel = `Page ${i + 1} of ${s.pages.length}${left ? (left < 50 ? " \u00b7 under a minute left" : ` \u00b7 about ${Math.round(left / 60)} min left`) : ""}`;
       s.working = i;
       crumb(`reading the notes: page ${i + 1} of ${s.pages.length}`);
       setPageStatus("finding staves…");
@@ -2062,6 +2184,7 @@ async function readScan() {
         const classes = s.pages[i].classes;
         s.pages[i].classes = null;
         s.pages[i].xml = await Promise.race([recognisePage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], classes, s.pages[i].drawing), stopped]);
+        pagesRead++;
       } catch (e) {
         // A cover or words-only page: leave it out and read the rest (unless
         // it's the only page left, when the error is the answer).
@@ -2083,6 +2206,8 @@ async function readScan() {
     pageLabel = "";
     const secs = Math.round((performance.now() - t0) / 1000);
     readSeconds = fresh ? secs : null;
+    if (pagesRead) try { localStorage.setItem(PAGE_SECONDS_KEY, String((performance.now() - began) / 1000 / pagesRead)); } catch {}
+    if (NATIVE) window.PartsongNativeReader.ready?.($("scan-name").value.trim());
     remember(readerLog, `Read ${plural(s.pages.length, "page")} in ${duration(secs)}${fresh ? "" : " (carried on from an earlier read)"}`, 40);
     setPageStatus(`Done in ${duration(secs)}`);
     track("read-ok", `${s.pages.length} page${s.pages.length === 1 ? "" : "s"}`);
@@ -2174,7 +2299,7 @@ async function readScan() {
       if (!$("no-music-send").hidden) {
         track("no-music-ask: shown");
         // Below the message, often off the bottom of a phone screen: brought up.
-        requestAnimationFrame(() => $("no-music-send").scrollIntoView({ behavior: "smooth", block: "center" }));
+        requestAnimationFrame(() => $("no-music-send").scrollIntoView({ behavior: SMOOTH, block: "center" }));
       }
     }
     setPageStatus(
@@ -2199,6 +2324,7 @@ async function readScan() {
     $("systems-check").hidden = true;
     $("read-step").hidden = true;
     $("read-hint").hidden = true;
+    readAway(false);
     $("recognise").textContent = "Read music";
     $("recognise").disabled = s.adding > 0 || s.pages.length === 0;
     release();
@@ -2416,9 +2542,12 @@ async function allowedToShare(id) {
 // error banner), or on a status line for the icon buttons.
 function shareReporter(button, status, label) {
   clearTimeout(button.revert);
+  // (while it works, the button turns: styles.css, .busy)
+  const busy = (kind) => { button.classList.toggle("busy", kind === "busy"); button.setAttribute("aria-busy", String(kind === "busy")); };
   if (!status) {
     return (kind, long, short) => {
       clearTimeout(button.revert);
+      busy(kind);
       if (kind === "error") showError(long);
       button.textContent = kind === "error" || kind === "idle" ? label : short;
       if (kind === "done") button.revert = setTimeout(() => (button.textContent = label), 2500);
@@ -2426,6 +2555,8 @@ function shareReporter(button, status, label) {
   }
   return (kind, long) => {
     clearTimeout(button.revert);
+    busy(kind);
+    status.classList.toggle("working", kind === "busy");
     status.textContent = long;
     if (kind !== "busy" && kind !== "ready") button.revert = setTimeout(() => (status.textContent = ""), 4000);
   };
@@ -2512,7 +2643,7 @@ async function shareScore(id, button, status, label) {
   }
 }
 
-$("share").onclick = () => current && shareScore(current.id, $("share"), $("share-status"));
+$("share").onclick = () => current && openPane("share"); // (the same choices wherever Share is tapped)
 
 // Partsong itself, from the home screen and About: the share sheet on
 // phones, the link copied on computers. Said on the button for a moment.
@@ -3160,12 +3291,12 @@ function keepInView(el, mine, wait = false) {
   if (r.height > space && mine && mine.style.display !== "none") {
     const m = mine.getBoundingClientRect();
     const y = (m.top + m.bottom) / 2;
-    if (y < top + space * 0.2 || y > bottom - space * 0.4) window.scrollBy({ top: y - (top + space * 0.4), behavior: "smooth" });
+    if (y < top + space * 0.2 || y > bottom - space * 0.4) window.scrollBy({ top: y - (top + space * 0.4), behavior: SMOOTH });
     return true;
   }
   if (r.height > space && wait) return false;
   if (r.top >= top && r.bottom <= bottom) return true;
-  window.scrollBy({ top: r.top - top - Math.max(0, (bottom - top - r.height) / 3), behavior: "smooth" });
+  window.scrollBy({ top: r.top - top - Math.max(0, (bottom - top - r.height) / 3), behavior: SMOOTH });
   return true;
 }
 
@@ -3183,7 +3314,7 @@ function keepAcross(el) {
   const to = f.acrossTo; // (on the element: resetZoom, which show() runs as the app starts, clears it)
   if (to != null && Math.abs(left - to) < f.clientWidth * 0.2 && Math.abs(f.scrollLeft - to) > 1) return;
   f.acrossTo = left;
-  f.scrollTo({ left, behavior: "smooth" });
+  f.scrollTo({ left, behavior: SMOOTH });
 }
 
 // Zooming the music: pinching the pages zooms them alone (1–4 times), so the
@@ -3308,6 +3439,7 @@ function sopranoLine() {
 
 function renderPartChoice() {
   const marked = Object.keys(current.manual).length;
+  updateChips();
   const doubt = partsDoubtful() && !showAllParts;
   // Systems you checked before reading aren't sent back to be checked again.
   const canFix = !!current.images?.length && !current.systemsChecked;
@@ -3326,7 +3458,14 @@ function renderPartChoice() {
   $("auto-part").hidden = marked > 0;
   $("marked-part").hidden = marked === 0;
   $("marked-count").textContent = `${marked} of ${score.systems.length} systems`;
-  $("tap-hint").textContent = fixing ? "Red lines are where Partsong thinks one line of music (system) ends and the next begins. Tap between two staves to add or remove a line." : marking ? "Tap the staff you sing in each system." : "Tap a bar to start from there.";
+  // While marking: how far it has got, and what an unmarked line means.
+  const left = score.systems.length - marked;
+  $("markup-count").replaceChildren(
+    Object.assign(document.createElement("strong"), { textContent: `${marked} of ${plural(score.systems.length, "line")} marked.` }),
+    left && marked ? " In a line you haven't marked, your part isn't picked out." : "",
+  );
+  $("markup-next").hidden = left === 0;
+  $("tap-hint").textContent = fixing ? "Green lines are where Partsong thinks one line of music (system) ends and the next begins. Tap between two staves to add or remove a line." : marking ? "Tap the staff you sing in each system." : "Tap a bar to start from there.";
 }
 
 // The sound is a preference for this device, not part of a score.
@@ -3396,7 +3535,8 @@ function startMarkup(mode = "part") {
   if (fromPanel) history.replaceState(state, "");
   else history.pushState(state, "");
   renderPartChoice();
-  window.scrollTo({ top: $("follow").offsetTop - 60, behavior: "smooth" });
+  renderMarks();
+  window.scrollTo({ top: $("follow").offsetTop - 60, behavior: SMOOTH });
 }
 $("start-markup").onclick = () => startMarkup();
 $("doubt-mark").onclick = () => startMarkup();
@@ -3417,12 +3557,25 @@ function endMarkup(nav = true) {
   renderFix();
   if (nav && history.state?.markup) history.back();
   renderPartChoice();
+  renderMarks();
 }
 $("markup-done").onclick = () => endMarkup();
+// The first line of music not yet marked (its place on its page's picture).
+function nextUnmarked() {
+  const sys = score.systems.find((s) => !(s.index in current.manual) && s.staves?.length && pageViews[s.page]?.w);
+  if (!sys) return null;
+  return { sys, view: pageViews[sys.page], y0: Math.min(...sys.staves.map((st) => st.y0)), y1: Math.max(...sys.staves.map((st) => st.y1)) };
+}
+$("markup-next").onclick = () => {
+  const next = nextUnmarked();
+  if (!next) return;
+  const r = next.view.marks.getBoundingClientRect();
+  window.scrollTo({ top: window.scrollY + r.top + (next.y0 / next.view.h) * r.height - document.querySelector("header").offsetHeight - 24, behavior: SMOOTH });
+};
 
 // ---------- Check and fix systems: where one system ends and the next begins ----------
 // For pages the reader grouped wrongly (parts then play out of step). Each
-// page shows its staves' gaps: a red line where Partsong ends a system, a
+// page shows its staves' gaps: a green line where Partsong ends a system, a
 // dotted one inside a system; a tap switches the nearest gap. Changed pages
 // are read again with those systems, kept with the score (systemHints: page
 // -> [top, bottom] ranges in photo coordinates, one per system).
@@ -3470,9 +3623,19 @@ function toggleGap(d, y) {
   return true;
 }
 
-// A page's gaps as lines on its overlay: red where a system ends, dotted inside one.
+// A page's gaps as lines on its overlay: green where a system ends, dotted
+// inside one; and down the left margin a bracket for each system, so that the
+// staves it holds are seen at a glance.
 function drawGaps(g, d, w) {
   g.replaceChildren();
+  let first = 0;
+  d.rows.forEach((row, i) => {
+    if (i < d.splits.length && !d.splits[i]) return;
+    const bracket = document.createElementNS(SVG, "line");
+    for (const [k, v] of Object.entries({ class: "fix-bracket", "stroke-width": w * 0.011, x1: w * 0.02, x2: w * 0.02, y1: d.rows[first].y0, y2: row.y1 })) bracket.setAttribute(k, v);
+    g.append(bracket);
+    first = i + 1;
+  });
   d.splits.forEach((split, i) => {
     const y = (d.rows[i].y1 + d.rows[i + 1].y0) / 2;
     const line = document.createElementNS(SVG, "line");
@@ -3507,13 +3670,13 @@ function renderFix() {
   $("fix-bars").textContent = `${score.measures.length} bar${score.measures.length === 1 ? "" : "s"} read.`;
 }
 
-// How many systems the red lines make on all the pages, to compare with the
+// How many systems the green lines make on all the pages, to compare with the
 // printed music (a row read as two systems side by side counts once): "so
 // far" while pages are still being found.
 function systemsCount(drafts, finished = true) {
   const n = Object.values(drafts).reduce((sum, d) => sum + (d.rows.length ? d.splits.filter(Boolean).length + 1 : 0), 0);
   // ("so far" beside "Finding systems: page 2 of 6…", which says what they are.)
-  return finished ? `${n} system${n === 1 ? "" : "s"} in all.` : `${n} so far.`;
+  return finished ? `${n} line${n === 1 ? "" : "s"} of music in all.` : `${n} so far.`;
 }
 
 $("start-fix").onclick = () => startMarkup("systems");
@@ -3580,11 +3743,21 @@ function toggleMark(page, e) {
   setMarks(manual, markedStaff);
 }
 
-// Shades the staff you've marked in each system.
+// Shades the staff you've marked in each system; while marking, the next line
+// still to mark is outlined.
 function renderMarks() {
+  const next = marking && !fixing && Object.keys(current.manual).length ? nextUnmarked() : null;
   for (const [p, view] of pageViews.entries()) {
     view.marks.replaceChildren();
     if (!view.w) continue;
+    if (next?.sys.page === p) {
+      const x0 = next.sys.box?.x0 ?? view.w * 0.04;
+      const x1 = next.sys.box?.x1 ?? view.w * 0.96;
+      const pad = view.h * 0.008;
+      const outline = document.createElementNS(SVG, "rect");
+      for (const [k, v] of Object.entries({ class: "unmarked-next", x: x0 - pad, y: next.y0 - pad, width: x1 - x0 + 2 * pad, height: next.y1 - next.y0 + 2 * pad, rx: view.w * 0.008 })) outline.setAttribute(k, v);
+      view.marks.append(outline);
+    }
     for (const [sysIndex, lineId] of Object.entries(current.manual)) {
       const sys = score.systems[sysIndex];
       const line = score.lines[lineId];
@@ -3699,6 +3872,7 @@ function restartIfPlaying() {
 }
 
 function renderLines() {
+  updateChips();
   $("lines").replaceChildren(
     ...score.lines.map((line) => {
       const li = document.createElement("li");
@@ -3742,6 +3916,7 @@ function applyMix() {
 function updateLabels() {
   $("others-val").textContent = `${$("others").value}%`;
   $("tempo-val").textContent = $("tempo").value;
+  updateChips();
 }
 
 $("others").oninput = () => {
@@ -3816,17 +3991,74 @@ function setPlaying(on) {
 }
 
 // nav=false when responding to the back button (history already moved).
-function setPanel(open, nav = true) {
+// The sheet shows one thing at a time (`pane`: part, with the score's own
+// actions under it, tempo, mix, loop or share), each opened by its tab (down
+// the side in landscape view).
+let panelOpener = null;
+function setPanel(open, nav = true, pane = "part") {
   const wasOpen = !$("panel").hidden;
+  const focusInside = $("panel").contains(document.activeElement); // (before it hides, which takes the focus off it)
+  if (open) {
+    if (pane) $("panel").dataset.pane = pane;
+    else delete $("panel").dataset.pane;
+    for (const el of $("panel").querySelectorAll("[data-pane]")) el.classList.toggle("pane-off", !!pane && el.dataset.pane !== pane);
+    $("panel").scrollTop = 0;
+    // (a short sheet over the music being heard: the music isn't dimmed)
+    $("panel-backdrop").classList.toggle("clear", ["tempo", "mix", "loop"].includes(pane));
+  }
   $("panel").hidden = !open;
   $("panel-backdrop").hidden = !open;
-  $("settings").setAttribute("aria-expanded", String(open));
+  document.documentElement.classList.toggle("sheet-over", open && !$("panel-backdrop").classList.contains("clear"));
+  // For a keyboard or a screen reader: into the sheet as it opens, and back
+  // to what opened it.
+  if (open && !wasOpen) {
+    panelOpener = document.activeElement;
+    // (once it's in view: it can't take the focus while still hidden)
+    setTimeout(() => !$("panel").hidden && !$("panel").contains(document.activeElement) && $("panel").focus({ preventScroll: true }), 60);
+  } else if (!open && wasOpen) {
+    if (focusInside && panelOpener?.isConnected) panelOpener.focus({ preventScroll: true });
+    panelOpener = null;
+  }
+  const shown = open ? $("panel").dataset.pane ?? "" : null;
+  $("settings").setAttribute("aria-expanded", String(open && shown === ""));
+  for (const chip of document.querySelectorAll(".chip")) chip.setAttribute("aria-expanded", String(shown === chip.dataset.open));
   if (open && current) updateAudioButton();
+  updateChips();
   if (!nav || open === wasOpen) return;
-  if (open) history.pushState({ screen: "practice", panel: true }, "");
+  if (open) history.pushState({ screen: "practice", panel: true, pane }, "");
   else if (history.state?.panel) history.back();
 }
-$("settings").onclick = () => setPanel($("panel").hidden);
+// A tap on what's open closes it; on another, changes to it.
+const openPane = (pane) => setPanel($("panel").hidden || ($("panel").dataset.pane ?? "") !== pane, true, pane);
+$("settings").onclick = () => openPane("part"); // (landscape only: the whole sheet)
+for (const chip of document.querySelectorAll(".chip")) chip.onclick = () => openPane(chip.dataset.open);
+// What each chip says: the part chosen, the tempo, and the bars set.
+function updateChips() {
+  if (!current || !score) return;
+  const marked = Object.keys(current.manual ?? {}).length;
+  const mine = score.lines.find((l) => l.id === current.mine);
+  $("chip-part").textContent = marked ? "Your marks" : mine ? mine.label : "Your part";
+  $("chip-tempo").textContent = `\u2669 ${$("tempo").value}`;
+  const [from, to] = barNumbers();
+  const whole = from === 1 && to === score.measures.length;
+  $("chip-loop").textContent = $("loop").checked ? `Loop ${from}\u2013${to}` : whole ? "Bars" : `Bars ${from}\u2013${to}`;
+  $("chip-loop").classList.toggle("set", $("loop").checked || !whole);
+  $("whole-piece").parentElement.hidden = whole && !$("loop").checked;
+}
+$("whole-piece").onclick = () => {
+  $("from-bar").value = 1;
+  $("to-bar").value = score.measures.length;
+  $("loop").checked = false;
+  $("from-bar").onchange();
+};
+// A step slower or faster, as the slider does it.
+for (const [id, by] of [["tempo-down", -2], ["tempo-up", 2]]) {
+  $(id).onclick = () => {
+    $("tempo").value = Number($("tempo").value) + by;
+    $("tempo").oninput();
+    $("tempo").onchange();
+  };
+}
 // "?" buttons show and hide the explanation they point at.
 for (const q of document.querySelectorAll(".q")) {
   q.onclick = () => {
@@ -3840,15 +4072,35 @@ for (const q of document.querySelectorAll(".q")) {
 // (a slider let go), not for every step of a drag.
 $("panel").addEventListener("input", () => current && updateAudioButton(false));
 $("panel").addEventListener("change", () => current && updateAudioButton());
+// What gets used on the practice screen, each counted once per opening of a
+// score: which sheets are opened, and whether the tempo, the mix, the bars or
+// the part were changed (and the part how: marked, or from the list).
+const usedHere = new Set();
+function used(what) {
+  const key = `${current?.id}:${what}`;
+  if (usedHere.has(key)) return;
+  usedHere.add(key);
+  track(`practice: ${what}`);
+}
+for (const chip of document.querySelectorAll(".chip")) chip.addEventListener("click", () => !$("panel").hidden && used(`${chip.dataset.open} sheet`));
+$("panel").addEventListener("change", (e) => {
+  if (e.target.id === "tempo") used("tempo changed");
+  else if (e.target.name === "mine") used("part from the list");
+  else if (e.target.closest('[data-pane="mix"]')) used("mix changed");
+  else if (e.target.closest('[data-pane="loop"]')) used("bars set");
+});
+for (const id of ["tempo-down", "tempo-up"]) $(id).addEventListener("click", () => used("tempo changed"));
+$("markup-done").addEventListener("click", () => used("part marked"));
 $("panel-close").onclick = () => setPanel(false);
 $("panel-backdrop").onclick = () => setPanel(false);
 
 // Swipe the panel's handle down to close it.
 {
   let startY = null;
+  let onHandle = false;
   const head = $("panel-head");
   head.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
+    onHandle = !!e.target.closest("button");
     startY = e.clientY;
     try {
       head.setPointerCapture(e.pointerId);
@@ -3863,7 +4115,8 @@ $("panel-backdrop").onclick = () => setPanel(false);
     const dragged = e.clientY - startY;
     startY = null;
     $("panel").style.transform = "";
-    if (dragged > 60) setPanel(false);
+    // (a tap on the handle too: the head holds the pointer, so no click comes)
+    if (dragged > 60 || (onHandle && e.type === "pointerup" && Math.abs(dragged) < 8)) setPanel(false);
   };
   head.addEventListener("pointerup", end);
   head.addEventListener("pointercancel", end);
@@ -3918,6 +4171,7 @@ for (const id of ["from-bar", "to-bar", "loop"]) {
       showBar(from);
       $("position").textContent = `Bar ${barAt(from).number}`;
     }
+    updateChips();
   };
 }
 
@@ -4095,7 +4349,9 @@ function setBig(on) {
   if (document.body.classList.contains("big") === on) return;
   document.body.classList.toggle("big", on);
   $("big").setAttribute("aria-pressed", on);
-  if (on && matchMedia("(pointer: coarse)").matches) {
+  // (the Android app turns the screen itself: a web view has no full screen to ask for)
+  if (readsOnHidden()) window.PartsongNativeReader.sideways?.(on);
+  else if (on && matchMedia("(pointer: coarse)").matches) {
     document.documentElement
       .requestFullscreen?.({ navigationUI: "hide" })
       .then(() => screen.orientation?.lock?.("landscape"))
@@ -4191,7 +4447,7 @@ async function renderRead() {
   }
 }
 
-if ("serviceWorker" in navigator && location.hostname !== "localhost") {
+if ("serviceWorker" in navigator && location.hostname !== "localhost" && !NATIVE) { // (the app has none: its files are in it)
   // Some browsers refuse (seen: Android, "Rejected"; an in-app browser or a
   // private mode). Partsong works without it, only not offline: counted, not shown.
   navigator.serviceWorker.register("sw.js").catch((e) => track(`no-service-worker (${deviceTag}): ${failureReason(e)}`));
@@ -4241,4 +4497,37 @@ window.launchQueue?.setConsumer(async ({ files: handles }) => {
 addEventListener("hashchange", () => {
   if (location.hash.startsWith("#s=")) receiveFromRelay();
   else if (/^#(receive|import=)/.test(location.hash)) receiveFromPage();
+});
+
+// ---------- The overlays as dialogs, for a keyboard or a screen reader ----------
+// While one is open the page behind is inert (not reached by Tab or read
+// out), it takes the focus and gives it back as it closes, and Escape closes
+// it (as its own Close or No does). Whatever shows or hides them, this follows
+// their `hidden`.
+const DIALOGS = [...document.querySelectorAll('body > [role="dialog"], body > [role="alertdialog"]')];
+let dialogOpener = null;
+function dialogsChanged() {
+  const top = DIALOGS.filter((d) => !d.hidden).at(-1);
+  for (const el of document.body.children) {
+    if (el.tagName !== "SCRIPT" && el.id !== "error-toast" && el !== top) el.inert = !!top;
+  }
+  if (top) top.inert = false;
+  if (top && !top.contains(document.activeElement)) {
+    dialogOpener ??= document.activeElement;
+    top.focus({ preventScroll: true });
+  } else if (!top && dialogOpener) {
+    if (dialogOpener.isConnected) dialogOpener.focus({ preventScroll: true });
+    dialogOpener = null;
+  }
+}
+for (const d of DIALOGS) {
+  d.setAttribute("aria-modal", "true");
+  d.tabIndex = -1;
+  new MutationObserver(dialogsChanged).observe(d, { attributes: true, attributeFilter: ["hidden"] });
+}
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const top = DIALOGS.filter((d) => !d.hidden).at(-1);
+  if (top) (top.querySelector('[id$="-close"], [id$="-no"]') ?? top.querySelector("button"))?.click();
+  else if (!$("panel").hidden) setPanel(false);
 });

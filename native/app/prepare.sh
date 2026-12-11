@@ -1,0 +1,77 @@
+#!/bin/sh
+# Builds the app's pages (dist/) from the site's own files and web/: the site
+# as it is, with the reader's worker replaced by the native reader.
+set -e
+cd "$(dirname "$0")"
+SITE=../..
+rm -rf dist
+mkdir -p dist/omr dist/lib dist/samples
+# (as .github/workflows/pages.yml, less what only a website needs)
+(cd $SITE && cp -r *.html *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico fonts video "$OLDPWD/dist/")
+cp $SITE/samples/tallis-if-ye-love-me.pdf dist/samples/
+cp $SITE/omr/partsong_pdf.wasm dist/omr/ # copyist, for PDFs' drawings: still WebAssembly
+# (onnxruntime too: the encoder on the webview's GPU, native-reader.js)
+cp -r $SITE/lib/* dist/lib/
+# No service worker (the app's files are in the app), and the reader isn't a worker.
+rm -f dist/sw.js dist/omr-worker.js
+cp web/* dist/
+# pdf.js's worker starts with what an older WebView lacks.
+PDFJS=dist/lib/pdfjs-dist@6.4.299/build
+mv $PDFJS/pdf.worker.min.mjs $PDFJS/pdf.worker.real.mjs
+printf 'import "../../../older-webview.js";\nawait import("./pdf.worker.real.mjs");\n' > $PDFJS/pdf.worker.min.mjs
+# The native reader before the app.
+python3 - <<'PY'
+import re
+p = "dist/index.html"
+s = open(p).read()
+# The usage counts, as the site's, under the app's own page name ("/app": the
+# counter would otherwise skip a page at localhost, where the app's pages are).
+s, n = re.subn(r'(<script data-goatcounter="[^"]*")', r"""\1 data-goatcounter-settings='{"allow_local": true, "path": "/app"}'""", s)
+assert n == 1, "the usage counter's script tag"
+old = '<script type="module" src="app.js"></script>'
+assert s.count(old) == 1, "the app's script tag"
+s = s.replace(old, '<script type="module" src="native-reader.js"></script>\n  ' + old)
+open(p, "w").write(s)
+# Links out of the app (websites, email) open in the phone's browser or mail app.
+import glob
+for p in glob.glob("dist/*.html"):
+    s = open(p).read()
+    assert s.count("</body>") == 1, p
+    open(p, "w").write(s.replace("</body>", '<script src="native-links.js"></script>\n</body>'))
+PY
+# The build's name (stamp.sh), as the site's version is: in the bar at the top
+# ("beta · 408_b32"), in About and in a report's details.
+node $SITE/scripts/stamp-version.mjs dist "$(sh stamp.sh)" > /dev/null
+# Android (the project tauri makes, src-tauri/gen/android, isn't kept): Take
+# photo opens the camera only if the app may ask which app takes pictures
+# (Android 11 on); without this it fell back to the file picker.
+MANIFEST=src-tauri/gen/android/app/src/main/AndroidManifest.xml
+if [ -f $MANIFEST ] && ! grep -q IMAGE_CAPTURE $MANIFEST; then
+  python3 - $MANIFEST <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+q = '    <queries>\n        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>\n    </queries>\n\n'
+at = s.index("    <application")
+open(p, "w").write(s[:at] + q + s[at:])
+PY
+fi
+# And reading goes on while the app is out of sight: a service the app starts
+# for as long as it reads (android/ReadingService.kt; src/lib.rs, keep_reading).
+if [ -f $MANIFEST ]; then
+  cp android/ReadingService.kt src-tauri/gen/android/app/src/main/java/app/partsong/ReadingService.kt
+  cp android/MainActivity.kt src-tauri/gen/android/app/src/main/java/app/partsong/MainActivity.kt
+  if ! grep -q ReadingService $MANIFEST; then
+    python3 - $MANIFEST <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+allowed = "".join(f'    <uses-permission android:name="android.permission.{n}" />\n' for n in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "FOREGROUND_SERVICE_MEDIA_PROCESSING", "POST_NOTIFICATIONS", "WAKE_LOCK"])
+at = s.index("    <uses-permission")
+s = s[:at] + allowed + s[at:]
+service = '        <service android:name=".ReadingService" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing" />\n'
+at = s.index("    </application>")
+open(p, "w").write(s[:at] + service + s[at:])
+PY
+  fi
+fi
