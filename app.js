@@ -502,9 +502,17 @@ const snoozed = () => {
     return false;
   }
 };
+// Where the apps are, once they're listed (scripts/stores.mjs fills this in on a built site).
+const STORES = { play: "", appStore: "" };
+// On a phone, only that phone's app is offered.
+for (const link of document.querySelectorAll(".get-app [data-for]")) {
+  const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
+  link.hidden = !!phone && link.dataset.for !== phone;
+}
 let installPrompt = null;
 function showInstallCard() {
   if (installed() || snoozed()) return;
+  if (deviceKind === "Android" && STORES.play) return; // (the Play app is offered there instead)
   $("install-card").hidden = false;
 }
 // Chrome/Edge (Android, desktop): use the browser's own install prompt.
