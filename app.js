@@ -28,6 +28,8 @@ const remember = (list, item, max) => {
 const ua = navigator.userAgent;
 // The native app (native/): its own reader in the worker's place, and this page inside it.
 const NATIVE = !!window.PartsongNativeReader;
+// (for those who've asked their device for less motion: scrolling goes straight there)
+const SMOOTH = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 const iDevice = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 // Apps' built-in browsers (Instagram, Facebook, Messenger) keep little storage
 // and memory: the music reader is best downloaded in the phone's own browser.
@@ -1468,6 +1470,13 @@ $("read-away-ask").onclick = async () => {
   for (let i = 0; i < 60 && !$("read-away").hidden && !$("read-away-ask").hidden; i++) {
     await new Promise((r) => setTimeout(r, 500));
     await readAway(true);
+    // Android's question takes the focus from the page while it shows. It
+    // didn't come (refused twice, Android asks no more): where to allow it.
+    if (i === 3 && !$("read-away-ask").hidden && document.hasFocus()) {
+      $("read-away-ask").hidden = true;
+      $("read-away-text").textContent = "You can use other apps while Partsong reads. To be told when your score is ready, allow notifications for Partsong in your phone's settings.";
+      break;
+    }
   }
 };
 function stayOpen(why) {
@@ -1972,7 +1981,7 @@ function openCheck(s) {
   // 18 Nov: most Android restarts here were "in the background").
   $("check-keep").hidden = readsOnHidden();
   $("systems-check").hidden = false;
-  $("systems-check").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("systems-check").scrollIntoView({ behavior: SMOOTH, block: "start" });
   return {
     add(i) {
       const label = (labels[i] = Object.assign(document.createElement("p"), { className: "check-page", textContent: `Page ${i + 1}` }));
@@ -2226,7 +2235,7 @@ async function readScan() {
       if (!$("no-music-send").hidden) {
         track("no-music-ask: shown");
         // Below the message, often off the bottom of a phone screen: brought up.
-        requestAnimationFrame(() => $("no-music-send").scrollIntoView({ behavior: "smooth", block: "center" }));
+        requestAnimationFrame(() => $("no-music-send").scrollIntoView({ behavior: SMOOTH, block: "center" }));
       }
     }
     setPageStatus(
@@ -3213,12 +3222,12 @@ function keepInView(el, mine, wait = false) {
   if (r.height > space && mine && mine.style.display !== "none") {
     const m = mine.getBoundingClientRect();
     const y = (m.top + m.bottom) / 2;
-    if (y < top + space * 0.2 || y > bottom - space * 0.4) window.scrollBy({ top: y - (top + space * 0.4), behavior: "smooth" });
+    if (y < top + space * 0.2 || y > bottom - space * 0.4) window.scrollBy({ top: y - (top + space * 0.4), behavior: SMOOTH });
     return true;
   }
   if (r.height > space && wait) return false;
   if (r.top >= top && r.bottom <= bottom) return true;
-  window.scrollBy({ top: r.top - top - Math.max(0, (bottom - top - r.height) / 3), behavior: "smooth" });
+  window.scrollBy({ top: r.top - top - Math.max(0, (bottom - top - r.height) / 3), behavior: SMOOTH });
   return true;
 }
 
@@ -3236,7 +3245,7 @@ function keepAcross(el) {
   const to = f.acrossTo; // (on the element: resetZoom, which show() runs as the app starts, clears it)
   if (to != null && Math.abs(left - to) < f.clientWidth * 0.2 && Math.abs(f.scrollLeft - to) > 1) return;
   f.acrossTo = left;
-  f.scrollTo({ left, behavior: "smooth" });
+  f.scrollTo({ left, behavior: SMOOTH });
 }
 
 // Zooming the music: pinching the pages zooms them alone (1–4 times), so the
@@ -3458,7 +3467,7 @@ function startMarkup(mode = "part") {
   else history.pushState(state, "");
   renderPartChoice();
   renderMarks();
-  window.scrollTo({ top: $("follow").offsetTop - 60, behavior: "smooth" });
+  window.scrollTo({ top: $("follow").offsetTop - 60, behavior: SMOOTH });
 }
 $("start-markup").onclick = () => startMarkup();
 $("doubt-mark").onclick = () => startMarkup();
@@ -3492,7 +3501,7 @@ $("markup-next").onclick = () => {
   const next = nextUnmarked();
   if (!next) return;
   const r = next.view.marks.getBoundingClientRect();
-  window.scrollTo({ top: window.scrollY + r.top + (next.y0 / next.view.h) * r.height - document.querySelector("header").offsetHeight - 24, behavior: "smooth" });
+  window.scrollTo({ top: window.scrollY + r.top + (next.y0 / next.view.h) * r.height - document.querySelector("header").offsetHeight - 24, behavior: SMOOTH });
 };
 
 // ---------- Check and fix systems: where one system ends and the next begins ----------
@@ -3916,6 +3925,7 @@ function setPlaying(on) {
 // The sheet shows one thing at a time (`pane`: part, tempo, mix, loop, or more
 // for sharing and the score's own actions), each opened by its chip or the
 // dots; all of them in landscape view, where there are no chips.
+let panelOpener = null;
 function setPanel(open, nav = true, pane = "part") {
   const wasOpen = !$("panel").hidden;
   if (open) {
@@ -3929,6 +3939,15 @@ function setPanel(open, nav = true, pane = "part") {
   }
   $("panel").hidden = !open;
   $("panel-backdrop").hidden = !open;
+  // For a keyboard or a screen reader: into the sheet as it opens, and back
+  // to what opened it.
+  if (open && !wasOpen) {
+    panelOpener = document.activeElement;
+    $("panel").focus({ preventScroll: true });
+  } else if (!open && wasOpen) {
+    if ($("panel").contains(document.activeElement) && panelOpener?.isConnected) panelOpener.focus({ preventScroll: true });
+    panelOpener = null;
+  }
   const shown = open ? $("panel").dataset.pane ?? "" : null;
   $("settings").setAttribute("aria-expanded", String(open && (shown === "more" || shown === "")));
   for (const chip of document.querySelectorAll(".chip")) chip.setAttribute("aria-expanded", String(shown === chip.dataset.open));
@@ -4384,4 +4403,37 @@ window.launchQueue?.setConsumer(async ({ files: handles }) => {
 addEventListener("hashchange", () => {
   if (location.hash.startsWith("#s=")) receiveFromRelay();
   else if (/^#(receive|import=)/.test(location.hash)) receiveFromPage();
+});
+
+// ---------- The overlays as dialogs, for a keyboard or a screen reader ----------
+// While one is open the page behind is inert (not reached by Tab or read
+// out), it takes the focus and gives it back as it closes, and Escape closes
+// it (as its own Close or No does). Whatever shows or hides them, this follows
+// their `hidden`.
+const DIALOGS = [...document.querySelectorAll('body > [role="dialog"], body > [role="alertdialog"]')];
+let dialogOpener = null;
+function dialogsChanged() {
+  const top = DIALOGS.filter((d) => !d.hidden).at(-1);
+  for (const el of document.body.children) {
+    if (el.tagName !== "SCRIPT" && el.id !== "error-toast" && el !== top) el.inert = !!top;
+  }
+  if (top) top.inert = false;
+  if (top && !top.contains(document.activeElement)) {
+    dialogOpener ??= document.activeElement;
+    top.focus({ preventScroll: true });
+  } else if (!top && dialogOpener) {
+    if (dialogOpener.isConnected) dialogOpener.focus({ preventScroll: true });
+    dialogOpener = null;
+  }
+}
+for (const d of DIALOGS) {
+  d.setAttribute("aria-modal", "true");
+  d.tabIndex = -1;
+  new MutationObserver(dialogsChanged).observe(d, { attributes: true, attributeFilter: ["hidden"] });
+}
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const top = DIALOGS.filter((d) => !d.hidden).at(-1);
+  if (top) (top.querySelector('[id$="-close"], [id$="-no"]') ?? top.querySelector("button"))?.click();
+  else if (!$("panel").hidden) setPanel(false);
 });
