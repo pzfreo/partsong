@@ -23,7 +23,8 @@ def british(f,at):
     return "british" in json.load(urllib.request.urlopen(r))["choices"][0]["message"]["content"].lower()
 norm=lambda s:re.sub(r"[^a-z0-9]","",s.lower())
 lines=json.load(open("lines.json"))
-tts("\n\n".join(lines.values()),"all.wav"," Pause for about a second between paragraphs.")
+# (nova often stops before the last paragraph: a spare one after it is what gets dropped, and is cut off)
+tts("\n\n".join([*lines.values(),"And that is everything."]),"all.wav"," Pause for about a second between paragraphs.")
 length=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0","all.wav"]))
 heard=[british("all.wav",at) for at in (0,max(0,length/2-12),max(0,length-25))]
 print("heard as British (start, middle, end):",heard) # a guide only: the listening model is wrong often enough that a person should choose the take

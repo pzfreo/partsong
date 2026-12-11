@@ -74,7 +74,7 @@ recorder.stop(); await new Promise((r) => (recorder.onstop = r));
 await hush();
 // 4. Share.
 const share = $("share-score");
-await voStart("share", "Tap Share to send it to the choir:", "they get a link with the score and your settings.");
+await voStart("share", "Tap Share to send it to others in your choir:", "they get a link with the score and your settings.");
 await tap($("chip-share"));
 await sleep(600);
 await tap(share, false);
