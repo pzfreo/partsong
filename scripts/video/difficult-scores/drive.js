@@ -53,7 +53,7 @@ await sleep(600);
 await tap($("chip-part"));
 await sleep(1000);
 await voWait();
-into($("lines")); await sleep(800);
+await sleep(800); // (Mark your part on the music is at the top of the Part sheet: no scrolling to it)
 await voStart("parts", "If the list doesn't make sense,", "or to fine-tune it: mark your part on the music.", "top");
 // The tap once the voiceover has said "mark your part on the music".
 await voWait();
