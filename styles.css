@@ -290,6 +290,8 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 /* What a singer changes while practising, a tap from the music: each chip
    opens its own short sheet, and says what is set. */
 .chips { display: flex; justify-content: center; gap: 8px; }
+/* The dots open the whole sheet in landscape view, where there are no chips. */
+#settings { display: none; }
 .chip { min-height: 40px; padding: 0 14px; border-radius: 20px; font-size: 0.9rem; font-weight: 600; white-space: nowrap; min-width: 0; }
 .chip-part { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; display: inline-block; max-width: 9.5rem; background: var(--mine); border-color: var(--gold); }
 .chip[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
@@ -530,6 +532,7 @@ body.big .follow { margin-top: 0; }
     border-top: 0; border-left: 1px solid var(--border);
   }
   body.big .chips { display: none; }
+  body.big #settings { display: inline-flex; }
   body.big .transport-row { display: contents; }
   body.big .icon-round { width: 44px; height: 44px; }
   body.big #play { width: 50px; height: 50px; }

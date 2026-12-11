@@ -3923,9 +3923,9 @@ function setPlaying(on) {
 }
 
 // nav=false when responding to the back button (history already moved).
-// The sheet shows one thing at a time (`pane`: part, tempo, mix, loop, or more
-// for sharing and the score's own actions), each opened by its chip or the
-// dots; all of them in landscape view, where there are no chips.
+// The sheet shows one thing at a time (`pane`: part, with the score's own
+// actions under it, tempo, mix, loop or share), each opened by its chip; all
+// of them in landscape view, where the dots stand in for the chips.
 let panelOpener = null;
 function setPanel(open, nav = true, pane = "part") {
   const wasOpen = !$("panel").hidden;
@@ -3952,7 +3952,7 @@ function setPanel(open, nav = true, pane = "part") {
     panelOpener = null;
   }
   const shown = open ? $("panel").dataset.pane ?? "" : null;
-  $("settings").setAttribute("aria-expanded", String(open && (shown === "more" || shown === "")));
+  $("settings").setAttribute("aria-expanded", String(open && shown === ""));
   for (const chip of document.querySelectorAll(".chip")) chip.setAttribute("aria-expanded", String(shown === chip.dataset.open));
   if (open && current) updateAudioButton();
   updateChips();
@@ -3962,7 +3962,7 @@ function setPanel(open, nav = true, pane = "part") {
 }
 // A tap on what's open closes it; on another, changes to it.
 const openPane = (pane) => setPanel($("panel").hidden || ($("panel").dataset.pane ?? "") !== (document.body.classList.contains("big") ? "" : pane), true, pane);
-$("settings").onclick = () => openPane("more");
+$("settings").onclick = () => openPane("part"); // (landscape only: the whole sheet)
 for (const chip of document.querySelectorAll(".chip")) chip.onclick = () => openPane(chip.dataset.open);
 // What each chip says: the part chosen, the tempo, and the bars set.
 function updateChips() {

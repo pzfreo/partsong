@@ -294,17 +294,17 @@
         </div>
         <p id="fix-link" class="hint" data-pane="part">Parts out of step, or staves grouped wrongly on a page? <button id="start-fix" class="link">Check and fix systems</button></p>
 
-        <h2 data-pane="more">Share</h2>
-        <div class="row2 share-item" data-pane="more" aria-live="polite">
+        <h2 data-pane="share">Share</h2>
+        <div class="row2 share-item" data-pane="share" aria-live="polite">
           <button id="share-score">Send a link to another singer</button>
           <p class="hint">Opens this score in Partsong for them, with your part and settings. Works for a month.</p>
         </div>
-        <p id="panel-share-status" class="muted share-status" data-pane="more" aria-live="polite"></p>
-        <div class="row2 share-item" data-pane="more" aria-live="polite">
+        <p id="panel-share-status" class="muted share-status" data-pane="share" aria-live="polite"></p>
+        <div class="row2 share-item" data-pane="share" aria-live="polite">
           <button id="share-audio">Send a recording of my part</button>
           <p class="hint">What Play plays, as an audio file anyone can play.</p>
         </div>
-        <div class="row2 share-item" data-pane="more" aria-live="polite">
+        <div class="row2 share-item" data-pane="share" aria-live="polite">
           <button id="export-pdf">Save as a PDF file</button>
           <p class="hint">To keep, print or attach to an email. Open PDF brings it back into Partsong.</p>
         </div>
@@ -349,8 +349,8 @@
           </div>
         </div>
 
-        <h2 data-pane="more">This score</h2>
-        <div class="bottom" data-pane="more">
+        <h2 data-pane="part">This score</h2>
+        <div class="bottom" data-pane="part">
           <div class="lock-box">
             <label class="check"><input type="checkbox" id="lock"> <strong>Lock</strong></label>
             <button class="q" aria-controls="lock-help" aria-expanded="false" aria-label="About locking">?</button>
@@ -358,8 +358,8 @@
           <button id="read-again">Read again</button>
           <button id="delete" class="danger">Delete</button>
         </div>
-        <p id="lock-help" class="hint" data-pane="more" hidden>Locked: your part, the title, Read again and Delete can't be changed by accident.</p>
-        <p class="report-link" data-pane="more"><button class="link report-open">Report a problem</button> · <button class="link about-open">About</button> · <a href="help.html" target="_blank" rel="noopener">Help</a></p>
+        <p id="lock-help" class="hint" data-pane="part" hidden>Locked: your part, the title, Read again and Delete can't be changed by accident.</p>
+        <p class="report-link" data-pane="part"><button class="link report-open">Report a problem</button> · <button class="link about-open">About</button> · <a href="help.html" target="_blank" rel="noopener">Help</a></p>
       </div>
 
       <div id="fix-bar" class="markup-bar" hidden>
@@ -381,6 +381,7 @@
           <button id="chip-tempo" class="chip" data-open="tempo" aria-controls="panel">Tempo</button>
           <button id="chip-mix" class="chip" data-open="mix" aria-controls="panel">Mix</button>
           <button id="chip-loop" class="chip" data-open="loop" aria-controls="panel">Bars</button>
+          <button id="chip-share" class="chip" data-open="share" aria-controls="panel">Share</button>
         </div>
         <div class="transport-row">
         <button id="rewind" class="icon-round" aria-label="Back to start bar">
@@ -399,7 +400,7 @@
         <button id="big" class="icon-round" aria-label="Landscape view" aria-pressed="false" title="Landscape view">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z"/></svg>
         </button>
-        <button id="settings" class="icon-round" aria-label="Share, and more for this score" aria-expanded="false" aria-controls="panel">
+        <button id="settings" class="icon-round" aria-label="Practice settings" aria-expanded="false" aria-controls="panel">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
         </button>
         </div>
