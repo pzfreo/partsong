@@ -163,13 +163,15 @@ function page(days, { start, hits }, problems) {
   // Reads by device, and by version: "read-ok (iPhone v326): low memory" etc.
   const byDevice = new Map();
   const byVersion = new Map();
+  const byBuild = new Map(); // the apps' reads: "app: read-ok (Android 408_b48)"
   const add = (map, k, f, n) => { const r = map.get(k) || { ok: 0, low: 0, failed: 0, restarted: 0 }; r[f] += n; map.set(k, r); };
   for (const h of hits) {
-    const m = /^(read-ok|read-failed|read-restarted|read-gave-up) \((\S+) (\S+)\)(.*)$/.exec(h.path);
-    if (!m || (m[1] === "read-failed" && m[4])) continue; // a failure is also counted with its reason
-    const f = m[1] === "read-ok" ? (m[4] ? "low" : "ok") : m[1] === "read-failed" ? "failed" : "restarted";
-    add(byDevice, m[2], f, total(h));
-    add(byVersion, m[3], f, total(h));
+    const m = /^(app: )?(read-ok|read-failed|read-restarted|read-gave-up) \((\S+) (\S+)\)(.*)$/.exec(h.path);
+    if (!m || (m[2] === "read-failed" && m[5])) continue; // a failure is also counted with its reason
+    const f = m[2] === "read-ok" ? (m[5] ? "low" : "ok") : m[2] === "read-failed" ? "failed" : "restarted";
+    if (m[1]) { add(byBuild, `${m[3]} ${m[4]}`, f, total(h)); continue; }
+    add(byDevice, m[3], f, total(h));
+    add(byVersion, m[4], f, total(h));
   }
   const readTable = (first, map, order) => `<table><thead><tr><th>${first}</th><th class="n">Read</th><th class="n">In low memory</th><th class="n">Failed</th><th class="n">Restarted</th></tr></thead><tbody>${[...map]
     .sort(order)
@@ -228,6 +230,52 @@ function page(days, { start, hits }, problems) {
   ])}
   <p class="note">Shares sent counts each share; links opened counts each opening (one link can be opened by several singers, or twice by one). Day-1 counts are a device's first day before it has read a score of its own. "Came on their own" sharing is Partsong spreading to a new choir; "came by a share" is a choir passing it round. From 1 Dec.</p>`;
 
+  // The practice screen (v476, 11 Dec): what gets used, each counted once per opening of a score.
+  const PRACTICE = "2026-12-11";
+  const pr = (what) => is(`practice: ${what}`);
+  // Set against the scores played on the same days (from 11 Dec, as Sharing does with new devices).
+  const played = sumIn(is("play"), cur.filter((d) => d >= PRACTICE));
+  const ofPlayed = (n) => `${n}${played ? ` <span class="u">${pct(n, played)}</span>` : ""}`;
+  const P = (name, what) => [name, pr(what), PRACTICE, "", ofPlayed];
+  const practice = `${vs}
+  <h3>Sheets opened <span class="u">(% of ${played} scores played${cur[0] < PRACTICE ? " since 11 Dec" : ""})</span></h3>${compare([
+    P("Your part", "part sheet"), P("Tempo", "tempo sheet"), P("Mix", "mix sheet"), P("Bars", "loop sheet"), P("Share", "share sheet"),
+  ])}
+  <h3>Changes made</h3>${compare([
+    P("Part chosen from the list", "part from the list"), P("Part marked on the music", "part marked"),
+    P("Tempo changed", "tempo changed"), P("Mix changed", "mix changed"), P("Bars set", "bars set"),
+    ["Turned to landscape view", is("landscape view"), "2026-11-29", "Counted each time a phone is turned sideways with a score open, so not a share of scores played"],
+  ])}
+  <p class="note">Each sheet and change counts once per opening of a score, however often it's done; scores played counts the first play of each opening. A sheet can be opened without changing anything, and a score opened without being played, so a share can pass 100%. From v476 (11 Dec); the site only. For the first days some devices are still on an older version, which is played but doesn't count these, so the shares start low.</p>`;
+
+  // The apps: every count of theirs begins "app: ", and an opening is a visit to /app.
+  const app = (p) => is("app: " + p);
+  const builds = readTable("Build", byBuild, (a, b) => b[0].localeCompare(a[0], undefined, { numeric: true }));
+  const apps = `${tiles([
+    ["Openings", sum(is("/app"))],
+    ["Installed", sum(starts("app: install (")), "The app's first opening on a phone"],
+    ["Updated", sum(starts("app: update (")), "Its first opening under a new build"],
+    ["New devices", sum(app("use: day 1"))],
+    ["Back, 3+ days", sum((p) => p.startsWith("app: ") && DAY3.test(p.slice(5)))],
+    ["Reads worked", sum(app("read-ok"))],
+    ["Reads failed", sum(app("read-failed"))],
+    ["Scores played", sum(app("play"))],
+    ["Shares sent (link or PDF)", sum((p) => p === "app: share" || p === "app: share-pdf")],
+    ["Links opened", sum(app("receive: link"))],
+  ])}
+  <h3>Reads by build</h3>${byBuild.size ? builds : "<p>No reads in the apps in the period.</p>"}
+  <p class="note">The whole period. The apps' counts are kept apart: every other section is the site only. So far these are test builds (from the test site and Play's testers). An app counts as a new device even on a phone that has used the site. The rest of the apps' counts are under Every count, beginning "app: ".</p>`;
+
+  // Getting Partsong: the invitation to test the Android app, installing from the browser, passing it on.
+  const getting = `${vs}${compare([
+    ["Asked to test the Android app", is("beta-ask: shown"), "2026-12-11", "Regulars (3+ days) on an Android phone's browser, asked once"],
+    ["Said yes", is("beta-ask: yes"), "2026-12-11", "Tapped to write in: the email itself isn't counted"],
+    ["Said no thanks", is("beta-ask: no"), "2026-12-11"],
+    ["Installed from the browser", is("install"), SHARE, "Chrome and Edge only: an iPhone's Add to Home Screen can't be counted"],
+    ["Partsong passed on", starts("share-app: "), "2026-11-29", "Share Partsong on the home screen and About: shared, or the link copied"],
+  ])}
+  <p class="note">The invitation shows until it's answered, and is counted each time it shows. The site only.</p>`;
+
   // A device's first day, step by step, by kind of device.
   const STEPS = ["scan music", "camera opened", "photo taken", "images picker opened", "images or PDF chosen", "open PDF", "PDF chosen", "open MusicXML", "MusicXML chosen", "read music", "shared link opened", "shared score added", "shared score played"];
   const kinds = [...new Set(hits.map((h) => /^first-day \(([^)]+)\): /.exec(h.path)?.[1]).filter(Boolean))]
@@ -283,7 +331,7 @@ th .u{font-weight:400}tfoot th{color:var(--text)}tfoot th,tfoot td{border-top:2p
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.tile{border:1px solid var(--border);border-radius:8px;padding:10px}
 .tile .v{font-size:24px;font-weight:700}.tile .l{color:var(--muted);font-size:13px}.tile .was{color:var(--muted);font-size:12px;margin-top:4px;font-variant-numeric:tabular-nums}summary{cursor:pointer;color:var(--accent);margin-top:8px}
 </style></head><body><main>
-<h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · problem log live</div>
+<h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · problem log live · the site, except under Apps</div>
 <nav>${[7, 14, 28].map((n) => `<a href="?days=${n}" class="${n === days ? "on" : ""}">${n} days</a>`).join("")}</nav>
 <h2>Day by day</h2><section>${daily}</section>
 <h2>Reads by device</h2><section>${devices}</section>
@@ -291,6 +339,9 @@ th .u{font-weight:400}tfoot th{color:var(--text)}tfoot th,tfoot td{border-top:2p
 <h2>Reads by version</h2><section>${versions}</section>
 <h2>Coming back</h2><section>${regular}</section>
 <h2>Sharing</h2><section>${sharing}</section>
+<h2>Practice screen</h2><section>${practice}</section>
+<h2>Apps</h2><section>${apps}</section>
+<h2>Getting Partsong</h2><section>${getting}</section>
 <h2>First day</h2><section>${funnel}</section>
 <h2>Pages visited</h2><section>${pageTable}<p class="note">Visits to the site's guides and other pages (not the app). The search pages were submitted on 2 Dec.</p></section>
 <h2>Stay-on-screen pop-up</h2><section>${stayOpen}<p class="note">Shown on a phone or tablet when the singer comes back while a read is under way, or on any device after a read restarted or was given up because Partsong was in the background.</p></section>
