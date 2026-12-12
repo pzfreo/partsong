@@ -78,6 +78,22 @@ f.contentDocument.getElementById("import-yes").click();
 await waitFor(async () => (await idb("readonly", (st) => st.getAll())).length === before + 1, 10000, "added");
 const got = (await idb("readonly", (st) => st.getAll())).find((e) => e.title === "Relay test (2)");
 r.viaLink = { images: got.images.length, pages: got.pages.length, manual: got.manual, octave: got.octave, tempo: got.tempo };
+// It keeps the link it came by, and This score offers to report it (the email carries the link).
+await waitFor(() => !f.contentDocument.getElementById("practice").hidden, 10000, "received score open");
+const rep = f.contentDocument.getElementById("report-shared");
+r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.split("#")[1], shown: !rep.hidden, mail: decodeURIComponent(f.contentDocument.getElementById("report-shared-link").href).includes(got.receivedLink), ownHidden: $("report-shared").hidden };
+
+// 2b. Only a score Partsong has read is taken: a link made some other way,
+// with a photo that has no page of music, is refused; so is one with a page unread.
+const { shareableScore } = await import("/share.js");
+const refusedIn = async (entry, label) => {
+  const made = await shareableScore(entry);
+  const fr = frame(made.link);
+  const says = await offerIn(fr, label);
+  return { says, noYes: fr.contentDocument.getElementById("import-yes").hidden };
+};
+r.extraPhotoRefused = await refusedIn({ id: "x-1", title: "Not music", created: 6, pages: [pages[0]], images: [images[0], images[1]] }, "extra photo refused");
+r.unreadPageRefused = await refusedIn({ id: "x-2", title: "Not read", created: 7, pages: [pages[0], null], images: [images[0], images[1]] }, "unread page refused");
 
 // 3. Tapped while Partsong is already open: only the fragment changes.
 f = frame("/index.html");
@@ -133,4 +149,7 @@ retry.click();
 await waitFor(() => shared, 90000, "link shared");
 r.tryAgain = { isLink: /#s=/.test(shared.text ?? ""), files: shared.files?.length ?? 0 };
 localStorage.removeItem("partsong.relay");
+const REFUSED = "This isn't a score that Partsong has read, so it can't be opened.";
+r.ok = r.reportShared.kept && r.reportShared.shown && r.reportShared.mail && r.reportShared.ownHidden &&
+  r.extraPhotoRefused.says === REFUSED && r.extraPhotoRefused.noYes && r.unreadPageRefused.says === REFUSED && r.unreadPageRefused.noYes;
 window.result = r;

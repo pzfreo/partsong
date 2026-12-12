@@ -2606,6 +2606,8 @@ async function shareScore(id, button, status, label) {
     let mine = prepared?.id === id ? prepared : null;
     if (!mine) {
       const entry = liveEntry(await stored(id));
+      // (Only a score that has been read, every page: Share isn't offered on an unfinished one.)
+      if (entry.pending || !entry.pages?.length || entry.pages.some((p) => !p)) throw new Error("only a score Partsong has read can be shared");
       const key = await shareKey(entry);
       // Unchanged since it was last shared: the same link, straight away.
       const kept = await reusableLink(entry, key);
@@ -2816,8 +2818,10 @@ async function receiveFromRelay() {
     if (!entry && !attempt) await new Promise((r) => setTimeout(r, 3000));
   }
   $("library-status").textContent = "";
-  if (entry) offerImport(entry);
-  else track(`receive-failed (${deviceTag}): ${failure.includes("404") ? "link expired" : "couldn't fetch"}`);
+  if (entry) {
+    entry.receivedLink = `${APP_LINK}#${fragment}`; // (to report it by: This score, Report this shared score)
+    offerImport(entry);
+  } else track(`receive-failed (${deviceTag}): ${failure.includes("404") ? "link expired" : "couldn't fetch"}`);
   if (!entry)
     showNotice(
       failure.includes("404")
@@ -2888,6 +2892,23 @@ function fromOpener() {
 // done() runs once the question is answered either way; if it returns false
 // the score is no longer on offer (another window took it).
 async function offerImport(entry, done = () => {}) {
+  // Only a score Partsong has read is taken: every page with its music, and
+  // no photo without a page (a link or file made some other way could carry
+  // anything). Pages sent with a problem report haven't been read, and their
+  // link could be passed to anyone: they open only where reports are looked
+  // at (localStorage partsong.reports, set by hand).
+  const unread = !entry.pages.length && entry.images?.length > 0;
+  let reports = false;
+  try {
+    reports = !!localStorage.getItem("partsong.reports");
+  } catch {}
+  const read = entry.pages.length > 0 && entry.pages.every((p) => typeof p === "string" && p.trim()) && (entry.images?.length ?? 0) <= entry.pages.length;
+  if (unread ? !reports : !read) {
+    track(`receive-refused: ${unread ? "report pages" : "not a read score"}`);
+    showNotice(unread ? "These are pages sent with a problem report. Only Partsong's team can open them." : "This isn't a score that Partsong has read, so it can't be opened.");
+    done();
+    return;
+  }
   // Pages sent with a problem report (no music read yet): a new scan of them.
   if (!entry.pages.length && entry.images?.length) {
     const n = entry.images.length === 1 ? "page" : `${entry.images.length} pages`;
@@ -3100,6 +3121,11 @@ function openScore(entry, nav = "push") {
   player?.close();
   player = new Player(score);
   playTracked = false;
+  // A score that came by a link can be reported: the email carries the link,
+  // which lets us open the shared copy and remove it.
+  $("report-shared").hidden = !entry.receivedLink;
+  if (entry.receivedLink)
+    $("report-shared-link").href = `mailto:bugs@partsong.app?subject=${encodeURIComponent("Report a shared score")}&body=${encodeURIComponent(`I was sent this score through Partsong and want to report it:\n\n${entry.receivedLink}\n\nWhat's wrong with it: `)}`;
   player.onPosition = (beat) => {
     // Called every frame: the text is written only when the bar changes.
     const text = `Bar ${barAt(beat).number}`;

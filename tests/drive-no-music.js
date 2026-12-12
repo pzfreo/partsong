@@ -86,6 +86,12 @@ $("no-music-no").click();
 r.noThanks = { hidden: $("no-music-send").hidden, counted: events.includes("no-music-ask: no thanks") };
 
 // Opening the report's link: the page arrives as a new scan, to read again.
+// Refused anywhere but where reports are looked at (the link could be passed to anyone).
+location.hash = fragment;
+await waitFor(() => !$("import-offer").hidden, 30000, "refusal");
+r.refused = { says: $("import-question").textContent, noYes: $("import-yes").hidden };
+$("import-no").click();
+localStorage.setItem("partsong.reports", "1");
 location.hash = fragment;
 await waitFor(() => !$("import-offer").hidden, 30000, "offer");
 r.received = { question: $("import-question").textContent };
@@ -97,6 +103,7 @@ r.ok = r.otherReportText === "" && r.hiddenBefore && !r.newcomerAsked && r.sendS
   JSON.stringify(r.counted.slice(0, 2)) === JSON.stringify(["read-no-music (iPad dev): camera, 3 MP, 0 systems, reads before 0", "read-no-music (iPad dev): camera, 3 MP, 0 systems, reads before 2"]) &&
   r.report.open && r.report.button === "Send report with the page" && /isn't sheet music, but it is/.test(r.report.text) &&
   r.sent.to === "bugs@partsong.app" && r.sent.says && r.sent.title === "Pages from a problem report" && r.sent.pages === 0 && r.sent.photos === 1 &&
+  /^These are pages sent with a problem report/.test(r.refused.says) && r.refused.noYes &&
   r.received.question === "Open the page from this problem report as a new scan?" && r.received.scan.pages === 1 &&
   ["no-music-ask: shown", "no-music-ask: send", "report", "report-with-pages"].every((p) => r.reportCounted.includes(p)) && r.hiddenAfterChange &&
   r.askedAgain && r.noThanks.hidden && r.noThanks.counted;
