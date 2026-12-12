@@ -62,7 +62,8 @@ try:
     adb("shell", "pm", "clear", "app.partsong")
     adb("shell", "am", "start", "-n", "app.partsong/.MainActivity")
     version = find(r"^beta · ", 60)[0]
-    if version != f"beta · {NAME}":
+    shown = f"v{NAME}" if NAME.isdigit() else NAME  # (a release, built from main, is shown as the site's is: v477)
+    if version != f"beta · {shown}":
         raise SystemExit(f"android: FAILED (the app says {version!r}, not build {NAME})")
     tap(r"^Try a sample$")
     tap(r"^Read music$", 60)
