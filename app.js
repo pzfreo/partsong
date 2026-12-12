@@ -3053,12 +3053,42 @@ async function sendBackup(byLink) {
     if (far !== undefined) bar.value = far;
   };
   for (const b of buttons) b.disabled = true;
+  let lock = null;
   try {
     const n = mine.ids.length;
     const entries = mine.ids.map((id) => () => db.get(id));
     if (byLink) {
       if (!mine.link) {
-        const { link, tooBig, why } = await backupLink(entries, busy, mine.sending);
+        // A phone stops the upload when Partsong goes to the background (another
+        // app, or the screen off): the screen is kept on, and an upload that
+        // failed while away carries on from where it was once Partsong is back.
+        lock = await navigator.wakeLock?.request("screen").catch(() => null);
+        let away, made;
+        // (A lock is dropped whenever the page is hidden: taken again each time it's back.)
+        const noteAway = async () => {
+          if (document.visibilityState !== "visible") away = true;
+          else lock = await navigator.wakeLock?.request("screen").catch(() => null);
+        };
+        document.addEventListener("visibilitychange", noteAway);
+        try {
+          for (;;) {
+            away = document.visibilityState !== "visible";
+            made = await backupLink(entries, busy, mine.sending, {
+              // A score's own link (as Share keeps it): reused while it matches and has a month to run.
+              kept: async (e) => (await reusableLink(e))?.split("#s=")[1] ?? null,
+              keep: async (e, link) => rememberLink(e.id, { key: await shareKey(e), link, at: Date.now() }),
+            });
+            if (made.link || made.tooBig || !away) break;
+            if (closed()) return;
+            track("backup: away");
+            if (document.visibilityState !== "visible") await new Promise((back) => document.addEventListener("visibilitychange", function seen() { if (document.visibilityState === "visible") { document.removeEventListener("visibilitychange", seen); back(); } }));
+            await new Promise((r) => setTimeout(r, 1500)); // (the connection takes a moment to come back)
+            if (closed()) return;
+          }
+        } finally {
+          document.removeEventListener("visibilitychange", noteAway);
+        }
+        const { link, tooBig, why } = made;
         if (tooBig) {
           track("backup-too-big");
           return say(`${why[0].toUpperCase()}${why.slice(1)}. Save a backup file instead, and open it on the other device with Open PDF.`);
@@ -3083,6 +3113,7 @@ async function sendBackup(byLink) {
   } catch (e) {
     say(`Couldn't ${byLink ? "make the link" : "make the backup"}: ${e.message}`);
   } finally {
+    lock?.release().catch(() => {});
     if (!closed()) for (const b of buttons) b.disabled = false;
   }
 }

@@ -349,8 +349,8 @@ async function shareable(file, what) {
 
 // Every score by one link, to move them to the singer's other device: each
 // score's file goes to the relay as its own copy (so no upload is bigger than
-// one score, and the phone never holds them all), sealed with the one key,
-// and the link is to a list of them. Up to BACKUP_MAX in all; past that, or
+// one score, and the phone never holds them all), sealed with a key of its
+// own, and the link is to a list of them ("id.key" each). Up to BACKUP_MAX in all; past that, or
 // with one score past the relay's own limit, there's no link ({ tooBig, why })
 // and nothing has been uploaded: the backup file is the way.
 // entries: a function per score giving its library entry. progress(text, how far: 0 to 1).
@@ -366,18 +366,24 @@ export const backupMax = () => {
   } catch {}
   return 200e6;
 };
-export async function backupLink(entries, progress, state) {
+export async function backupLink(entries, progress, state, links) {
   const n = entries.length;
   state.raw ??= crypto.getRandomValues(new Uint8Array(32));
-  state.ids ??= [];
-  if (!state.total) {
-    // How big, before anything is sent.
+  state.parts ??= []; // per score, once settled: its own link's "id.key", or null (gone since it was listed)
+  if (state.total === undefined) {
+    // How big, before anything is sent. A score whose own link is still good
+    // (links.kept: shared or backed up unchanged within the month) isn't sent again.
     let total = 0, held = 0;
     const kept = [];
     for (const [i, entry] of entries.entries()) {
       progress(`Preparing score ${i + 1} of ${n}…`, i / (2 * n));
       const e = await entry();
       if (!e) continue;
+      const part = await links?.kept(e);
+      if (part) {
+        state.parts[i] = part;
+        continue;
+      }
       const file = await scoreFile(e);
       if (file.size + 32 > RELAY_MAX) return { link: null, tooBig: true, why: `“${e.title}” is too big for a link (${mbOf(file.size)} MB)` };
       total += file.size;
@@ -392,18 +398,27 @@ export async function backupLink(entries, progress, state) {
   }
   let size = 0;
   try {
-    for (let i = state.ids.length; i < n; i++) {
+    for (let i = 0; i < n; i++) {
+      if (state.parts[i] !== undefined) continue;
       progress(`Uploading score ${i + 1} of ${n}…`, (n + i) / (2 * n));
-      const e = state.kept[i] ? null : await entries[i]();
-      const file = state.kept[i] ?? (e && (await scoreFile(e)));
-      const id = file ? newId() : null; // (a score gone since it was listed: left out)
-      size = file?.size ?? 0;
-      if (file) await relayFetch(`/s/${id}`, { method: "PUT", body: await sealed(state.raw, file) });
+      const e = await entries[i]();
+      if (!e) {
+        state.parts[i] = null;
+        continue;
+      }
+      // Each under a key of its own, which is the score's own link: kept with
+      // the score (links.keep), so sharing it, or another backup, sends nothing.
+      const file = state.kept[i] ?? (await scoreFile(e));
+      const id = newId();
+      const raw = crypto.getRandomValues(new Uint8Array(32));
+      size = file.size;
+      await relayFetch(`/s/${id}`, { method: "PUT", body: await sealed(raw, file) });
       state.kept[i] = null;
-      state.ids.push(id);
+      state.parts[i] = `${id}.${b64url(raw)}`;
+      await links?.keep(e, `${appBase()}#s=${state.parts[i]}`);
     }
     const id = newId();
-    const index = new Blob([JSON.stringify({ format: BACKUP_INDEX, scores: state.ids.filter(Boolean) })]);
+    const index = new Blob([JSON.stringify({ format: BACKUP_INDEX, scores: state.parts.filter(Boolean) })]);
     size = index.size;
     await relayFetch(`/s/${id}`, { method: "PUT", body: await sealed(state.raw, index) });
     return { link: `${appBase()}#s=${id}.${b64url(state.raw)}` };
@@ -417,8 +432,9 @@ export async function backupLink(entries, progress, state) {
 export async function entryFromRelay(fragment) {
   const [, id, key64] = /^s=([\w-]{22})\.([\w-]{43})$/.exec(fragment) ?? [];
   if (!id) return null;
-  const key = await crypto.subtle.importKey("raw", unb64url(key64), "AES-GCM", false, ["decrypt"]);
-  const opened = async (id) => {
+  const keyOf = (key64) => crypto.subtle.importKey("raw", unb64url(key64), "AES-GCM", false, ["decrypt"]);
+  const opened = async (id, key = keyOf(key64)) => {
+    key = await key;
     const data = new Uint8Array(await (await relayFetch(`/s/${id}`)).arrayBuffer());
     if (new TextDecoder().decode(data.subarray(0, 4)) !== RELAY_MAGIC) throw new Error("not a Partsong score");
     return crypto.subtle.decrypt({ name: "AES-GCM", iv: data.subarray(4, 16) }, key, data.subarray(16));
@@ -428,7 +444,9 @@ export async function entryFromRelay(fragment) {
   // A list of scores (backupLink): each is fetched as it's added.
   if (new TextDecoder().decode(first.slice(0, 60)).includes(BACKUP_INDEX)) {
     const { scores } = JSON.parse(new TextDecoder().decode(first));
-    return { backup: scores.filter((s) => /^[\w-]{22}$/.test(s)).slice(0, BACKUP_MOST).map((s) => async () => scoreOf(await opened(s))) };
+    // Each score is "id.key", its own link (v483's lists: the id alone, under the list's key).
+    const parts = scores.map((s) => /^([\w-]{22})(?:\.([\w-]{43}))?$/.exec(s)).filter(Boolean).slice(0, BACKUP_MOST);
+    return { backup: parts.map(([, id, own]) => async () => scoreOf(await opened(id, own && keyOf(own)))) };
   }
   return scoreOf(first);
 }

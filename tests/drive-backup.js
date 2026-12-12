@@ -110,6 +110,9 @@ await idb("readwrite", (s) => s.put({ id: "bk-big", title: "Big", created: 8, pa
 localStorage.setItem("partsong.backupMax", "20000000");
 await home();
 let puts = 0, failOn = 0;
+// (A score keeps the link it was last sent by and isn't uploaded again: forgotten here, for the steps that count uploads.)
+const forget = async () => { for (const e of await all()) if (e.shareLink) { delete e.shareLink; await idb("readwrite", (s) => s.put(e)); } };
+await forget();
 const realFetch = window.fetch;
 window.fetch = (u, o) => { if (o?.method === "PUT" && ++puts === failOn) return Promise.reject(new TypeError("Failed to fetch")); return realFetch(u, o); };
 shared = null;
@@ -137,6 +140,45 @@ const putsAtFailure = puts;
 $("backup-link").click();
 await waitFor(() => !$("backup-made").hidden, 180000, "link after carrying on");
 r.carriedOn = { putsAtFailure, putsInAll: puts, isLink: /#s=/.test($("backup-url").value) };
+// 7b. The phone stops the upload because Partsong went to the background: no
+// failure is shown, and it carries on by itself once Partsong is on screen again.
+$("backup-close").click(); await sleep(300);
+const seen = (state) => { Object.defineProperty(document, "visibilityState", { value: state, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); };
+await forget();
+puts = 0; failOn = 2;
+const failingFetch = window.fetch;
+window.fetch = (u, o) => { if (o?.method === "PUT" && puts + 1 === failOn) seen("hidden"); return failingFetch(u, o); };
+$("backup-open").click(); await sleep(300);
+$("backup-link").click();
+await waitFor(() => puts >= 2, 180000, "upload stopped while away");
+await sleep(1500);
+const whileAway = { says: $("backup-status").textContent, puts, made: !$("backup-made").hidden };
+seen("visible");
+await waitFor(() => !$("backup-made").hidden, 180000, "link after coming back");
+r.away = { whileAway, putsInAll: puts, isLink: /#s=/.test($("backup-url").value) };
+delete document.visibilityState;
+// 7c. Again, nothing changed: each score's own link is kept with it, so only
+// the list is uploaded, and the link kept with a score is one Share would reuse
+// (it matches the score as it is now).
+$("backup-close").click(); await sleep(300);
+puts = 0; failOn = 0;
+$("backup-open").click(); await sleep(300);
+$("backup-link").click();
+await waitFor(() => !$("backup-made").hidden, 180000, "link, nothing new to upload");
+const { entryFromRelay, shareKey } = await import("/share.js");
+const again = await entryFromRelay("s=" + $("backup-code").value);
+const oneNow = await (await import("/db.js")).get("bk-1"); // (as the app reads it)
+// A list as v483 made them (each score's id alone, under the list's key) still opens.
+const oldKey = crypto.getRandomValues(new Uint8Array(32));
+const sealOld = async (blob) => { const iv = crypto.getRandomValues(new Uint8Array(12)); const k = await crypto.subtle.importKey("raw", oldKey, "AES-GCM", false, ["encrypt"]); return new Blob(["PSR1", iv, await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, await blob.arrayBuffer())]); };
+const id22 = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const relay = localStorage.getItem("partsong.relay");
+const oldScore = id22(), oldList = id22();
+await realFetch(`${relay}/s/${oldScore}`, { method: "PUT", body: await sealOld(await share.scoreFile(oneNow)) });
+await realFetch(`${relay}/s/${oldList}`, { method: "PUT", body: await sealOld(new Blob([JSON.stringify({ format: "partsong-backup-links", scores: [oldScore] })])) });
+const old = await entryFromRelay(`s=${oldList}.${btoa(String.fromCharCode(...oldKey)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`);
+r.oldList = { scores: old.backup.length, title: (await old.backup[0]()).title };
+r.reused = { puts, scores: again.backup.length, firstTitle: (await again.backup[0]()).title, keptForShare: oneNow.shareLink?.key === (await shareKey(oneNow)) && /#s=[\w-]{22}\.[\w-]{43}$/.test(oneNow.shareLink.link) };
 window.fetch = realFetch;
 const bigLink = $("backup-url").value;
 const bigCode = $("backup-code").value;
@@ -192,6 +234,8 @@ r.ok = r.offered && r.file.isPdf && r.file.scores === 2 && r.file.hidesScores &&
   r.linkAdded === "Added 1 score. 1 was already here." && r.afterLink.scores === 3 && r.afterLink.one.images === 2 && r.afterLink.one.octave === -1 && !r.afterLink.one.sentToYou && r.afterLink.twoKept === "Backup two, renamed here" &&
   r.fileAdded === "Added 2 scores." && r.afterFile.titles.join() === "Backup one,Backup two" && r.afterFile.stillHome && r.fileAgain === "Added 0 scores. 2 were already here." &&
   r.hintSaysLimit === "20" && r.tooBig.nothingUploaded && r.tooBig.nothingShared && r.bigFile.over20 && r.bigFile.scores === 3 && r.bigFile.last.images === 4 &&
+  !/^Couldn't/.test(r.away.whileAway.says) && r.away.whileAway.puts === 2 && !r.away.whileAway.made && r.away.putsInAll === 5 && r.away.isLink &&
+  r.oldList.scores === 1 && r.oldList.title === "Backup one" && r.reused.puts === 1 && r.reused.scores === 3 && !!r.reused.firstTitle && r.reused.keptForShare &&
   r.carriedOn.putsAtFailure === 2 && r.carriedOn.putsInAll === 5 && r.carriedOn.isLink && r.bigLinkAdded === "Added 1 score. 2 were already here." && r.bigBack === 4 &&
   r.missed === "Added 0 scores. 3 didn't arrive: open the backup again to add them." &&
   r.closedMeanwhile.wasBusy && r.closedMeanwhile.nothingShared && r.closedMeanwhile.says === "" && r.closedMeanwhile.buttonsReady &&
