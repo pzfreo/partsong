@@ -1,6 +1,13 @@
 package app.partsong
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import java.io.File
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +26,67 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     current = WeakReference(this)
+    take(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    take(intent)
+  }
+
+  // What another app hands over: a Partsong link that was tapped (the manifest
+  // claims https://partsong.app/, prepare.sh), or a PDF shared to Partsong. Left
+  // in the app's cache (incoming/) for the page to pick up when it's next in
+  // view (src/lib.rs, incoming; web/native-reader.js): a link's part after the
+  // #, or the file with its name.
+  private fun take(intent: Intent?) {
+    intent ?: return
+    // (Opened again from the recent apps list: Android hands over the same intent.)
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    val dir = File(cacheDir, "incoming")
+    when (intent.action) {
+      Intent.ACTION_VIEW -> {
+        val link = intent.data ?: return
+        val fragment = link.encodedFragment ?: return
+        if (link.host != "partsong.app") return
+        dir.mkdirs()
+        File(dir, "link").writeText(fragment)
+        tellPage()
+      }
+      Intent.ACTION_SEND -> {
+        @Suppress("DEPRECATION")
+        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+        Thread {
+          try {
+            var name = "shared.pdf"
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+              if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+            }
+            dir.mkdirs()
+            val part = File(dir, "file.part")
+            contentResolver.openInputStream(uri)?.use { from -> part.outputStream().use { to -> from.copyTo(to) } } ?: return@Thread
+            File(dir, "name").writeText(name)
+            part.renameTo(File(dir, "file")) // (whole, before the page sees it)
+            tellPage()
+          } catch (e: Exception) {
+            android.util.Log.e("Partsong", "shared file: $e")
+          }
+        }.start()
+      }
+    }
+  }
+
+  // The page is told to look (the app already open, it wouldn't otherwise:
+  // nothing about it changes when Android hands the app something new). Not
+  // yet loaded, it looks for itself when it has.
+  private fun tellPage() = runOnUiThread {
+    webView(window.decorView)?.evaluateJavascript("window.dispatchEvent(new Event('partsong-incoming'))", null)
+  }
+
+  private fun webView(view: View): WebView? {
+    if (view is WebView) return view
+    if (view is ViewGroup) for (i in 0 until view.childCount) webView(view.getChildAt(i))?.let { return it }
+    return null
   }
 
   companion object {

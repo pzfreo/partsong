@@ -75,3 +75,29 @@ open(p, "w").write(s[:at] + service + s[at:])
 PY
   fi
 fi
+# And other apps can hand things to it (android/MainActivity.kt, take): a tapped
+# https://partsong.app/ link opens the app (only the site's front page, where
+# shared links point: #s=...; Android trusts the claim by the site's
+# .well-known/assetlinks.json), and a PDF can be shared to it.
+if [ -f $MANIFEST ] && ! grep -q 'android:host="partsong.app"' $MANIFEST; then
+  python3 - $MANIFEST <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+filters = """            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="partsong.app" android:path="/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+"""
+assert s.count("        </activity>") == 1, "the app's activity"
+at = s.index("        </activity>")
+open(p, "w").write(s[:at] + filters + s[at:])
+PY
+fi

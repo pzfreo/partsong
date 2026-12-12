@@ -40,6 +40,8 @@ jobs:
           cp -r *.html llms.txt f52e18cebc78124fcd0ce6bed3cb1ef1.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml \
             omr models lib fonts video _site/
           mkdir -p _site/samples && cp samples/tallis-if-ye-love-me.pdf _site/samples/
+          # For the Android app to open partsong.app links itself (App Links): its signing keys.
+          mkdir -p _site/.well-known && cp .well-known/assetlinks.json _site/.well-known/
       # The version is the number of commits on main: it only ever goes up
       # (v121, v122, ...), and `git rev-list --reverse HEAD | sed -n 121p`
       # gives the commit a version came from.

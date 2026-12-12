@@ -147,6 +147,44 @@
       </details>
     </div>
   </div>
+  <div id="backup" class="report-overlay" role="dialog" aria-labelledby="backup-heading" hidden>
+    <div class="report-card about-card move-card">
+      <h2 id="backup-heading">Copy all your scores</h2>
+      <p id="backup-what"></p>
+      <div id="backup-to">
+        <h3>To another device</h3>
+        <div class="row2 share-item">
+          <button id="backup-link">Make a link and a code</button>
+          <p class="hint">Uploads your scores, encrypted, and gives you a link and a code that bring them to your other phone or computer. For your own devices. Works for a month, for up to <span id="backup-max">200</span> MB of scores.</p>
+        </div>
+        <progress id="backup-progress" max="1" value="0" hidden></progress>
+        <p id="backup-status" class="muted share-status" aria-live="polite"></p>
+        <div id="backup-made" hidden>
+          <p>Ready. On the other device, open the link; or open Partsong there, tap Copy all your scores, and paste the code.</p>
+          <label for="backup-url">Link</label>
+          <div class="move-copy"><input id="backup-url" readonly><button id="backup-url-copy">Copy</button><button id="backup-url-send" hidden>Send</button></div>
+          <label for="backup-code">Code</label>
+          <div class="move-copy"><textarea id="backup-code" rows="3" readonly></textarea><button id="backup-code-copy">Copy</button></div>
+          <p id="backup-copied" class="muted share-status" aria-live="polite"></p>
+        </div>
+      </div>
+      <h3>From another device</h3>
+      <form id="backup-paste-form" class="move-copy">
+        <input id="backup-paste" type="text" placeholder="Paste the link or code here" aria-label="The link or code from your other device" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="primary">Bring them in</button>
+      </form>
+      <p id="backup-paste-status" class="muted share-status" aria-live="polite"></p>
+      <div id="backup-keep">
+        <h3>As a file</h3>
+        <div class="row2 share-item">
+          <button id="backup-file">Save a backup file</button>
+          <p class="hint">One file with every score, to keep safe or to carry across. It doesn't expire and has no size limit. Open PDF brings the scores back.</p>
+        </div>
+        <p id="backup-file-status" class="muted share-status" aria-live="polite"></p>
+      </div>
+      <div class="actions"><button id="backup-close" class="primary">Close</button></div>
+    </div>
+  </div>
   <main>
     <section id="home">
       <div class="intro">
@@ -173,14 +211,6 @@
       </div>
       <p class="muted beta-note">Partsong is in beta and won't read every score perfectly yet. If something goes wrong, please <button class="link report-open">report a problem</button>.</p>
       <h2>Your scores</h2>
-      <!-- For regular users on an Android phone's browser: would they try the Android app before it's out? -->
-      <div id="beta-card" class="install-card" hidden>
-        <p><strong>Would you help test the Partsong Android app?</strong> It reads your music faster and keeps reading while you use other apps. It isn't in the Play Store for everyone yet: a few testers are trying it first.</p>
-        <div class="actions">
-          <a id="beta-yes" class="button primary" href="mailto:paul@partsong.app?subject=Testing%20the%20Partsong%20Android%20app&amp;body=Yes%2C%20I%27d%20like%20to%20help%20test%20the%20Partsong%20Android%20app.%0A%0AThe%20Google%20account%20(email)%20I%20use%20on%20my%20phone%3A%20">Yes, email Paul</a>
-          <button id="beta-no">No thanks</button>
-        </div>
-      </div>
       <div id="install-card" class="install-card" hidden>
         <p><strong>Install Partsong</strong>: it opens like an app, straight from your home screen, and works offline.</p>
         <div class="actions">
@@ -201,6 +231,7 @@
       <ul id="library" class="library"></ul>
       <p id="library-none" class="muted" hidden>No scores match.</p>
       <p id="library-nothing" class="muted">Nothing scanned yet.</p>
+      <p id="backup-row" class="muted"><button id="backup-open" class="link">Copy all your scores to or from here</button></p>
       <p class="report-link"><span class="footer-sample"><button class="link try-sample">Try a sample score</button> · </span><button class="link report-open">Report a problem</button> · <button class="link about-open">About</button> · <a href="help.html" target="_blank" rel="noopener">Help</a></p>
     </section>
 

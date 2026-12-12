@@ -197,6 +197,29 @@ if (!navigator.share) {
   };
 }
 
+// What another app handed over (android/MainActivity.kt: a Partsong link that
+// was tapped, or a PDF shared to Partsong), picked up when the app says so, and
+// whenever the page loads or comes into view: a link goes to the page as a tapped link does in a browser (its
+// #fragment), a file as one chosen with Open PDF. Looked for a few times: the
+// file is still being copied in as the app appears.
+async function takeIncoming() {
+  for (const wait of [0, 500, 1500, 3000]) {
+    await new Promise((r) => setTimeout(r, wait));
+    const got = await invoke("incoming").catch(() => null);
+    if (!got) continue;
+    const [kind, value] = got;
+    if (kind === "link" && /^s=[\w-]{22}\.[\w-]{43}$/.test(value)) location.hash = `#${value}`;
+    else if (kind === "file") {
+      const bytes = await invoke("incoming_file").catch(() => null);
+      if (bytes) dispatchEvent(new CustomEvent("partsong-open", { detail: [new File([bytes], value, { type: "application/pdf" })] }));
+    }
+    return;
+  }
+}
+addEventListener("load", takeIncoming);
+addEventListener("partsong-incoming", takeIncoming); // (the app's own word that something has come)
+document.addEventListener("visibilitychange", () => document.hidden || takeIncoming());
+
 // Whether this webview has a GPU a page can use (WebGPU), for the log: the
 // reader doesn't use one yet, and whether it could is a fact about the phone.
 async function gpuHere() {

@@ -461,6 +461,35 @@ async fn encoder_model(app: AppHandle, name: Option<String>, from: usize, to: us
     Ok((size, piece))
 }
 
+// ---- what another app hands over (android/MainActivity.kt, take: a tapped Partsong link, or a PDF shared to the app) ----
+
+/// What's waiting, once: ("link", the link's part after the #), or ("file",
+/// its name) with the file itself still to fetch (incoming_file). The activity
+/// leaves them in the app's cache.
+#[tauri::command]
+async fn incoming(app: AppHandle) -> Result<Option<(String, String)>, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("incoming");
+    if let Ok(link) = std::fs::read_to_string(dir.join("link")) {
+        let _ = std::fs::remove_file(dir.join("link"));
+        return Ok(Some(("link".into(), link)));
+    }
+    if dir.join("file").exists() {
+        let name = std::fs::read_to_string(dir.join("name")).unwrap_or_else(|_| "shared.pdf".into());
+        return Ok(Some(("file".into(), name)));
+    }
+    Ok(None)
+}
+
+/// The file that was shared to the app (incoming said there is one): its bytes, once.
+#[tauri::command]
+async fn incoming_file(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("incoming");
+    let bytes = std::fs::read(dir.join("file")).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(dir.join("file"));
+    let _ = std::fs::remove_file(dir.join("name"));
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 // ---- sharing from the app (dist/native-reader.js: navigator.share where the webview has none) ----
 
 /// The phone's share sheet with some text or a file (its bytes in base64).
@@ -958,7 +987,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share])
+        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

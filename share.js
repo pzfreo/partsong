@@ -154,6 +154,115 @@ async function pdfFile(entry, photos) {
   return new File(parts, `${title}.partsong.pdf`, { type: "application/pdf" });
 }
 
+// ---------- backup: every score in one file ----------
+// To move a library to another device, or to keep it safe: one PDF whose
+// attachments are the scores' own .partsong.pdf files (each opens anywhere, and
+// a PDF reader lists them), behind a page saying what it is. A PDF because
+// that's what phones' share sheets and Open PDF take. The attachments are
+// deflated, which keeps their /PartsongScore out of sight of a Partsong from
+// before backups (it would take the first score's music with every score's
+// photos): to that one this is an ordinary PDF.
+const BACKUP_MARK = /\/Type \/Catalog \/PartsongBackupCount \d+/; // the catalog, at the file's start
+const BACKUP_FIRST = 8; // objects: 1 catalog, 2 pages, 3 info, 4-5 fonts, 6 page, 7 its contents, then per score: file, filespec
+
+// entries: a function per score giving its library entry, so that only one
+// score's photos are in memory at a time. progress(i) as score i is begun.
+export async function backupFile(entries, progress = () => {}) {
+  const scores = [];
+  for (const [i, entry] of entries.entries()) {
+    progress(i);
+    const e = await entry();
+    if (!e) continue; // (gone from storage since it was listed)
+    const file = await scoreFile(e);
+    scores.push({ name: file.name, packed: await new Response(file.stream().pipeThrough(new CompressionStream("deflate"))).blob() });
+  }
+  const n = scores.length;
+  const day = new Date().toISOString().slice(0, 10);
+  const app = appBase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const names = scores.map((s) => s.name.replace(/\.partsong\.pdf$/, ""));
+  const lines = [
+    ["F2", 20, "Partsong scores"],
+    ["F1", 12, `A backup of ${n} score${n === 1 ? "" : "s"} from Partsong (${app}), made ${day}.`],
+    ["F1", 12, ""],
+    ["F1", 12, "To put them back, or onto another phone or computer:"],
+    ["F1", 12, `- Open ${app} or the Partsong app, tap Open PDF and choose this file.`],
+    ["F1", 12, "- Android, with the Partsong app installed: share this file to Partsong."],
+    ["F1", 12, ""],
+    ...names.slice(0, 40).map((t) => ["F1", 10, t]),
+    ...(n > 40 ? [["F1", 10, `and ${n - 40} more`]] : []),
+  ];
+  const note = [];
+  let y = 780;
+  for (const [font, size, text] of lines) {
+    note.push(`BT /${font} ${size} Tf 50 ${y} Td ${pdfText(text)} Tj ET`);
+    y -= size + (size === 10 ? 5 : 10);
+  }
+  const parts = [];
+  const offsets = [];
+  let pos = 0;
+  const add = (b) => {
+    b = typeof b === "string" ? bytes(b) : b;
+    parts.push(b);
+    pos += b.size ?? b.length;
+  };
+  const obj = (num, dict, stream) => {
+    offsets[num] = pos;
+    add(`${num} 0 obj\n${dict}\n`);
+    if (stream) {
+      add("stream\n");
+      add(stream);
+      add("\nendstream\n");
+    }
+    add("endobj\n");
+  };
+  // (Numbered, so the names are in order, as a PDF's list of them must be, and no two alike.)
+  const specs = scores.map((s, i) => [pdfText(`${String(i + 1).padStart(3, "0")} ${s.name}`), BACKUP_FIRST + i * 2 + 1]);
+  add("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
+  obj(1, `<< /Type /Catalog /PartsongBackupCount ${n} /Pages 2 0 R /Names << /EmbeddedFiles << /Names [${specs.map(([name, ref]) => `${name} ${ref} 0 R`).join(" ")}] >> >> >>`);
+  obj(2, "<< /Type /Pages /Kids [6 0 R] /Count 1 >>");
+  obj(3, `<< /Title (Partsong scores) /Creator (Partsong) /Producer (Partsong ${SHOWN_VERSION}) >>`);
+  obj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  obj(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const text = bytes(note.join("\n"));
+  obj(6, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 7 0 R >>");
+  obj(7, `<< /Length ${text.length} >>`, text);
+  for (const [i, { packed }] of scores.entries()) {
+    const [name, spec] = specs[i];
+    obj(spec - 1, `<< /Type /EmbeddedFile /Subtype /application#2Fpdf /PartsongBackup ${i} /Filter /FlateDecode /Length ${packed.size} >>`, packed);
+    obj(spec, `<< /Type /Filespec /F ${name} /UF ${name} /EF << /F ${spec - 1} 0 R >> /Desc (Partsong score) >>`);
+  }
+  const size = BACKUP_FIRST + n * 2;
+  const xref = pos;
+  add(`xref\n0 ${size}\n0000000000 65535 f \n`);
+  for (let k = 1; k < size; k++) add(`${String(offsets[k]).padStart(10, "0")} 00000 n \n`);
+  add(`trailer\n<< /Size ${size} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new File(parts, `Partsong scores ${day}.partsong.pdf`, { type: "application/pdf" });
+}
+
+// A backup's scores: { backup: [read, ...] }, each read() giving one score's
+// library entry (or null), so a big backup is never in memory whole. Found by
+// the file's own table of where its objects are. Null if the table can't be read.
+async function readBackup(file) {
+  const latin1 = async (from, to) => new TextDecoder("latin1").decode(await file.slice(Math.max(0, from), to).arrayBuffer());
+  const xref = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(await latin1(file.size - 64, file.size))?.[1]);
+  if (!xref) return null;
+  const offsets = [...(await latin1(xref, file.size)).matchAll(/(\d{10}) 00000 n/g)].map((m) => Number(m[1]));
+  const backup = [];
+  for (const at of offsets) {
+    const head = (await latin1(at, at + 300)).split("endobj")[0]; // (a short object: not the next one's too)
+    const i = /\/PartsongBackup (\d+)/.exec(head)?.[1];
+    const length = Number(/\/Length (\d+)/.exec(head)?.[1]);
+    const start = /stream\n/.exec(head);
+    if (i === undefined || Number(i) >= offsets.length || !length || !start) continue; // (no more scores than objects, whatever the file says)
+    const packed = file.slice(at + start.index + start[0].length, at + start.index + start[0].length + length);
+    backup[Number(i)] = async () => {
+      const pdf = await new Response(packed.stream().pipeThrough(new DecompressionStream("deflate"))).blob();
+      return readPdfScore(new File([pdf], "score.partsong.pdf", { type: "application/pdf" }));
+    };
+  }
+  return { backup: backup.filter(Boolean) };
+}
+
 // ---------- relay: share by link ----------
 // Sharing uploads the PDF, encrypted on the phone (AES-GCM), to Partsong's
 // relay (relay/), and shares just the link <app>#s=<id>.<key> (WhatsApp drops
@@ -212,22 +321,94 @@ export const LINK_REUSE_MS = 30 * 864e5;
 // What a share sends: { file, link, why }; link null when the relay couldn't take
 // it (then the file is shared), and why says why: too big, too slow, or unreachable.
 export async function shareableScore(entry) {
-  const file = await scoreFile(entry);
-  const id = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  return shareable(await scoreFile(entry), "the score is");
+}
+// A file sealed with the link's key, as the relay stores it.
+async function sealed(raw, file) {
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return new Blob([RELAY_MAGIC, iv, await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await file.arrayBuffer())]);
+}
+const newId = () => b64url(crypto.getRandomValues(new Uint8Array(16)));
+const mbOf = (size) => Math.max(1, Math.round(size / 1e6));
+const whyFailed = (e, size) => (e.name === "AbortError" ? `the upload took too long: ${mbOf(size)} MB on this connection` : e.name === "TypeError" ? "couldn't reach the link service" : e.message);
+
+async function shareable(file, what) {
+  const id = newId();
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const link = `${appBase()}#s=${id}.${b64url(raw)}`;
-  const mb = Math.max(1, Math.round(file.size / 1e6));
+  // (Sealing adds 32 bytes: said before a big file is read and sealed for nothing.)
+  if (file.size + 32 > RELAY_MAX) return { file, link: null, tooBig: true, why: `${what} too big for a link (${mbOf(file.size)} MB)` };
   try {
-    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await file.arrayBuffer());
-    const body = new Blob([RELAY_MAGIC, iv, sealed]);
-    if (body.size > RELAY_MAX) return { file, link: null, why: `the score is too big for a link (${mb} MB)` };
-    await relayFetch(`/s/${id}`, { method: "PUT", body });
+    await relayFetch(`/s/${id}`, { method: "PUT", body: await sealed(raw, file) });
     return { file, link };
   } catch (e) {
-    const why = e.name === "AbortError" ? `the upload took too long: ${mb} MB on this connection` : e.name === "TypeError" ? "couldn't reach the link service" : e.message;
-    return { file, link: null, why };
+    return { file, link: null, why: whyFailed(e, file.size) };
+  }
+}
+
+// Every score by one link, to move them to the singer's other device: each
+// score's file goes to the relay as its own copy (so no upload is bigger than
+// one score, and the phone never holds them all), sealed with the one key,
+// and the link is to a list of them. Up to BACKUP_MAX in all; past that, or
+// with one score past the relay's own limit, there's no link ({ tooBig, why })
+// and nothing has been uploaded: the backup file is the way.
+// entries: a function per score giving its library entry. progress(text, how far: 0 to 1).
+// state: kept by the caller between tries, so a try after a failed upload
+// carries on from the score it stopped at.
+const BACKUP_INDEX = "partsong-backup-links";
+const BACKUP_MOST = 2000; // scores a link's list is read for, whatever it says
+const BACKUP_HOLD = 40e6; // score files kept from the size check for the upload; the rest are made again
+export const backupMax = () => {
+  try {
+    const own = Number(localStorage.getItem("partsong.backupMax")); // tests make it small
+    if (own) return own;
+  } catch {}
+  return 200e6;
+};
+export async function backupLink(entries, progress, state) {
+  const n = entries.length;
+  state.raw ??= crypto.getRandomValues(new Uint8Array(32));
+  state.ids ??= [];
+  if (!state.total) {
+    // How big, before anything is sent.
+    let total = 0, held = 0;
+    const kept = [];
+    for (const [i, entry] of entries.entries()) {
+      progress(`Preparing score ${i + 1} of ${n}…`, i / (2 * n));
+      const e = await entry();
+      if (!e) continue;
+      const file = await scoreFile(e);
+      if (file.size + 32 > RELAY_MAX) return { link: null, tooBig: true, why: `“${e.title}” is too big for a link (${mbOf(file.size)} MB)` };
+      total += file.size;
+      if (held + file.size <= BACKUP_HOLD) {
+        kept[i] = file;
+        held += file.size;
+      }
+    }
+    if (total > backupMax()) return { link: null, tooBig: true, why: `your scores are too big for a link (${mbOf(total)} MB; a link carries up to ${mbOf(backupMax())} MB)` };
+    state.total = total;
+    state.kept = kept;
+  }
+  let size = 0;
+  try {
+    for (let i = state.ids.length; i < n; i++) {
+      progress(`Uploading score ${i + 1} of ${n}…`, (n + i) / (2 * n));
+      const e = state.kept[i] ? null : await entries[i]();
+      const file = state.kept[i] ?? (e && (await scoreFile(e)));
+      const id = file ? newId() : null; // (a score gone since it was listed: left out)
+      size = file?.size ?? 0;
+      if (file) await relayFetch(`/s/${id}`, { method: "PUT", body: await sealed(state.raw, file) });
+      state.kept[i] = null;
+      state.ids.push(id);
+    }
+    const id = newId();
+    const index = new Blob([JSON.stringify({ format: BACKUP_INDEX, scores: state.ids.filter(Boolean) })]);
+    size = index.size;
+    await relayFetch(`/s/${id}`, { method: "PUT", body: await sealed(state.raw, index) });
+    return { link: `${appBase()}#s=${id}.${b64url(state.raw)}` };
+  } catch (e) {
+    return { link: null, why: whyFailed(e, size) };
   }
 }
 
@@ -236,11 +417,20 @@ export async function shareableScore(entry) {
 export async function entryFromRelay(fragment) {
   const [, id, key64] = /^s=([\w-]{22})\.([\w-]{43})$/.exec(fragment) ?? [];
   if (!id) return null;
-  const data = new Uint8Array(await (await relayFetch(`/s/${id}`)).arrayBuffer());
-  if (new TextDecoder().decode(data.subarray(0, 4)) !== RELAY_MAGIC) throw new Error("not a Partsong score");
   const key = await crypto.subtle.importKey("raw", unb64url(key64), "AES-GCM", false, ["decrypt"]);
-  const pdf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.subarray(4, 16) }, key, data.subarray(16));
-  return readScoreFile(new File([pdf], "shared.partsong.pdf", { type: "application/pdf" }));
+  const opened = async (id) => {
+    const data = new Uint8Array(await (await relayFetch(`/s/${id}`)).arrayBuffer());
+    if (new TextDecoder().decode(data.subarray(0, 4)) !== RELAY_MAGIC) throw new Error("not a Partsong score");
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: data.subarray(4, 16) }, key, data.subarray(16));
+  };
+  const scoreOf = (bytes) => readScoreFile(new File([bytes], "shared.partsong.pdf", { type: "application/pdf" }));
+  const first = await opened(id);
+  // A list of scores (backupLink): each is fetched as it's added.
+  if (new TextDecoder().decode(first.slice(0, 60)).includes(BACKUP_INDEX)) {
+    const { scores } = JSON.parse(new TextDecoder().decode(first));
+    return { backup: scores.filter((s) => /^[\w-]{22}$/.test(s)).slice(0, BACKUP_MOST).map((s) => async () => scoreOf(await opened(s))) };
+  }
+  return scoreOf(first);
 }
 
 // The stream of the object whose dictionary contains `marker`, from index at.
@@ -273,9 +463,11 @@ async function readPdfScore(file) {
 }
 
 // A library entry from any score file (.partsong.pdf, or an older
-// .partsong.html), or null if the file isn't one.
+// .partsong.html), or null if the file isn't one. A backup of many scores
+// (backupFile) gives { backup: [...] } instead: see readBackup.
 export async function readScoreFile(file) {
   const head = new TextDecoder("latin1").decode(await file.slice(0, 1024).arrayBuffer());
+  if (BACKUP_MARK.test(head)) return readBackup(file);
   if (head.includes("%PDF-")) return readPdfScore(file); // may start up to 1 KB in
   return parseScoreFile(await file.text());
 }

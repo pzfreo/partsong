@@ -581,4 +581,9 @@ body.big .follow { margin-top: 0; }
 .get-app .muted a { color: var(--accent); }
 .get-app .store.soon { flex-direction: column; align-items: center; gap: 2px; line-height: 1.2; font-size: 0.8rem; color: var(--muted); }
 .get-app .store.soon img { filter: grayscale(1); opacity: 0.4; }
-#beta-yes { color: var(--accent-text); }
+.move-card .share-status { margin: 0 0 12px; }
+.move-card label { display: block; margin: 10px 0 4px; font-weight: 600; }
+.move-copy { display: flex; gap: 8px; align-items: stretch; margin: 0 0 8px; }
+.move-copy input, .move-copy textarea { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); resize: none; }
+.move-copy textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem; word-break: break-all; }
+.move-card progress { width: 100%; height: 10px; margin: 0 0 8px; accent-color: var(--accent); }

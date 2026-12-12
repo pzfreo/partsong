@@ -5,7 +5,7 @@ import * as db from "./db.js";
 import { rotateBlob, uprightPhoto } from "./orient.js";
 import { isPdf, pdfPages } from "./pdf-pages.js";
 import { pdfReading, pageXml } from "./pdf-drawing.js";
-import { entryFromLink, entryFromRelay, isMobile, LINK_REUSE_MS, parseScoreFile, readScoreFile, scoreFile, shareableScore, relayUrl, shareFile, shareKey, shareLink } from "./share.js";
+import { backupFile, backupLink, backupMax, entryFromLink, entryFromRelay, isMobile, LINK_REUSE_MS, parseScoreFile, readScoreFile, scoreFile, shareableScore, relayUrl, shareFile, shareKey, shareLink } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -223,6 +223,7 @@ window.addEventListener("popstate", (e) => {
   const st = e.state ?? {};
   if (!st.report) closeReport(false);
   if (!st.about) closeAbout(false);
+  if (!st.backup) closeBackup(false);
   if (!st.video && !$("intro-video").hidden) closeVideo(false);
   if (!st.zoom) closeZoom(false);
   if (st.screen && !$(st.screen).hidden) {
@@ -520,36 +521,6 @@ const STORES = { play: "", appStore: "" };
 for (const link of document.querySelectorAll(".get-app [data-for]")) {
   const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
   link.hidden = !!phone && link.dataset.for !== phone;
-}
-// A regular (three or more days' use) on an Android phone's browser is asked
-// once whether they'd test the Android app: yes writes to Paul, who adds them
-// to Play's testers; either answer puts the question away for good.
-{
-  const BETA_ASKED = "partsong.beta.asked";
-  const days = () => {
-    try {
-      return JSON.parse(localStorage.getItem("partsong-use-days") || "{}").days || 0;
-    } catch {
-      return 0;
-    }
-  };
-  const answered = (what) => {
-    $("beta-card").hidden = true;
-    try {
-      localStorage.setItem(BETA_ASKED, what);
-    } catch {}
-    track(`beta-ask: ${what}`);
-  };
-  let asked = true;
-  try {
-    asked = !!localStorage.getItem(BETA_ASKED);
-  } catch {}
-  if (!NATIVE && deviceKind === "Android" && !asked && days() >= 3) {
-    $("beta-card").hidden = false;
-    setTimeout(() => track("beta-ask: shown"), 0); // (once the page's script has run through: counting isn't ready before)
-  }
-  $("beta-yes").onclick = () => answered("yes"); // (the link opens their mail app)
-  $("beta-no").onclick = () => answered("no");
 }
 let installPrompt = null;
 function showInstallCard() {
@@ -2377,6 +2348,8 @@ function busyReading() {
   showNotice("Partsong is still reading a score. Open the file again when it's done.");
   return true;
 }
+// (The app: a PDF another app shared to it, web/native-reader.js.)
+addEventListener("partsong-open", (e) => openFiles(e.detail));
 async function openFiles(files) {
   try {
     const xmls = [];
@@ -2385,6 +2358,10 @@ async function openFiles(files) {
     let zipped = false;
     for (const f of files) {
       const shared = await readScoreFile(f);
+      if (shared?.backup) {
+        await offerImport(shared);
+        continue;
+      }
       if (shared) {
         track("receive: file");
         await importScore(shared, true);
@@ -2805,12 +2782,13 @@ async function copyScore(id) {
 // A score shared by link (#s=<id>.<key>): fetched from the relay and
 // decrypted, then offered like any other. If the relay can't supply it, say
 // what to do: try again, or ask for it again (a link lasts a month).
-async function receiveFromRelay() {
+// pasted: the link's part after the #, from Copy all your scores (not the address bar).
+async function receiveFromRelay(pasted) {
   track("receive: link");
   firstStep("shared link opened"); // (do shares bring newcomers?)
-  const fragment = location.hash.slice(1);
-  history.replaceState(null, "", location.pathname);
-  $("library-status").textContent = "Fetching the shared score…";
+  const fragment = pasted ?? location.hash.slice(1);
+  if (!pasted) history.replaceState(null, "", location.pathname);
+  $("library-status").textContent = "Fetching…";
   let entry = null;
   let failure = "";
   for (let attempt = 0; attempt < 2 && !entry && !failure.includes("404"); attempt++) {
@@ -2819,7 +2797,7 @@ async function receiveFromRelay() {
   }
   $("library-status").textContent = "";
   if (entry) {
-    entry.receivedLink = `${APP_LINK}#${fragment}`; // (to report it by: This score, Report this shared score)
+    if (!entry.backup) entry.receivedLink = `${APP_LINK}#${fragment}`; // (to report it by: This score, Report this shared score)
     offerImport(entry);
   } else track(`receive-failed (${deviceTag}): ${failure.includes("404") ? "link expired" : "couldn't fetch"}`);
   if (!entry)
@@ -2891,19 +2869,20 @@ function fromOpener() {
 
 // done() runs once the question is answered either way; if it returns false
 // the score is no longer on offer (another window took it).
+// A score Partsong has read: every page with its music, and no photo without a page.
+const isReadScore = (entry) => entry.pages.length > 0 && entry.pages.every((p) => typeof p === "string" && p.trim()) && (entry.images?.length ?? 0) <= entry.pages.length;
 async function offerImport(entry, done = () => {}) {
-  // Only a score Partsong has read is taken: every page with its music, and
-  // no photo without a page (a link or file made some other way could carry
-  // anything). Pages sent with a problem report haven't been read, and their
-  // link could be passed to anyone: they open only where reports are looked
-  // at (localStorage partsong.reports, set by hand).
+  if (entry.backup) return offerBackup(entry, done);
+  // Only a score Partsong has read is taken (a link or file made some other
+  // way could carry anything). Pages sent with a problem report haven't been
+  // read, and their link could be passed to anyone: they open only where
+  // reports are looked at (localStorage partsong.reports, set by hand).
   const unread = !entry.pages.length && entry.images?.length > 0;
   let reports = false;
   try {
     reports = !!localStorage.getItem("partsong.reports");
   } catch {}
-  const read = entry.pages.length > 0 && entry.pages.every((p) => typeof p === "string" && p.trim()) && (entry.images?.length ?? 0) <= entry.pages.length;
-  if (unread ? !reports : !read) {
+  if (unread ? !reports : !isReadScore(entry)) {
     track(`receive-refused: ${unread ? "report pages" : "not a read score"}`);
     showNotice(unread ? "These are pages sent with a problem report. Only Partsong's team can open them." : "This isn't a score that Partsong has read, so it can't be opened.");
     done();
@@ -2944,6 +2923,193 @@ async function offerImport(entry, done = () => {}) {
     done();
   };
 }
+
+// A backup of many scores (Copy all your scores, on another device or
+// an earlier day), by its link or its file: asked once for them all. A score
+// already here (the same one: its id) is left as it is, never overwritten, so
+// a backup can be opened twice; the rest are added, one at a time (a big
+// backup's photos are never in memory together).
+async function offerBackup({ backup }, done = () => {}) {
+  track("receive: backup");
+  if (!backup.length) {
+    showNotice("This backup has no scores in it.");
+    done();
+    return;
+  }
+  $("import-question").textContent = `Add the ${plural(backup.length, "score")} in this backup to your scores? Any that are already here are left as they are.`;
+  $("import-yes").hidden = false;
+  $("import-no").textContent = "Cancel";
+  $("import-offer").hidden = false;
+  $("import-yes").onclick = async () => {
+    $("import-offer").hidden = true;
+    if ((await done()) === false) return;
+    // added; already here; not a score Partsong has read; didn't arrive (the
+    // connection, for a link: opening it again fetches those).
+    let added = 0, here = 0, refused = 0, missed = 0;
+    try {
+      // What's here, looked up once (each look walks every score, photos and all).
+      const lib = await db.list();
+      const ids = new Set(lib.map((e) => e.id));
+      const titles = new Set(lib.map((e) => e.title));
+      for (const [i, read] of backup.entries()) {
+        $("library-status").textContent = `Adding score ${i + 1} of ${backup.length}…`;
+        let entry;
+        try {
+          entry = await read().catch(async () => (await new Promise((r) => setTimeout(r, 2000)), read()));
+        } catch {
+          missed++;
+          continue;
+        }
+        if (!entry || !isReadScore(entry)) refused++;
+        else if (ids.has(entry.id)) here++;
+        else {
+          const base = entry.title;
+          for (let n = 2; titles.has(entry.title); n++) entry.title = `${base} (${n})`; // (as asNewScore)
+          await db.put(entry);
+          ids.add(entry.id);
+          titles.add(entry.title);
+          added++;
+        }
+      }
+    } catch (e) {
+      showError(`Couldn't add every score from the backup: ${e.message}`);
+    }
+    track(`backup-added: ${added ? (here || refused || missed ? "some" : "all") : "none"}`);
+    await renderLibrary();
+    $("library-status").textContent = [
+      `Added ${plural(added, "score")}.`,
+      here ? `${here} ${here === 1 ? "was" : "were"} already here.` : "",
+      refused ? `${refused} couldn't be opened.` : "",
+      missed ? `${missed} didn't arrive: open the backup again to add ${missed === 1 ? "it" : "them"}.` : "",
+    ].filter(Boolean).join(" ");
+    const said = $("library-status").textContent;
+    if (!missed) setTimeout(() => $("library-status").textContent === said && ($("library-status").textContent = ""), 15000);
+  };
+  $("import-no").onclick = () => {
+    $("import-offer").hidden = true;
+    track("receive-cancelled");
+    done();
+  };
+}
+
+// ---------- Copy all your scores to or from here ----------
+// Every score Partsong has read, to the singer's other device and from it.
+// To: each score goes to the relay, sealed (share.js, backupLink), and the
+// card then shows the link and, for where a tapped link opens the wrong
+// Partsong (the browser, not the app or the home-screen one), the same thing
+// as a code to paste: the link's part after #s=. From: that link or code
+// pasted in here, which fetches them as a tapped link does. Or as a file
+// (backupFile), which is also the copy to keep, and the only way past what a
+// link carries. The card is there with no scores too: a new device starts so.
+const inBackup = (e) => !e.pending && e.nPages > 0 && e.nDone === e.nPages;
+let backupMade = null; // { ids: the scores, file: the backup file, link, sending: backupLink's state }, while the card is open
+async function openBackup() {
+  const lib = await db.list().catch(() => []);
+  const n = lib.filter(inBackup).length;
+  const unread = lib.length - n;
+  $("backup-what").textContent = n
+    ? `${n === 1 ? "Your score" : `All ${n} of your scores`}, with ${n === 1 ? "its" : "their"} pages and settings, to another phone or computer, or from one to here.${unread ? ` (Not the ${unread === 1 ? "one" : unread} still to be read.)` : ""}`
+    : "There are no scores here yet. To bring yours from another phone or computer, make a link and a code there, and paste either below.";
+  $("backup-to").hidden = $("backup-keep").hidden = !n;
+  $("backup-max").textContent = Math.round(backupMax() / 1e6);
+  for (const id of ["backup-status", "backup-file-status", "backup-paste-status", "backup-copied"]) {
+    $(id).replaceChildren();
+    $(id).classList.remove("working");
+  }
+  $("backup-made").hidden = $("backup-progress").hidden = true;
+  $("backup-paste").value = "";
+  for (const b of [$("backup-link"), $("backup-file")]) b.disabled = false;
+  // (Which scores: settled now, so a second tap, carrying on a failed upload, means the same ones.)
+  backupMade = { ids: lib.filter(inBackup).map((e) => e.id), sending: {} };
+  $("backup").hidden = false;
+  history.pushState({ ...history.state, backup: true }, "");
+}
+$("backup-open").onclick = openBackup;
+function closeBackup(nav = true) {
+  $("backup").hidden = true;
+  backupMade = null;
+  if (nav && history.state?.backup) history.back();
+}
+$("backup-close").onclick = () => closeBackup();
+async function sendBackup(byLink) {
+  const buttons = [$("backup-link"), $("backup-file")];
+  const status = $(byLink ? "backup-status" : "backup-file-status");
+  const bar = $("backup-progress");
+  const mine = backupMade;
+  // Closed (or closed and opened again) meanwhile: this run stops at its next
+  // score, says nothing, and never opens the share sheet.
+  const closed = () => backupMade !== mine;
+  const say = (text, working = false) => {
+    if (closed()) return;
+    status.classList.toggle("working", working);
+    status.textContent = text;
+    if (!working) bar.hidden = true;
+  };
+  // The counter: which score of how many, and (for the link) a bar of how far.
+  const busy = (text, far) => {
+    if (closed()) throw new Error("closed");
+    say(text, true);
+    bar.hidden = far === undefined;
+    if (far !== undefined) bar.value = far;
+  };
+  for (const b of buttons) b.disabled = true;
+  try {
+    const n = mine.ids.length;
+    const entries = mine.ids.map((id) => () => db.get(id));
+    if (byLink) {
+      if (!mine.link) {
+        const { link, tooBig, why } = await backupLink(entries, busy, mine.sending);
+        if (tooBig) {
+          track("backup-too-big");
+          return say(`${why[0].toUpperCase()}${why.slice(1)}. Save a backup file instead, and open it on the other device with Open PDF.`);
+        }
+        if (!link) return say(`Couldn't make a link: ${why ?? "the link service didn't respond"}. Tap again to carry on, or save a backup file instead.`);
+        mine.link = link;
+        track("backup: link");
+      }
+      if (closed()) return;
+      say("");
+      $("backup-url").value = mine.link;
+      $("backup-code").value = mine.link.split("#s=")[1];
+      $("backup-url-send").hidden = !isMobile();
+      $("backup-made").hidden = false;
+      return;
+    }
+    mine.file ??= await backupFile(entries, (i) => busy(`Preparing score ${i + 1} of ${n}…`));
+    if (closed()) return;
+    const how = await shareFile(mine.file, `My Partsong scores (${n})`);
+    if (how === "shared" || how === "downloaded") track("backup: file");
+    say(how === "retry" ? "Ready: tap again." : how === "cancelled" ? "" : how === "downloaded" ? `Saved to Downloads as “${mine.file.name}”.` : "Done.");
+  } catch (e) {
+    say(`Couldn't ${byLink ? "make the link" : "make the backup"}: ${e.message}`);
+  } finally {
+    if (!closed()) for (const b of buttons) b.disabled = false;
+  }
+}
+$("backup-link").onclick = () => sendBackup(true);
+$("backup-file").onclick = () => sendBackup(false);
+// The link and the code: copied, or (a phone) the link sent by the share sheet.
+// Where copying is refused, they're there to select and copy by hand.
+for (const [button, field, what] of [["backup-url-copy", "backup-url", "Link"], ["backup-code-copy", "backup-code", "Code"]]) {
+  $(button).onclick = async () => {
+    $(field).select();
+    const ok = await navigator.clipboard.writeText($(field).value).then(() => true, () => false);
+    $("backup-copied").textContent = ok ? `${what} copied.` : `Couldn't copy: press and hold the ${what.toLowerCase()} to copy it.`;
+  };
+}
+$("backup-url-send").onclick = async () => {
+  const how = await shareLink($("backup-url").value, `My Partsong scores (${backupMade?.ids.length ?? ""})`).catch(() => "");
+  $("backup-copied").textContent = how === "shared" ? "Sent." : how === "copied" ? "Link copied." : "";
+};
+// From another device: its link or its code (or the whole message they came in).
+$("backup-paste-form").onsubmit = (e) => {
+  e.preventDefault();
+  const [, id, key] = /([\w-]{22})\.([\w-]{43})(?![\w-])/.exec($("backup-paste").value) ?? [];
+  if (!id) return void ($("backup-paste-status").textContent = "That isn't a Partsong link or code. Copy the whole of it on the other device and paste it here.");
+  track("open: pasted link");
+  closeBackup();
+  receiveFromRelay(`s=${id}.${key}`);
+};
 
 // Files shared to the installed app arrive via the service worker's inbox.
 // A score file asks first, as from its page's link, and stays in the inbox
@@ -4480,7 +4646,7 @@ if ("serviceWorker" in navigator && location.hostname !== "localhost" && !NATIVE
 }
 
 if (location.hash.startsWith("#s=")) {
-  renderLibrary().then(receiveFromRelay);
+  renderLibrary().then(() => receiveFromRelay());
 } else if (/^#(receive|import=)/.test(location.hash)) {
   renderLibrary().then(receiveFromPage);
 } else if (new URLSearchParams(location.search).has("inbox")) {
