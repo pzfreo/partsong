@@ -18,6 +18,14 @@ const readerLog = [];
 // fallbacks): kept apart so a long read doesn't push it out of the report.
 const readerSetup = [];
 const SETUP_LOG = /^(Loaded |WASM threads|WebGPU run failed|Relaxed SIMD|Tuned |Tuning |Exact encoder )/;
+// GPU or CPU, and cores, from those lines (the app's own reader says neither).
+const readerRan = () => {
+  if (NATIVE) return "the app's reader";
+  const setup = readerSetup.join("\n");
+  const gpu = /WebGPU run failed/.test(setup) ? "GPU gave up" : /Loaded \S+ on webgpu|Exact encoder on WebGPU: self-test passed/.test(setup) ? "GPU" : "CPU";
+  const threads = Number(/WASM threads: (\d+)/.exec(setup)?.[1] ?? 0);
+  return `${gpu}, ${threads > 1 ? "cores" : "1 core"}`;
+};
 const remember = (list, item, max) => {
   list.push(`${new Date().toISOString().slice(11, 19)} ${item}`);
   if (list.length > max) list.shift();
@@ -2225,6 +2233,11 @@ async function readScan() {
     // (a page read again keeps copyist's reading, saved without the flag)
     const copyists = s.pages.filter((p) => p.byCopyist || COPYIST_XML.test(p.xml ?? "")).length;
     track(`read-by (${deviceTag}): ${copyists === s.pages.length ? "copyist" : copyists ? "copyist and homr" : "homr"}`);
+    // How the reader ran, for every read that works (a phone whose GPU gives up
+    // still reads, slowly, and nothing else says so): on the GPU or the CPU,
+    // on several cores or one, and how long a page took. The reader's own
+    // reads, start to finish (not a PDF copyist read whole, or one carried on).
+    if (fresh && pagesRead && copyists < s.pages.length && !s.settings.sample) track(`read-speed (${deviceKind}): ${readerRan()}, ${group((performance.now() - began) / 1000 / pagesRead, [10, 20, 40, 80, 160])} s a page`);
     if (fresh && !s.settings.sample) countPages("ok", s.pages.length);
     if (!s.rereading && !s.settings.sample) countOutcome("ok"); // before countRead: who the singer was when this read started
     // The usual reader finished a whole read of the singer's own pages (not the sample, a reread or the end of a resumed one).

@@ -13,8 +13,8 @@ export default {
     if (url.pathname !== "/") return new Response("Not found", { status: 404, headers: PRIVATE });
     const days = [7, 14, 28].includes(+url.searchParams.get("days")) ? +url.searchParams.get("days") : 7;
     try {
-      const [hits, problems] = await Promise.all([goatHits(env, ctx, days), problemLog(env)]);
-      return new Response(page(days, hits, problems), { headers: { "Content-Type": "text/html; charset=utf-8", ...PRIVATE } });
+      const [hits, problems, reports] = await Promise.all([goatHits(env, ctx, days), problemLog(env), problemReports(env, days)]);
+      return new Response(page(days, hits, problems, reports), { headers: { "Content-Type": "text/html; charset=utf-8", ...PRIVATE } });
     } catch (e) {
       return new Response("Couldn't fetch the stats: " + e.message, { status: 502, headers: PRIVATE });
     }
@@ -95,9 +95,36 @@ async function problemLog(env) {
   return results;
 }
 
+// The reports singers sent (Report a problem; relay, POST /report): this period and the one before.
+async function problemReports(env, days) {
+  try {
+    const { results } = await env.LOG.prepare(
+      "SELECT at, day, version, device, said, link IS NOT NULL AND link != '' AS score, contact IS NOT NULL AND contact != '' AS reply FROM report WHERE at > ? AND device != 'Test' ORDER BY at DESC LIMIT 300",
+    ).bind(Date.now() - (2 * days + 1) * 864e5).all();
+    return results;
+  } catch {
+    return []; // (the table came with the relay's v486)
+  }
+}
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function page(days, { start, hits }, problems) {
+// Laid out by four questions: is it growing, does reading work, do people come
+// back, does it spread. Then problems, and the rest folded away under More.
+// Nothing with no counts in the period is shown (a version, a device, a step).
+function page(days, { start, hits: raw }, problems, reports = []) {
+  // The apps' counts begin "app: " and an app's opening is a visit to /app.
+  // Everywhere but the tables by platform, the site and the apps are counted together.
+  const merged = new Map();
+  for (const h of raw) {
+    const path = h.path === "/app" ? "/" : h.path.replace(/^app: /, "");
+    const row = merged.get(path) || { path, days: {} };
+    for (const [d, n] of Object.entries(h.days)) row.days[d] = (row.days[d] || 0) + n;
+    merged.set(path, row);
+  }
+  const hits = [...merged.values()];
+  // A platform: the kind of device, and for phones and tablets whether it's the browser or the app.
+  const platform = (device, app) => (app ? `${device} (app)` : /^(Android|iPhone|iPad)$/.test(device) ? `${device} (browser)` : device);
   const dayList = [];
   for (let d = Date.parse(start); dayList.length < days; d += 864e5) dayList.push(new Date(d).toISOString().slice(0, 10));
   const total = (h) => dayList.reduce((n, d) => n + (h.days[d] || 0), 0);
@@ -122,6 +149,27 @@ function page(days, { start, hits }, problems) {
     return `<div class="tile"${title ? ` title="${esc(title)}"` : ""}><div class="v">${show ? show(n) : n}</div><div class="l">${name}</div><div class="was">${was}</div></div>`;
   }).join("")}</div>`;
   const vs = `<p class="sub">${period(cur)}, against ${period(prev)} (full days, UTC)</p>`;
+
+  // The headline: the few numbers that say how Partsong is doing, against the period before.
+  const tile = (name, n, p, title, fmt = (x) => x) => {
+    const was = p == null ? "" : !p ? `${fmt(p)} before` : `${fmt(p)} before · ${n >= p ? "+" : "−"}${Math.round((Math.abs(n - p) / p) * 100)}%`;
+    return `<div class="tile"${title ? ` title="${esc(title)}"` : ""}><div class="v">${fmt(n)}</div><div class="l">${name}</div><div class="was">${was}</div></div>`;
+  };
+  const both = (test) => [sumIn(test, cur), sumIn(test, prev)];
+  const tries = (list) => sumIn(is("read-ok"), list) + sumIn(is("read-failed"), list);
+  const rate = (list) => (tries(list) ? sumIn(is("read-ok"), list) / tries(list) : null);
+  const reportsIn = (list) => reports.filter((r) => list.includes(r.day)).length;
+  const headline = `${vs}<div class="tiles">${[
+    tile("New devices", ...both(is("use: day 1")), "A device's first day"),
+    tile("Regular devices", ...both(is("use: regular this week")), "Used on 3+ days; counted once in each calendar week"),
+    tile("Reads that worked", ...both(is("read-ok"))),
+    rate(cur) == null ? "" : `<div class="tile" title="${esc(`${sumIn(is("read-ok"), cur)} of ${tries(cur)} reads that finished`)}"><div class="v">${Math.round(rate(cur) * 100)}%</div><div class="l">Reads that worked, of those that finished</div><div class="was">${rate(prev) == null ? "" : `${Math.round(rate(prev) * 100)}% before`}</div></div>`,
+    tile("Scores played", ...both(is("play"))),
+    tile("Shares sent", ...both((p) => p === "share" || p === "share-pdf"), "A link or a PDF"),
+    tile("New devices that came by a share", ...both((p) => /^first-day \([^)]+\): shared link opened$/.test(p)), "Opened a shared link on their first day"),
+    tile("Problem reports", reportsIn(cur), reportsIn(prev), "Sent from Report a problem (one tap since v486, 13 Dec)"),
+  ].join("")}</div>
+  <p class="note">The site and the apps together. A phone that has used the site and then the app counts as two devices: nothing links them.</p>`;
 
   // Day by day. A column is a count, with a bar scaled to its busiest day, or a
   // share of another count ("of"), with a bar out of 100 and the counts on hover.
@@ -160,33 +208,60 @@ function page(days, { start, hits }, problems) {
     .join("")}</tbody><tfoot><tr><th>All ${dayList.length} days</th>${cells().map((x, i) => cell(x, i, false)).join("")}</tr></tfoot></table>
   <p class="note">Bars on counts are scaled to the column's busiest day; bars on shares are out of 100. Tries: reads that worked or failed. A read can restart more than once, and a read that gave up isn't a try, so restarts can pass 100. Failed includes pages with no music found. Hover a share for the counts behind it.</p>`;
 
-  // Reads by device, and by version: "read-ok (iPhone v326): low memory" etc.
-  const byDevice = new Map();
+  // Does reading work, by platform: "read-ok (iPhone v326): low memory", "app: read-failed (Android 408_b48)",
+  // and how the reader ran on reads that worked (from v488): "read-speed (Android): GPU, cores, 20–39 s a page".
+  const BANDS = ["0–9", "10–19", "20–39", "40–79", "80–159", "160+"];
+  const blank = () => ({ ok: 0, low: 0, failed: 0, restarted: 0, gpu: 0, gaveUp: 0, cpu: 0, one: 0, timed: 0, bands: {} });
+  const byPlatform = new Map();
   const byVersion = new Map();
-  const byBuild = new Map(); // the apps' reads: "app: read-ok (Android 408_b48)"
-  const add = (map, k, f, n) => { const r = map.get(k) || { ok: 0, low: 0, failed: 0, restarted: 0 }; r[f] += n; map.set(k, r); };
-  for (const h of hits) {
+  const at = (map, k) => map.get(k) || map.set(k, blank()).get(k);
+  for (const h of raw) {
+    const n = total(h);
+    if (!n) continue;
     const m = /^(app: )?(read-ok|read-failed|read-restarted|read-gave-up) \((\S+) (\S+)\)(.*)$/.exec(h.path);
-    if (!m || (m[2] === "read-failed" && m[5])) continue; // a failure is also counted with its reason
-    const f = m[2] === "read-ok" ? (m[5] ? "low" : "ok") : m[2] === "read-failed" ? "failed" : "restarted";
-    if (m[1]) { add(byBuild, `${m[3]} ${m[4]}`, f, total(h)); continue; }
-    add(byDevice, m[3], f, total(h));
-    add(byVersion, m[4], f, total(h));
+    if (m && !(m[2] === "read-failed" && m[5])) { // (a failure is also counted with its reason)
+      const f = m[2] === "read-ok" ? (m[5] ? "low" : "ok") : m[2] === "read-failed" ? "failed" : "restarted";
+      at(byPlatform, platform(m[3], m[1]))[f] += n;
+      at(byVersion, `${m[4]}${m[1] ? " (app)" : ""}`)[f] += n;
+    }
+    const sp = /^(app: )?read-speed \((\S+)\): (GPU gave up|GPU|CPU|the app's reader)(?:, (cores|1 core))?, (\S+) s a page$/.exec(h.path);
+    if (sp) {
+      const r = at(byPlatform, platform(sp[2], sp[1]));
+      r.timed += n;
+      r[{ GPU: "gpu", "GPU gave up": "gaveUp", CPU: "cpu" }[sp[3]]] += n; // (the app's reader says neither)
+      if (sp[4] === "1 core") r.one += n;
+      r.bands[sp[5]] = (r.bands[sp[5]] || 0) + n;
+    }
   }
-  const readTable = (first, map, order) => `<table><thead><tr><th>${first}</th><th class="n">Read</th><th class="n">In low memory</th><th class="n">Failed</th><th class="n">Restarted</th></tr></thead><tbody>${[...map]
-    .sort(order)
-    .map(([k, r]) => `<tr><td>${esc(k)}</td><td class="n">${r.ok || ""}</td><td class="n">${r.low || ""}</td><td class="n ${r.failed ? "bad" : ""}">${r.failed || ""}</td><td class="n ${r.restarted ? "bad" : ""}">${r.restarted || ""}</td></tr>`)
-    .join("")}</tbody></table>`;
   const reads = (r) => r.ok + r.low + r.failed + r.restarted;
-  const vnum = (v) => (/^v?(\d+)/.exec(v) || [0, 0])[1];
-  const devices = readTable("Device", byDevice, (a, b) => reads(b[1]) - reads(a[1]));
-  const versions = readTable("Version", byVersion, (a, b) => vnum(b[0]) - vnum(a[0]) || a[0].localeCompare(b[0]));
+  const pct = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : "");
+  // The band the middle read fell in.
+  const typical = (r) => {
+    let seen = 0;
+    for (const b of BANDS) if ((seen += r.bands[b] || 0) * 2 >= r.timed && r.timed) return `${b} s`;
+    return "";
+  };
+  const vnum = (v) => Number((/^v?(\d+)/.exec(v) || [0, 0])[1]);
+  const num = (n, bad) => `<td class="n${bad && n ? " bad" : ""}">${n || ""}</td>`;
+  const readRows = (rows, speed) => rows.map(([k, r]) => `<tr><td>${esc(k)}</td>${num(r.ok + r.low)}${num(r.low)}${num(r.failed, true)}${num(r.restarted, true)}<td class="n">${pct(r.ok + r.low, r.ok + r.low + r.failed)}</td>${
+    speed ? `<td class="n">${r.timed ? pct(r.gpu, r.gpu + r.gaveUp + r.cpu) : ""}</td>${num(r.gaveUp, true)}${num(r.one)}<td class="n nw">${typical(r)}</td>` : ""}</tr>`).join("");
+  const readHead = (first, speed) => `<thead><tr><th>${first}</th><th class="n">Read</th><th class="n">of which<br><span class="u">low memory</span></th><th class="n">Failed</th><th class="n">Restarted</th><th class="n">Worked</th>${
+    speed ? `<th class="n">On the GPU</th><th class="n">GPU gave up</th><th class="n">One core</th><th class="n">A page took</th>` : ""}</tr></thead>`;
+  const platforms = [...byPlatform].filter(([, r]) => reads(r) || r.timed).sort((a, b) => reads(b[1]) - reads(a[1]));
+  // Versions: the newest five with reads, the rest as one row.
+  const vs5 = [...byVersion].filter(([, r]) => reads(r)).sort((a, b) => vnum(b[0]) - vnum(a[0]) || a[0].localeCompare(b[0]));
+  const older = vs5.slice(5).reduce((sum, [, r]) => { for (const k of ["ok", "low", "failed", "restarted"]) sum[k] += r[k]; return sum; }, blank());
+  const versionRows = [...vs5.slice(0, 5), ...(vs5.length > 5 ? [[`Older (${vs5.length - 5} versions)`, older]] : [])];
+  const reading = platforms.length
+    ? `<table>${readHead("Platform", true)}<tbody>${readRows(platforms, true)}</tbody></table>
+  <p class="note">Worked: of the reads that finished (read or failed); a restart is a step on the way, not an end. The last four columns are from v488 on, for reads of the singer's own pages by the photo reader, start to finish: the share that ran on the GPU, those that started on it and fell back, those that could use only one processor core, and the time the middle read took for one page. The apps' own reader reports only the time.</p>
+  <details><summary>By version (${vs5.length})</summary><table>${readHead("Version", false)}<tbody>${readRows(versionRows, false)}</tbody></table></details>`
+    : "<p>No reads in the period.</p>";
 
   // Reads by singer (from v372): "read-outcome (new|experienced): ok" etc. Ok, failed,
   // no music and gave up end a read; restarted and out of memory are steps on the way.
   const OUT = ["ok", "failed", "no music", "gave up", "restarted", "out of memory"];
   const bySinger = ["new", "experienced"].map((who) => [who, OUT.map((o) => sum(is(`read-outcome (${who}): ${o}`)))]);
-  const pct = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : "");
   const singers = `<table><thead><tr><th>Singer</th><th class="n">Read</th><th class="n">Failed</th><th class="n">No music</th><th class="n">Gave up</th><th class="n">Restarted</th><th class="n">Out of memory</th><th class="n">Ended badly</th></tr></thead><tbody>${bySinger
     .map(([who, [ok, f, nm, gu, rs, oom]]) => `<tr><td>${who === "new" ? "New" : "Experienced"}</td><td class="n">${ok || ""}</td>${[f, nm, gu, rs, oom].map((n) => `<td class="n ${n ? "bad" : ""}">${n || ""}</td>`).join("")}<td class="n" title="${esc(`${f + nm + gu} of ${ok + f + nm + gu} reads`)}"><b>${pct(f + nm + gu, ok + f + nm + gu)}</b></td></tr>`)
     .join("")}</tbody></table>
@@ -228,6 +303,12 @@ function page(days, { start, hits }, problems) {
     ["Came by a share", is("first-share: came by a share"), FIRST],
     ["Used before 1 Dec", is("first-share: device from before"), FIRST, "How they came isn't known"],
   ])}
+  <h3>Getting Partsong and passing it on</h3>${compare([
+    ["Installed from the browser", is("install"), SHARE, "Chrome and Edge only: an iPhone's Add to Home Screen can't be counted"],
+    ["App installed", starts("install ("), "2026-12-10", "The app's first opening on a phone"],
+    ["App updated", starts("update ("), "2026-12-10", "Its first opening under a new build"],
+    ["Partsong passed on", starts("share-app: "), "2026-11-29", "Share Partsong on the home screen and About: shared, or the link copied"],
+  ])}
   <p class="note">Shares sent counts each share; links opened counts each opening (one link can be opened by several singers, or twice by one). Day-1 counts are a device's first day before it has read a score of its own. "Came on their own" sharing is Partsong spreading to a new choir; "came by a share" is a choir passing it round. From 1 Dec.</p>`;
 
   // The practice screen (v476, 11 Dec): what gets used, each counted once per opening of a score.
@@ -246,43 +327,23 @@ function page(days, { start, hits }, problems) {
     P("Tempo changed", "tempo changed"), P("Mix changed", "mix changed"), P("Bars set", "bars set"),
     ["Turned to landscape view", is("landscape view"), "2026-11-29", "Counted each time a phone is turned sideways with a score open, so not a share of scores played"],
   ])}
-  <p class="note">Each sheet and change counts once per opening of a score, however often it's done; scores played counts the first play of each opening. A sheet can be opened without changing anything, and a score opened without being played, so a share can pass 100%. From v476 (11 Dec); the site only. For the first days some devices are still on an older version, which is played but doesn't count these, so the shares start low.</p>`;
-
-  // The apps: every count of theirs begins "app: ", and an opening is a visit to /app.
-  const app = (p) => is("app: " + p);
-  const builds = readTable("Build", byBuild, (a, b) => b[0].localeCompare(a[0], undefined, { numeric: true }));
-  const apps = `${tiles([
-    ["Openings", sum(is("/app"))],
-    ["Installed", sum(starts("app: install (")), "The app's first opening on a phone"],
-    ["Updated", sum(starts("app: update (")), "Its first opening under a new build"],
-    ["New devices", sum(app("use: day 1"))],
-    ["Back, 3+ days", sum((p) => p.startsWith("app: ") && DAY3.test(p.slice(5)))],
-    ["Reads worked", sum(app("read-ok"))],
-    ["Reads failed", sum(app("read-failed"))],
-    ["Scores played", sum(app("play"))],
-    ["Shares sent (link or PDF)", sum((p) => p === "app: share" || p === "app: share-pdf")],
-    ["Links opened", sum(app("receive: link"))],
-  ])}
-  <h3>Reads by build</h3>${byBuild.size ? builds : "<p>No reads in the apps in the period.</p>"}
-  <p class="note">The whole period. The apps' counts are kept apart: every other section is the site only. So far these are test builds (from the test site and Play's testers). An app counts as a new device even on a phone that has used the site. The rest of the apps' counts are under Every count, beginning "app: ".</p>`;
-
-  // Getting Partsong: the invitation to test the Android app, installing from the browser, passing it on.
-  const getting = `${vs}${compare([
-    ["Asked to test the Android app", is("beta-ask: shown"), "2026-12-11", "Regulars (3+ days) on an Android phone's browser, asked once"],
-    ["Said yes", is("beta-ask: yes"), "2026-12-11", "Tapped to write in: the email itself isn't counted"],
-    ["Said no thanks", is("beta-ask: no"), "2026-12-11"],
-    ["Installed from the browser", is("install"), SHARE, "Chrome and Edge only: an iPhone's Add to Home Screen can't be counted"],
-    ["Partsong passed on", starts("share-app: "), "2026-11-29", "Share Partsong on the home screen and About: shared, or the link copied"],
-  ])}
-  <p class="note">The invitation shows until it's answered, and is counted each time it shows. The site only.</p>`;
+  <p class="note">Each sheet and change counts once per opening of a score, however often it's done; scores played counts the first play of each opening. A sheet can be opened without changing anything, and a score opened without being played, so a share can pass 100%. From v476 (11 Dec). For the first days some devices are still on an older version, which is played but doesn't count these, so the shares start low.</p>`;
 
   // A device's first day, step by step, by kind of device.
   const STEPS = ["scan music", "camera opened", "photo taken", "images picker opened", "images or PDF chosen", "open PDF", "PDF chosen", "open MusicXML", "MusicXML chosen", "read music", "shared link opened", "shared score added", "shared score played"];
-  const kinds = [...new Set(hits.map((h) => /^first-day \(([^)]+)\): /.exec(h.path)?.[1]).filter(Boolean))]
-    .sort((a, b) => sum(starts(`first-day (${b})`)) - sum(starts(`first-day (${a})`)));
+  const firstDays = new Map(); // platform -> step -> count
+  for (const h of raw) {
+    const m = /^(app: )?first-day \(([^)]+)\): (.+)$/.exec(h.path);
+    if (!m || !total(h)) continue;
+    const k = platform(m[2], m[1]);
+    const steps = firstDays.get(k) || firstDays.set(k, {}).get(k);
+    steps[m[3]] = (steps[m[3]] || 0) + total(h);
+  }
+  const stepsOf = (k) => Object.values(firstDays.get(k)).reduce((a, b) => a + b, 0);
+  const kinds = [...firstDays.keys()].sort((a, b) => stepsOf(b) - stepsOf(a));
   const funnel = kinds.length
     ? `<table><thead><tr><th>Step</th>${kinds.map((k) => `<th class="n">${esc(k)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${STEPS
-        .map((s) => [s, kinds.map((k) => sum(is(`first-day (${k}): ${s}`)))])
+        .map((s) => [s, kinds.map((k) => firstDays.get(k)[s] || 0)])
         .filter(([, ns]) => ns.some(Boolean))
         .map(([s, ns]) => `<tr><td>${esc(s)}</td>${ns.map((n) => `<td class="n">${n || ""}</td>`).join("")}<td class="n"><b>${ns.reduce((a, b) => a + b, 0)}</b></td></tr>`)
         .join("")}</tbody></table>
@@ -302,7 +363,7 @@ function page(days, { start, hits }, problems) {
   ]));
 
   // Everything, most first.
-  const all = hits.map((h) => [h.path, total(h)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+  const all = raw.map((h) => [h.path, total(h)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   const everything = `<details><summary>Every count (${all.length})</summary><table><tbody>${all
     .map(([p, n]) => `<tr><td class="n">${n}</td><td>${esc(p)}</td></tr>`)
     .join("")}</tbody></table></details>`;
@@ -310,6 +371,27 @@ function page(days, { start, hits }, problems) {
   const log = problems.length
     ? `<table><thead><tr><th>When (UTC)</th><th>What</th><th>Device</th><th>Where</th><th>Message</th><th>Visit</th></tr></thead><tbody>${problems
         .map((p) => `<tr><td class="nw">${new Date(p.at).toISOString().slice(5, 16).replace("T", " ")}</td><td>${esc(p.kind)}</td><td class="nw">${esc(p.device)} ${esc(p.version)}</td><td>${esc(p.stage)}</td><td class="msg">${esc(p.message)}</td><td class="mono">${esc(String(p.visit).slice(0, 13))}</td></tr>`)
+        .join("")}</tbody></table>`
+    : "<p>Nothing in the last 2 days.</p>";
+
+  // Problems: what singers reported (this period), and the log's last 2 days by kind and device.
+  const sent = reports.filter((r) => dayList.includes(r.day));
+  const reportTable = sent.length
+    ? `<table><thead><tr><th>When (UTC)</th><th>On</th><th>What they wrote</th><th>Score</th><th>Reply</th></tr></thead><tbody>${sent
+        .map((r) => `<tr><td class="nw">${new Date(r.at).toISOString().slice(5, 16).replace("T", " ")}</td><td class="nw">${esc(r.device)} ${esc(r.version)}</td><td class="msg">${esc(String(r.said || "").slice(0, 400)) || "<i>nothing written</i>"}</td><td>${r.score ? "sent" : ""}</td><td>${r.reply ? "wanted" : ""}</td></tr>`)
+        .join("")}</tbody></table><p class="note">In full, with the score's link and the address: scripts/problem-log.sh reports</p>`
+    : "<p>No reports in the period.</p>";
+  const KINDS = [...new Set(problems.map((p) => p.kind))].sort();
+  const logBy = new Map();
+  for (const p of problems) {
+    const row = logBy.get(p.device) || logBy.set(p.device, {}).get(p.device);
+    row[p.kind] = (row[p.kind] || 0) + 1;
+  }
+  const logSummary = problems.length
+    ? `<table><thead><tr><th>Device</th>${KINDS.map((k) => `<th class="n">${esc(k)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${[...logBy]
+        .map(([d, row]) => [d, row, Object.values(row).reduce((a, b) => a + b, 0)])
+        .sort((a, b) => b[2] - a[2])
+        .map(([d, row, n]) => `<tr><td>${esc(d)}</td>${KINDS.map((k) => `<td class="n">${row[k] || ""}</td>`).join("")}<td class="n"><b>${n}</b></td></tr>`)
         .join("")}</tbody></table>`
     : "<p>Nothing in the last 2 days.</p>";
 
@@ -331,21 +413,20 @@ th .u{font-weight:400}tfoot th{color:var(--text)}tfoot th,tfoot td{border-top:2p
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.tile{border:1px solid var(--border);border-radius:8px;padding:10px}
 .tile .v{font-size:24px;font-weight:700}.tile .l{color:var(--muted);font-size:13px}.tile .was{color:var(--muted);font-size:12px;margin-top:4px;font-variant-numeric:tabular-nums}summary{cursor:pointer;color:var(--accent);margin-top:8px}
 </style></head><body><main>
-<h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · problem log live · the site, except under Apps</div>
+<h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · reports and the problem log live · the site and the apps together</div>
 <nav>${[7, 14, 28].map((n) => `<a href="?days=${n}" class="${n === days ? "on" : ""}">${n} days</a>`).join("")}</nav>
+<h2>How it's going</h2><section>${headline}</section>
 <h2>Day by day</h2><section>${daily}</section>
-<h2>Reads by device</h2><section>${devices}</section>
-<h2>Reads by singer</h2><section>${singers}</section>
-<h2>Reads by version</h2><section>${versions}</section>
-<h2>Coming back</h2><section>${regular}</section>
-<h2>Sharing</h2><section>${sharing}</section>
-<h2>Practice screen</h2><section>${practice}</section>
-<h2>Apps</h2><section>${apps}</section>
-<h2>Getting Partsong</h2><section>${getting}</section>
-<h2>First day</h2><section>${funnel}</section>
-<h2>Pages visited</h2><section>${pageTable}<p class="note">Visits to the site's guides and other pages (not the app). The search pages were submitted on 2 Dec.</p></section>
-<h2>Stay-on-screen pop-up</h2><section>${stayOpen}<p class="note">Shown on a phone or tablet when the singer comes back while a read is under way, or on any device after a read restarted or was given up because Partsong was in the background.</p></section>
-<h2>Problem log, last 2 days</h2><section>${log}<p class="note">In full: scripts/problem-log.sh visit &lt;visit&gt;</p></section>
-<section style="margin-top:28px">${everything}</section>
+<h2>Does reading work?</h2><section>${reading}<h3>By singer</h3>${singers}</section>
+<h2>Do people come back?</h2><section>${regular}</section>
+<h2>Does it spread?</h2><section>${sharing}</section>
+<h2>A device's first day</h2><section>${funnel}</section>
+<h2>Problems</h2><section><h3>Reports from singers</h3>${reportTable}<h3>Problem log, last 2 days</h3>${logSummary}</section>
+<h2>More</h2>
+<section><details><summary>Practice screen</summary>${practice}</details>
+<details><summary>Pages visited</summary>${pageTable}<p class="note">Visits to the site's guides and other pages (not the app). The search pages were submitted on 2 Dec.</p></details>
+<details><summary>Stay-on-screen pop-up</summary>${stayOpen}<p class="note">Shown on a phone or tablet when the singer comes back while a read is under way, or on any device after a read restarted or was given up because Partsong was in the background.</p></details>
+<details><summary>Problem log, record by record (${problems.length})</summary>${log}<p class="note">In full: scripts/problem-log.sh visit &lt;visit&gt;</p></details>
+${everything}</section>
 </main></body></html>`;
 }
