@@ -167,7 +167,8 @@ function page(days, { start, hits: raw }, problems, reports = []) {
     tile("Scores played", ...both(is("play"))),
     tile("Shares sent", ...both((p) => p === "share" || p === "share-pdf"), "A link or a PDF"),
     tile("New devices that came by a share", ...both((p) => /^first-day \([^)]+\): shared link opened$/.test(p)), "Opened a shared link on their first day"),
-    tile("Problem reports", reportsIn(cur), reportsIn(prev), "Sent from Report a problem (one tap since v486, 13 Dec)"),
+    // (Live, so today counts: the days shown, against the same number before them.)
+    tile("Problem reports", reportsIn(dayList), reportsIn(dayList.map((d) => new Date(Date.parse(d) - days * 864e5).toISOString().slice(0, 10))), "Sent from Report a problem (one tap since v486, 13 Dec). Up to now, today included"),
   ].join("")}</div>
   <p class="note">The site and the apps together. A phone that has used the site and then the app counts as two devices: nothing links them.</p>`;
 
@@ -179,12 +180,12 @@ function page(days, { start, hits: raw }, problems, reports = []) {
   const finished = (d) => ok(d) + failed(d);
   const cols = [
     { name: "Visits", f: visits },
+    { name: "Reads", sub: "worked", f: ok },
+    { name: "Plays", f: (d) => sum(is("play"), d) },
     { name: "New devices", sub: "% of visits", f: (d) => sum(is("use: day 1"), d), of: visits, unit: "new devices", ofUnit: "visits" },
     { name: "Back, 3+ days", f: (d) => sum((p) => DAY3.test(p), d) },
-    { name: "Reads", sub: "worked", f: ok },
     { name: "Failed", f: failed },
     { name: "Restarts", sub: "per 100 tries", f: (d) => sum(starts("read-restarted"), d) + sum(starts("read-gave-up"), d), of: finished, unit: "restarts", ofUnit: "tries", plain: true },
-    { name: "Plays", f: (d) => sum(is("play"), d) },
     { name: "Shares", f: (d) => sum(is("share"), d) },
     { name: "Links opened", f: (d) => sum(is("receive: link"), d) },
   ];
@@ -243,10 +244,11 @@ function page(days, { start, hits: raw }, problems, reports = []) {
   };
   const vnum = (v) => Number((/^v?(\d+)/.exec(v) || [0, 0])[1]);
   const num = (n, bad) => `<td class="n${bad && n ? " bad" : ""}">${n || ""}</td>`;
-  const readRows = (rows, speed) => rows.map(([k, r]) => `<tr><td>${esc(k)}</td>${num(r.ok + r.low)}${num(r.low)}${num(r.failed, true)}${num(r.restarted, true)}<td class="n">${pct(r.ok + r.low, r.ok + r.low + r.failed)}</td>${
-    speed ? `<td class="n">${r.timed ? pct(r.gpu, r.gpu + r.gaveUp + r.cpu) : ""}</td>${num(r.gaveUp, true)}${num(r.one)}<td class="n nw">${typical(r)}</td>` : ""}</tr>`).join("");
-  const readHead = (first, speed) => `<thead><tr><th>${first}</th><th class="n">Read</th><th class="n">of which<br><span class="u">low memory</span></th><th class="n">Failed</th><th class="n">Restarted</th><th class="n">Worked</th>${
-    speed ? `<th class="n">On the GPU</th><th class="n">GPU gave up</th><th class="n">One core</th><th class="n">A page took</th>` : ""}</tr></thead>`;
+  // (The columns that matter most come first: a phone shows only the left of a table.)
+  const readRows = (rows, speed) => rows.map(([k, r]) => `<tr><td>${esc(k)}</td><td class="n"><b>${pct(r.ok + r.low, r.ok + r.low + r.failed)}</b></td>${num(r.ok + r.low)}${num(r.failed, true)}${num(r.restarted, true)}${
+    speed ? `<td class="n nw">${typical(r)}</td><td class="n">${r.timed ? pct(r.gpu, r.gpu + r.gaveUp + r.cpu) : ""}</td>` : ""}${num(r.low)}${speed ? `${num(r.gaveUp, true)}${num(r.one)}` : ""}</tr>`).join("");
+  const readHead = (first, speed) => `<thead><tr><th>${first}</th><th class="n">Worked</th><th class="n">Read</th><th class="n">Failed</th><th class="n">Restarted</th>${
+    speed ? `<th class="n">A page took</th><th class="n">On the GPU</th>` : ""}<th class="n">Low memory</th>${speed ? `<th class="n">GPU gave up</th><th class="n">One core</th>` : ""}</tr></thead>`;
   const platforms = [...byPlatform].filter(([, r]) => reads(r) || r.timed).sort((a, b) => reads(b[1]) - reads(a[1]));
   // Versions: the newest five with reads, the rest as one row.
   const vs5 = [...byVersion].filter(([, r]) => reads(r)).sort((a, b) => vnum(b[0]) - vnum(a[0]) || a[0].localeCompare(b[0]));
@@ -254,7 +256,7 @@ function page(days, { start, hits: raw }, problems, reports = []) {
   const versionRows = [...vs5.slice(0, 5), ...(vs5.length > 5 ? [[`Older (${vs5.length - 5} versions)`, older]] : [])];
   const reading = platforms.length
     ? `<table>${readHead("Platform", true)}<tbody>${readRows(platforms, true)}</tbody></table>
-  <p class="note">Worked: of the reads that finished (read or failed); a restart is a step on the way, not an end. The last four columns are from v488 on, for reads of the singer's own pages by the photo reader, start to finish: the share that ran on the GPU, those that started on it and fell back, those that could use only one processor core, and the time the middle read took for one page. The apps' own reader reports only the time.</p>
+  <p class="note">Worked: of the reads that finished (read or failed); a restart is a step on the way, not an end. Low memory: reads that worked in low-memory mode. The time and GPU columns are from v488 on, for reads of the singer's own pages by the photo reader, start to finish: the share that ran on the GPU, those that started on it and fell back, those that could use only one processor core, and the time the middle read took for one page. The apps' own reader reports only the time.</p>
   <details><summary>By version (${vs5.length})</summary><table>${readHead("Version", false)}<tbody>${readRows(versionRows, false)}</tbody></table></details>`
     : "<p>No reads in the period.</p>";
 
@@ -262,8 +264,8 @@ function page(days, { start, hits: raw }, problems, reports = []) {
   // no music and gave up end a read; restarted and out of memory are steps on the way.
   const OUT = ["ok", "failed", "no music", "gave up", "restarted", "out of memory"];
   const bySinger = ["new", "experienced"].map((who) => [who, OUT.map((o) => sum(is(`read-outcome (${who}): ${o}`)))]);
-  const singers = `<table><thead><tr><th>Singer</th><th class="n">Read</th><th class="n">Failed</th><th class="n">No music</th><th class="n">Gave up</th><th class="n">Restarted</th><th class="n">Out of memory</th><th class="n">Ended badly</th></tr></thead><tbody>${bySinger
-    .map(([who, [ok, f, nm, gu, rs, oom]]) => `<tr><td>${who === "new" ? "New" : "Experienced"}</td><td class="n">${ok || ""}</td>${[f, nm, gu, rs, oom].map((n) => `<td class="n ${n ? "bad" : ""}">${n || ""}</td>`).join("")}<td class="n" title="${esc(`${f + nm + gu} of ${ok + f + nm + gu} reads`)}"><b>${pct(f + nm + gu, ok + f + nm + gu)}</b></td></tr>`)
+  const singers = `<table><thead><tr><th>Singer</th><th class="n">Ended badly</th><th class="n">Read</th><th class="n">Failed</th><th class="n">No music</th><th class="n">Gave up</th><th class="n">Restarted</th><th class="n">Out of memory</th></tr></thead><tbody>${bySinger
+    .map(([who, [ok, f, nm, gu, rs, oom]]) => `<tr><td>${who === "new" ? "New" : "Experienced"}</td><td class="n" title="${esc(`${f + nm + gu} of ${ok + f + nm + gu} reads`)}"><b>${pct(f + nm + gu, ok + f + nm + gu)}</b></td><td class="n">${ok || ""}</td>${[f, nm, gu, rs, oom].map((n) => `<td class="n ${n ? "bad" : ""}">${n || ""}</td>`).join("")}</tr>`)
     .join("")}</tbody></table>
   <p class="note">Experienced: the device has read a score of its own and pressed play on one; new: not yet. Not the sample or reading again. A read ends read, failed, no music or gave up; it can restart or run out of memory on the way, so those are steps, not reads. Ended badly: failed, no music or gave up, of all reads that ended. From v372 (27 Nov); plays weren't stored before, so for the first weeks "new" includes some returning singers.</p>`;
 
@@ -342,10 +344,10 @@ function page(days, { start, hits: raw }, problems, reports = []) {
   const stepsOf = (k) => Object.values(firstDays.get(k)).reduce((a, b) => a + b, 0);
   const kinds = [...firstDays.keys()].sort((a, b) => stepsOf(b) - stepsOf(a));
   const funnel = kinds.length
-    ? `<table><thead><tr><th>Step</th>${kinds.map((k) => `<th class="n">${esc(k)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${STEPS
+    ? `<table><thead><tr><th>Step</th><th class="n">All</th>${kinds.map((k) => `<th class="n">${esc(k)}</th>`).join("")}</tr></thead><tbody>${STEPS
         .map((s) => [s, kinds.map((k) => firstDays.get(k)[s] || 0)])
         .filter(([, ns]) => ns.some(Boolean))
-        .map(([s, ns]) => `<tr><td>${esc(s)}</td>${ns.map((n) => `<td class="n">${n || ""}</td>`).join("")}<td class="n"><b>${ns.reduce((a, b) => a + b, 0)}</b></td></tr>`)
+        .map(([s, ns]) => `<tr><td>${esc(s)}</td><td class="n"><b>${ns.reduce((a, b) => a + b, 0)}</b></td>${ns.map((n) => `<td class="n">${n || ""}</td>`).join("")}</tr>`)
         .join("")}</tbody></table>
   <p class="note">Each step counts once on a device's first day, before it has read a score. New devices in the period: ${sum(is("use: day 1"))} (not split by kind). The shared steps start on 1 Dec.</p>`
     : "<p>No first-day steps in the period.</p>";
@@ -388,10 +390,10 @@ function page(days, { start, hits: raw }, problems, reports = []) {
     row[p.kind] = (row[p.kind] || 0) + 1;
   }
   const logSummary = problems.length
-    ? `<table><thead><tr><th>Device</th>${KINDS.map((k) => `<th class="n">${esc(k)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${[...logBy]
+    ? `<table><thead><tr><th>Device</th><th class="n">All</th>${KINDS.map((k) => `<th class="n">${esc(k)}</th>`).join("")}</tr></thead><tbody>${[...logBy]
         .map(([d, row]) => [d, row, Object.values(row).reduce((a, b) => a + b, 0)])
         .sort((a, b) => b[2] - a[2])
-        .map(([d, row, n]) => `<tr><td>${esc(d)}</td>${KINDS.map((k) => `<td class="n">${row[k] || ""}</td>`).join("")}<td class="n"><b>${n}</b></td></tr>`)
+        .map(([d, row, n]) => `<tr><td>${esc(d)}</td><td class="n"><b>${n}</b></td>${KINDS.map((k) => `<td class="n">${row[k] || ""}</td>`).join("")}</tr>`)
         .join("")}</tbody></table>`
     : "<p>Nothing in the last 2 days.</p>";
 
