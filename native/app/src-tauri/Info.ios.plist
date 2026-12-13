@@ -4,5 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Partsong uses the camera to photograph your music.</string>
+	<!-- Only the system's own encryption (share links, https): exempt from export paperwork. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
