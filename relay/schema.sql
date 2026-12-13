@@ -18,3 +18,18 @@ CREATE TABLE IF NOT EXISTS log (
 );
 CREATE INDEX IF NOT EXISTS log_day ON log (day);
 CREATE INDEX IF NOT EXISTS log_visit ON log (visit);
+
+-- Problem reports singers send (POST /report in index.js). The same commands create it.
+CREATE TABLE IF NOT EXISTS report (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,      -- when it arrived (ms)
+  day TEXT NOT NULL,        -- its UTC day
+  visit TEXT,               -- as in log: the visit's problem records go with it
+  version TEXT,
+  device TEXT,
+  said TEXT,                -- what the singer wrote
+  link TEXT,                -- the score or pages they included: a share link, with its key
+  contact TEXT,             -- an email address, if they asked for a reply
+  details TEXT              -- the technical details the app showed them
+);
+CREATE INDEX IF NOT EXISTS report_day ON report (day);

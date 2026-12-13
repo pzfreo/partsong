@@ -1,9 +1,15 @@
-// Report a problem: the score goes up to the share relay (encrypted, as a link)
-// and an email to bugs@partsong.app opens with the description, the link and
-// the technical details; nothing to attach or address. Unticking Include the
-// score sends the report without it. From home, no upload.
-// After a slow upload the email opens on the next tap (Send email). If the
-// upload fails: try again, or untick the score. Technical details expand; Back, ✕ and tapping outside close it.
+// Report a problem: one tap sends it. The score goes up to the share relay
+// (encrypted, as a link) and the report itself (the description, the link, the
+// technical details, an address for a reply if given) goes to the relay too
+// (POST /report): no email app. With the score going, the button comes first
+// and the words are optional. Unticking Include the score sends it without
+// one; so does a report from home (no upload), and then something must be
+// written, or an address given. If the upload
+// fails: try again, or untick the score. If the report can't be sent: the
+// same report as an email, on the next tap. Technical details expand; Back, ✕
+// and tapping outside close it.
+// The local relay's database needs its tables once: in relay/,
+//   npx wrangler d1 execute partsong-log --local --file schema.sql
 // Needs the relay running locally: in relay/,
 //   npx wrangler dev --port 8787 --var "ORIGINS:http://localhost:8765"
 // then run against http://localhost:8765/index.html.
@@ -36,106 +42,126 @@ const openFromSettings = async () => {
   if ($("panel").hidden) { $("settings").click(); await sleep(300); }
   document.querySelector("#panel .report-open").click(); await sleep(200);
 };
-const steps = () => [...$("report-steps").children].map((li) => li.textContent);
+// What's sent to /report, and (for one step) the relay refusing it.
+const sentReports = [];
+let refuse = false;
+const realFetch = window.fetch;
+window.fetch = async (u, o) => {
+  if (!String(u).endsWith("/report")) return realFetch(u, o);
+  if (refuse) return new Response(null, { status: 500 });
+  const res = await realFetch(u, o);
+  sentReports.push({ status: res.status, ...JSON.parse(o.body) });
+  return res;
+};
+const sent = (label) => waitFor(() => /^Sent/.test($("report-status").textContent) && $("report-status").textContent, 30000, label);
 const r = {};
 
-// Phone with a score: uploaded, and the email opens with the link.
+// Phone with a score: uploaded, and the report is sent with its link. No email.
 setPhone(true);
 await openFromSettings();
 r.buttons = [...$("report").querySelectorAll("button")].filter((b) => !b.hidden).map((b) => b.id); // send + ✕
 $("report").querySelector("summary").click(); await sleep(100);
 r.detailsOpen = $("report").querySelector("details").open && !$("report").hidden;
 $("report").querySelector("details").open = false;
-r.phone = { button: $("report-share").textContent, steps: steps() };
+const order = () => [...$("report").querySelectorAll("#report-share, #report-text")].map((e) => e.id).join();
+r.phone = { button: $("report-share").textContent, hint: $("report-steps").textContent, order: order(), textOptional: !$("report-text-optional").hidden };
 $("report-text").value = "Altos get the soprano run in bar 20";
 await shot(false);
 $("report-share").click();
-await waitFor(() => mailto, 30000, "mailto");
-const m = mail();
-const got = await entryFromRelay(m.link);
-r.phone.mail = { to: m.to, subject: m.subject, startsWithText: m.body.startsWith("Altos get"), hasDetails: m.body.includes("Position: Bar 7"), link: !!m.link, status: $("report-status").textContent };
+r.phone.says = await sent("sent with score");
+const first = sentReports.at(-1);
+const got = await entryFromRelay(/#(s=[\w-]+\.[\w-]+)$/.exec(first.link)[1]);
+r.phone.sent = { status: first.status, said: first.said, hasDetails: first.details.includes("Position: Bar 7"), version: !!first.version, device: first.device, contact: first.contact, mailto };
 r.phone.uploaded = { title: got.title, pages: got.pages.length, photos: got.images.length, mine: got.mine };
+r.phone.after = { text: $("report-text").value, buttonOff: $("report-share").disabled };
 await shot(false);
 $("report-close").click(); await sleep(300);
 r.closeX = $("report").hidden && !$("practice").hidden;
 
-// A slow upload (the tap has expired): the next tap opens the email.
-mailto = null;
-setActive(false);
+// Without the score, and with an address for a reply.
 await openFromSettings();
-$("report-share").click();
-await waitFor(() => $("report-share").textContent === "Send email", 30000, "ready");
-r.slow = { mailtoBeforeTap: mailto, status: $("report-status").textContent };
-$("report-share").click();
-r.slow.opened = !!mailto;
-// Changing the description makes a new email.
-$("report-text").value += " (and bar 21)";
-$("report-text").dispatchEvent(new Event("input"));
-r.slow.resetOnEdit = $("report-share").textContent === "Send report with score";
-setActive(true);
-$("report-close").click(); await sleep(300);
-
-// Without the score: untick it, and the email goes without a link.
-mailto = null;
-await openFromSettings();
-r.untick = { shown: !$("report-include-row").hidden, label: $("report-include-row").textContent.trim(), ticked: $("report-include").checked };
+r.untick = { shown: !$("report-include-row").hidden, label: $("report-include-row").textContent.trim(), ticked: $("report-include").checked, buttonOn: !$("report-share").disabled };
 $("report-include").click();
 r.untick.button = $("report-share").textContent;
-r.untick.step = steps()[1];
-await shot(false);
+r.untick.hint = $("report-steps").textContent;
+r.untick.order = order(); r.untick.textOptional = !$("report-text-optional").hidden;
+$("report-text").value = "The tenors are an octave too high";
+$("report-contact").value = "singer@example.org";
 $("report-share").click();
-await waitFor(() => mailto, 10000, "mailto without score");
-r.untick.link = mail().link;
+r.untick.says = await sent("sent without score");
+r.untick.sent = { link: sentReports.at(-1).link, contact: sentReports.at(-1).contact };
 $("report-close").click(); await sleep(300);
 await openFromSettings();
 r.untick.tickedAgainNextTime = $("report-include").checked && $("report-share").textContent === "Send report with score";
 $("report-close").click(); await sleep(300);
+$("report-contact").value = "";
 
-// The upload fails: try again, or untick the score. No share sheet, no email.
+// The upload fails: try again, or untick the score. Nothing is sent, no email.
 localStorage.setItem("partsong.relay", "http://localhost:9");
-shared = null; mailto = null;
+const before = sentReports.length;
 await openFromSettings();
+$("report-text").value = "Upload to fail";
 $("report-share").click();
 r.failed = { status: await waitFor(() => /Couldn't upload/.test($("report-status").textContent) && $("report-status").textContent, 30000, "failed") };
-r.failed.shared = shared; r.failed.mailto = mailto;
+r.failed.sent = sentReports.length - before; r.failed.mailto = mailto; r.failed.buttonOn = !$("report-share").disabled;
 $("report-close").click(); await sleep(300);
 localStorage.setItem("partsong.relay", "http://localhost:8787");
 
-// Desktop with a score: the same email, nothing downloaded.
-setPhone(false);
-mailto = null;
+// The report itself can't be sent: the same report as an email, on the next tap.
+refuse = true;
 await openFromSettings();
-r.desktop = { steps: steps() };
+$("report-text").value = "Relay to refuse";
 $("report-share").click();
-await waitFor(() => mailto, 30000, "desktop mailto");
-r.desktop.result = { link: !!mail().link, downloaded, to: mail().to };
+await waitFor(() => $("report-share").textContent === "Send by email", 30000, "email offered");
+r.byEmail = { status: $("report-status").textContent, mailtoBeforeTap: mailto };
+$("report-share").click();
+const m = mail();
+r.byEmail.mail = { to: m.to, subject: m.subject, startsWithText: m.body.startsWith("Relay to refuse"), hasDetails: m.body.includes("Position: Bar 7"), link: !!m.link };
+// Changing the description starts again.
+$("report-text").value += " (and more)";
+$("report-text").dispatchEvent(new Event("input"));
+r.byEmail.resetOnEdit = $("report-share").textContent === "Send report with score";
+refuse = false;
 $("report").dispatchEvent(new MouseEvent("click", { bubbles: true })); await sleep(300);
 r.tapOutsideCloses = $("report").hidden;
 
-// From home: text only, no upload.
+// From home: no upload; nothing written, nothing sent.
 $("panel-close").click(); await sleep(400);
 $("back").click(); await sleep(500);
 r.wentHome = !$("home").hidden;
-setPhone(true);
-mailto = null;
+const beforeHome = sentReports.length;
 document.querySelector("#home .report-open").click(); await sleep(200);
-r.home = { button: $("report-share").textContent, steps: steps(), includeShown: !$("report-include-row").hidden };
+$("report-text").value = "";
+r.home = { button: $("report-share").textContent, hint: $("report-steps").textContent, includeShown: !$("report-include-row").hidden };
+$("report-share").click(); await sleep(300);
+r.home.empty = { says: $("report-status").textContent, sent: sentReports.length - beforeHome };
+// An address alone will do: we can ask.
+$("report-contact").value = "singer@example.org";
 $("report-share").click();
-await waitFor(() => mailto, 10000, "home mailto");
-r.home.link = mail().link;
+r.home.addressOnly = { says: await sent("sent with an address only"), said: sentReports.at(-1).said, contact: sentReports.at(-1).contact };
+$("report-contact").value = "";
+$("report-text").value = "Nothing happens when I tap Scan";
+$("report-text").dispatchEvent(new Event("input"));
+$("report-share").click();
+r.home.says = await sent("sent from home");
+r.home.sent = { said: sentReports.at(-1).said, link: sentReports.at(-1).link, status: sentReports.at(-1).status };
 history.back(); await sleep(300);
 r.backCloses = $("report").hidden && !$("home").hidden;
 HTMLAnchorElement.prototype.click = origClick;
+window.fetch = realFetch;
 
 r.ok = r.buttons.join() === "report-close,report-share" && r.detailsOpen && r.phone.button === "Send report with score" &&
-  r.phone.mail.to === "bugs@partsong.app" && r.phone.mail.subject === "Partsong problem: Altos get the soprano run in bar 20" &&
-  r.phone.mail.startsWithText && r.phone.mail.hasDetails && r.phone.mail.link &&
+  r.phone.hint === "Just tap Send: the score goes straight to us. Anything you add below helps." && r.phone.order === "report-share,report-text" && r.phone.textOptional &&
+  r.untick.order === "report-text,report-share" && !r.untick.textOptional && r.home.addressOnly.says === "Sent. Thank you: we'll reply by email." && r.home.addressOnly.said === "" && r.home.addressOnly.contact === "singer@example.org" &&
+  r.phone.says === "Sent. Thank you." && r.phone.sent.status === 201 && r.phone.sent.said === "Altos get the soprano run in bar 20" && r.phone.sent.hasDetails && r.phone.sent.version && !r.phone.sent.contact && r.phone.sent.mailto === null &&
   r.phone.uploaded.title === "Huron" && r.phone.uploaded.pages === 1 && r.phone.uploaded.photos === 1 && r.phone.uploaded.mine === 2 &&
-  r.closeX &&
-  r.slow.mailtoBeforeTap === null && r.slow.opened && r.slow.resetOnEdit &&
-  r.untick.shown && r.untick.label === "Include the score" && r.untick.ticked && r.untick.button === "Send report" &&
-  r.untick.step === "Tap Send report: an email to bugs@partsong.app opens." && r.untick.link === null && r.untick.tickedAgainNextTime &&
-  r.failed.status === "Couldn't upload the score (couldn't reach the link service). Try again, or untick Include the score to send the report without it." && r.failed.shared === null && r.failed.mailto === null &&
-  r.desktop.result.link && r.desktop.result.downloaded === null && r.tapOutsideCloses &&
-  r.wentHome && r.home.button === "Send report" && !r.home.includeShown && r.home.link === null && r.backCloses;
+  r.phone.after.text === "" && r.phone.after.buttonOff && r.closeX &&
+  r.untick.shown && r.untick.label === "Include the score" && r.untick.ticked && r.untick.buttonOn && r.untick.button === "Send report" &&
+  r.untick.hint === "It goes straight to us: there's nothing else to do." && r.untick.says === "Sent. Thank you: we'll reply by email." &&
+  r.untick.sent.link === null && r.untick.sent.contact === "singer@example.org" && r.untick.tickedAgainNextTime &&
+  r.failed.status === "Couldn't upload the score (couldn't reach the link service). Try again, or untick Include the score to send the report without it." && r.failed.sent === 0 && r.failed.mailto === null && r.failed.buttonOn &&
+  r.byEmail.mailtoBeforeTap === null && /^Couldn't send it from here/.test(r.byEmail.status) && r.byEmail.mail.to === "bugs@partsong.app" && r.byEmail.mail.subject === "Partsong problem: Relay to refuse" &&
+  r.byEmail.mail.startsWithText && r.byEmail.mail.hasDetails && r.byEmail.mail.link && r.byEmail.resetOnEdit && r.tapOutsideCloses &&
+  r.wentHome && r.home.button === "Send report" && !r.home.includeShown && r.home.empty.says === "Say what happened, or give your email, first." && r.home.empty.sent === 0 &&
+  r.home.says === "Sent. Thank you." && r.home.sent.status === 201 && r.home.sent.link === null && r.backCloses;
 window.result = r;

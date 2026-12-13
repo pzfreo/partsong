@@ -379,6 +379,11 @@ header .share-btn { color: #ffffff; }
 .report-card { width: 100%; max-width: 560px; padding: 16px; border-radius: 14px; background: var(--bg); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
 .report-card h2 { margin: 0 0 12px; }
 .report-card label { display: block; margin-bottom: 6px; }
+.report-card .report-contact { margin-top: 12px; }
+.report-card input[type="email"] { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); }
+.report-card #report-steps { margin: 10px 0 14px; }
+.report-card #report-send { margin: 14px 0; }
+.report-card .report-include { margin: 0 0 12px; }
 .report-card textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); resize: vertical; }
 .report-card .report-include { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; }
 .report-card details { margin: 12px 0; }

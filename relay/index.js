@@ -8,6 +8,17 @@
 // (D1, schema.sql) for 90 days. Never a score, its name or a page: what
 // happened, where in the code, on what device, and the music reader's last
 // messages. Read them with scripts/problem-log.sh.
+//
+// POST /report takes a problem report a singer wrote (Report a problem in the
+// app): what they said, the technical details the app shows them, an email
+// address if they gave one for a reply, and, if they included the score, its
+// share link with its key (so we can open that one copy). Kept in the same
+// database for a year. Read them with scripts/problem-log.sh reports.
+// Each is also sent to Paul as a Telegram message (what they said, the link,
+// the address; not the technical details), if the bot's token and his chat
+// are set as secrets:
+//   npx wrangler secret put TELEGRAM_TOKEN    (from @BotFather)
+//   npx wrangler secret put TELEGRAM_CHAT     (the chat's id)
 
 const MAX_BYTES = 40e6; // a long score with many photos is ~10 MB
 const MAGIC = "PSR1"; // what the app puts before its ciphertext
@@ -46,8 +57,51 @@ async function keepLog(request, env) {
   return 201;
 }
 
+const REPORT_MAX_BYTES = 16e3;
+const REPORT_MAX_A_DAY = 300;
+const REPORT_KEEP_DAYS = 365;
+// Plain text (no parse mode: nothing a singer writes is read as formatting).
+async function notify(env, r) {
+  if (!env.TELEGRAM_TOKEN || !env.TELEGRAM_CHAT) return;
+  const lines = [
+    `Partsong report · ${text(r.device, 20) ?? "?"} ${text(r.version, 20) ?? ""}`,
+    "",
+    text(r.said, 3000) || "(nothing written)",
+    ...(r.link ? ["", `Score: ${text(r.link, 200)}`] : []),
+    ...(r.contact ? ["", `Reply to: ${text(r.contact, 200)}`] : []),
+  ];
+  await fetch(`${env.TELEGRAM_API ?? "https://api.telegram.org"}/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, text: lines.join("\n"), disable_web_page_preview: true }),
+  }).catch(() => {});
+}
+async function keepReport(request, env, ctx) {
+  if (Number(request.headers.get("Content-Length")) > REPORT_MAX_BYTES) return 413;
+  const body = await request.text();
+  if (new TextEncoder().encode(body).length > REPORT_MAX_BYTES) return 413;
+  let r;
+  try {
+    r = JSON.parse(body);
+  } catch {
+    return 400;
+  }
+  // Something to go on: words, a score to look at, or an address to ask at.
+  if (!r || !(text(r.said, 1) || text(r.link, 1) || text(r.contact, 1))) return 400;
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const { n } = await env.LOG.prepare("SELECT COUNT(*) AS n FROM report WHERE day = ?").bind(day).first();
+  if (n >= REPORT_MAX_A_DAY) return 429;
+  await env.LOG.prepare("INSERT INTO report (at, day, visit, version, device, said, link, contact, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(now, day, text(r.visit, 40), text(r.version, 20), text(r.device, 20), text(r.said, 4000), text(r.link, 200), text(r.contact, 200), text(r.details, 6000))
+    .run();
+  ctx.waitUntil(notify(env, r)); // (the report is kept whether or not this gets through)
+  if (Math.random() < 0.02) await env.LOG.prepare("DELETE FROM report WHERE at < ?").bind(now - REPORT_KEEP_DAYS * 864e5).run();
+  return 201;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const allowed = env.ORIGINS.split(",").map((o) => o.trim());
     const cors = {
@@ -64,6 +118,11 @@ export default {
       if (request.method !== "POST") return reply("Method not allowed", 405);
       if (!allowed.includes(origin)) return reply("Forbidden", 403);
       return reply(null, await keepLog(request, env));
+    }
+    if (kind === "report" && !id) {
+      if (request.method !== "POST") return reply("Method not allowed", 405);
+      if (!allowed.includes(origin)) return reply("Forbidden", 403);
+      return reply(null, await keepReport(request, env, ctx));
     }
     if (kind !== "s" || !ID.test(id || "")) return reply("Not found", 404);
 

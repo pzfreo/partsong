@@ -304,12 +304,14 @@ function reportLabels() {
   $("report-share").textContent = $("report-share").dataset.label = button;
   $("report-status").textContent = "";
   reportPrepared = null;
-  const steps = [
-    "Describe what happened above.",
-    `${isMobile() ? "Tap" : "Click"} <b>${button}</b>: ${what ? `the ${what} ${n > 1 ? "are" : "is"} uploaded and ` : ""}an email to <b>${REPORT_TO}</b> opens${what ? " with a link to " + (n > 1 ? "them" : "it") : ""}.`,
-    "Send the email.",
-  ];
-  $("report-steps").innerHTML = steps.map((s) => `<li>${s}</li>`).join("");
+  $("report-share").disabled = false;
+  // With the score or pages going too, sending is all that's asked: the button
+  // comes first and the words are optional. Without, it follows what's written.
+  $("report-text-optional").hidden = !what;
+  $("report-send").parentNode.insertBefore($("report-send"), what ? document.querySelector('label[for="report-text"]') : $("report").querySelector("details"));
+  $("report-steps").textContent = what
+    ? `Just tap Send: the ${what} ${n > 1 ? "go" : "goes"} straight to us. Anything you add below helps.`
+    : "It goes straight to us: there's nothing else to do.";
 }
 $("report-include").onchange = reportLabels;
 for (const b of document.querySelectorAll(".report-open")) b.onclick = openReport;
@@ -366,13 +368,25 @@ $("intro-video").onclick = (e) => {
 };
 $("intro-video-player").addEventListener("play", () => track("video-play (start screen)", "Getting started video"), { once: true });
 
-// One button: the score (or the unread pages) goes up to the share relay,
-// encrypted like a shared link (share.js), and an email to bugs@partsong.app
-// opens with the description, the link and the details: nothing to attach or
-// address (many reports were started and never sent when the share sheet
-// left people to choose an app and paste the address). If the upload fails,
-// try again, or untick Include the score to send the report without it.
-let reportPrepared = null; // { mail }: the email, ready, waiting for a tap
+// One button, and it's sent: the score (or the unread pages) goes up to the
+// share relay, encrypted like a shared link (share.js), and the report itself
+// (the description, that link, the details, an address for a reply if given)
+// goes to the relay too (POST /report). No email app: of 32 reports started in
+// six weeks to 13 Dec 2026, when an email opened to be sent, 3 arrived. If the
+// upload fails, try again, or untick Include the score. Only if the report
+// itself can't be sent is the email offered instead (Send by email).
+let reportPrepared = null; // { mail }: the email instead, ready, waiting for a tap
+async function sendReport(record) {
+  // (Tests run on localhost: only to a relay of their own.)
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !localStorage.getItem("partsong.relay")) return false;
+  try {
+    // (A string body is text/plain: a "simple" request, with no preflight.)
+    const res = await fetch(relayUrl() + "/report", { method: "POST", body: JSON.stringify(record), signal: AbortSignal.timeout(20000) });
+    return res.status === 201;
+  } catch {
+    return false;
+  }
+}
 const reportEntry = () => {
   const blobs = reportPages().map((p) => p.blob);
   if (blobs.length) return { id: crypto.randomUUID(), title: "Pages from a problem report", created: Date.now(), pages: [], images: blobs };
@@ -386,15 +400,21 @@ function openMail() {
 }
 $("report-share").onclick = async () => {
   if (reportPrepared) return openMail();
-  track("report");
   const button = $("report-share");
   const status = $("report-status");
+  const said = $("report-text").value.trim();
+  if (!said && !reportIncludes() && !$("report-contact").value.trim()) {
+    status.textContent = "Say what happened, or give your email, first.";
+    return $("report-text").focus();
+  }
+  track("report");
   const what = $("report-text").value.trim().split("\n")[0].slice(0, 60);
   const title = `Partsong problem${what ? `: ${what}` : ""}`;
   const pageCount = reportIncludes() ? reportPages().length : 0;
   const entry = reportIncludes() ? reportEntry() : null;
   const thing = pageCount ? (pageCount > 1 ? "pages" : "page") : "score";
   button.disabled = true;
+  let sent = false;
   try {
     let link = null;
     if (entry) {
@@ -409,22 +429,32 @@ $("report-share").onclick = async () => {
     }
     let details = $("report-diag").textContent;
     if (details.length > 5000) details = details.slice(0, 5000) + "\n…(trimmed)";
-    const body = `${$("report-text").value.trim() || "(no description)"}\n\n` +
+    status.textContent = "Sending…";
+    const contact = $("report-contact").value.trim();
+    if (await sendReport({ visit: VISIT, version: SHOWN_VERSION, device: deviceKind, said, link, contact, details })) {
+      track("report-sent");
+      $("report-text").value = "";
+      status.textContent = `Sent. Thank you${contact ? ": we'll reply by email" : ""}.`;
+      sent = true;
+      return;
+    }
+    // It couldn't be sent from here: the same report as an email, on the next tap.
+    track("report-by-email");
+    const body = `${said || "(no description)"}\n\n` +
       (link ? `The ${thing} (opens in Partsong): ${link}\n\n` : "") + `---\n${details}`;
     reportPrepared = { mail: `mailto:${REPORT_TO}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}` };
-    if (navigator.userActivation?.isActive === false) {
-      button.textContent = "Send email";
-      status.textContent = "Ready. Tap Send email.";
-    } else openMail();
+    button.textContent = "Send by email";
+    status.textContent = "Couldn't send it from here. Tap Send by email to send it from your email app instead.";
   } catch (e) {
     reportPrepared = null;
     status.textContent = `Couldn't prepare the report: ${e.message}`;
   } finally {
-    button.disabled = false;
+    button.disabled = sent; // (sent: nothing to send again until something more is written)
   }
 };
-// A changed description needs a new email.
+// A changed description needs a new email (and after one is sent, more can be).
 $("report-text").addEventListener("input", () => {
+  $("report-share").disabled = false;
   if (!reportPrepared) return;
   reportPrepared = null;
   $("report-share").textContent = $("report-share").dataset.label;
