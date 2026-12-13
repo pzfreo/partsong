@@ -48,8 +48,8 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
     pages++;
     continue;
   }
-  // The home screen: under the ways to add music, before the beta note.
-  if (name === "index.html") text = insertBefore(text, ['<p class="muted beta-note">'], name);
+  // The home screen: under the ways to add music, before the note that not every score reads perfectly.
+  if (name === "index.html") text = insertBefore(text, ['<p class="muted reads-note">'], name);
   // The other pages' foot (not the legal ones).
   else if (!["privacy.html", "terms.html"].includes(name)) text = insertBefore(text, ['<p class="legal-links">', "</main>"], name);
   writeFileSync(path, text);

@@ -245,10 +245,7 @@ window.addEventListener("popstate", (e) => {
 // ---------- bug reports (emailed to bugs@partsong.app) ----------
 
 const REPORT_TO = "bugs@partsong.app";
-// (The iPhone app doesn't call itself a beta: the App Store takes no app that does.)
-const IOS_APP = NATIVE && (deviceKind === "iPhone" || deviceKind === "iPad");
-$("header-version").textContent = IOS_APP ? SHOWN_VERSION : `beta · ${SHOWN_VERSION}`;
-if (IOS_APP) document.querySelector(".beta-note").firstChild.textContent = "Partsong won't read every score perfectly. If something goes wrong, please ";
+$("header-version").textContent = SHOWN_VERSION;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const duration = (secs) => (secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`);

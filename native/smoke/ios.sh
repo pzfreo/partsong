@@ -22,5 +22,5 @@ grep -E "ux:|UX FAILED|PAGE " "$LOG" | cut -c1-240
 grep -q "UX FAILED\|PAGE ERROR" "$LOG" && { echo "ios: FAILED"; exit 1; }
 grep -q "ux: done" "$LOG" || { echo "ios: FAILED (no end within 5 minutes)"; exit 1; }
 case $NAME in *[!0-9]*) SHOWN=$NAME ;; *) SHOWN=v$NAME ;; esac # (a release, built from main, is shown as the site's is: v477)
-grep -q "ux: version \"beta · $SHOWN\"" "$LOG" || { echo "ios: FAILED (not build $NAME)"; exit 1; }
+grep -q "ux: version \"$SHOWN\"" "$LOG" || { echo "ios: FAILED (not build $NAME)"; exit 1; }
 echo "ios: passed ($NAME)"

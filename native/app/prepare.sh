@@ -40,7 +40,7 @@ for p in glob.glob("dist/*.html"):
     open(p, "w").write(s.replace("</body>", '<script src="native-links.js"></script>\n</body>'))
 PY
 # The build's name (stamp.sh), as the site's version is: in the bar at the top
-# ("beta · 408_b32"), in About and in a report's details.
+# ("408_b32"), in About and in a report's details.
 node $SITE/scripts/stamp-version.mjs dist "$(sh stamp.sh)" > /dev/null
 # Android (the project tauri makes, src-tauri/gen/android, isn't kept): Take
 # photo opens the camera only if the app may ask which app takes pictures

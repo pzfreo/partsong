@@ -3,7 +3,7 @@
 # main), which is what a build made from main is called ("460", shown as v460).
 # A build from anywhere else is a test: that number and BUILD ("460_b3"), which
 # goes up by one for each build given out.
-#   stamp.sh          the name, as shown beside "beta" and in About
+#   stamp.sh          the name, as shown at the top and in About
 #   stamp.sh version  for the stores: 1.460.0 (a test: 1.460.3)
 #   stamp.sh code     Android's own number, which Play takes once and only higher: 460003
 cd "$(dirname "$0")"
