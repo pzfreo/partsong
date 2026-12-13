@@ -47,7 +47,7 @@ dt.items.add(new File([await (await fetch("/testdata/" + file)).blob()], file, {
 $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 120000, "pages added");
 $("recognise").click();
-await waitFor(() => !$("check-done").hidden || /doesn't look like sheet music|Couldn't/.test($("status").textContent), 600000, "systems found");
+await waitFor(() => !$("check-done").hidden || /couldn't find music it can read|Couldn't/.test($("status").textContent), 600000, "systems found");
 const r = { file, expected, seen: seen[0] ?? null, systems: systems[0] ?? null };
 if ($("check-done").hidden) {
   r.outcome = "no music: " + $("status").textContent.split("\n")[0];
@@ -55,7 +55,7 @@ if ($("check-done").hidden) {
 } else {
   r.note = /two pages side by side/.test($("check-intro").textContent); // still said when the systems are all found
   $("check-done").click();
-  await waitFor(() => !$("practice").hidden || /Couldn't|doesn't look like sheet music/.test($("status").textContent), 900000, "read");
+  await waitFor(() => !$("practice").hidden || /Couldn't|couldn't find music it can read/.test($("status").textContent), 900000, "read");
   if ($("practice").hidden) r.outcome = "failed: " + $("status").textContent.split("\n")[0];
   else {
     const entry = await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const g = q.result.transaction("scores").objectStore("scores").getAll(); g.onsuccess = () => res(g.result.sort((a, b) => b.created - a.created)[0]); }; });

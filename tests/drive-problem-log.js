@@ -33,7 +33,7 @@ const dt = new DataTransfer(); dt.items.add(new File([blob], "words.jpg", { type
 $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 10000, "page added");
 $("recognise").click();
-await waitFor(() => /doesn't look like sheet music/.test($("status").textContent), 180000, "no-music message");
+await waitFor(() => /couldn't find music it can read/.test($("status").textContent), 180000, "no-music message");
 await sleep(1500);
 window.fetch = realFetch;
 const errors = sent.filter((s) => s.record.kind === "error");

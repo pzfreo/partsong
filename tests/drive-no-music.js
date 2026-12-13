@@ -1,9 +1,9 @@
-// A scan where the reader finds no music ("doesn't look like sheet music"):
+// A scan where the reader finds no music ("couldn't find music it can read"):
 // counted as read-no-music with where the page came from (camera, photo,
 // PDF), its size, how many systems were found and how many scores this
 // device has read before. A device that has read a score before is asked,
-// politely, whether it's sheet music and they'd send it: Send it to us opens
-// the report, which uploads the page (as a link) and opens an email; the link
+// politely, whether it should have worked and they'd send it: Send it to us opens
+// the report, which uploads the page (as a link) and sends the report; the link
 // opens the page as a new scan. No thanks puts the question away.
 // Needs the relay running locally: in relay/,
 //   npx wrangler dev --port 8787 --var "ORIGINS:http://localhost:8765"
@@ -32,7 +32,7 @@ const r = { hiddenBefore: $("no-music-send").hidden };
 const read = async () => {
   $("status").textContent = "";
   $("recognise").click();
-  const status = await waitFor(() => /doesn't look like sheet music/.test($("status").textContent) && $("status").textContent, 180000, "no-music message");
+  const status = await waitFor(() => /couldn't find music it can read/.test($("status").textContent) && $("status").textContent, 180000, "no-music message");
   await sleep(1500); // the count waits for the page's size
   return status;
 };
@@ -52,24 +52,27 @@ r.sendShown = !$("no-music-send").hidden;
 { const b = $("no-music-send").getBoundingClientRect(); r.inView = b.top >= 0 && b.bottom <= innerHeight + 1; }
 r.counted = events.filter((p) => p.startsWith("read-no-music"));
 
-// Send it to us: the page goes up to the relay and the email carries its link.
-let mailto = null;
-const origClick = HTMLAnchorElement.prototype.click;
-HTMLAnchorElement.prototype.click = function () { if (this.href.startsWith("mailto:")) mailto = this.href; else origClick.call(this); };
-Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true }); // a script's clicks aren't taps
+// Send it to us: the page goes up to the relay and the report carries its link
+// (POST /report, caught here: nothing is kept).
+let sent = null;
+const realFetch = window.fetch;
+window.fetch = async (u, o) => {
+  if (!String(u).endsWith("/report")) return realFetch(u, o);
+  sent = JSON.parse(o.body);
+  return new Response("{}", { status: 201 });
+};
 r.ask = $("no-music-send").textContent.replace(/\s+/g, " ").trim();
 $("no-music-yes").click();
 await sleep(300);
 r.report = { open: !$("report").hidden, button: $("report-share").textContent, text: $("report-text").value };
 $("report-share").click();
-await waitFor(() => mailto, 30000, "mailto");
-HTMLAnchorElement.prototype.click = origClick;
-const body = new URL(mailto).searchParams.get("body");
-const fragment = /#(s=[\w-]+\.[\w-]+)/.exec(body)?.[1];
+await waitFor(() => sent, 30000, "the report");
+window.fetch = realFetch;
+const fragment = /#(s=[\w-]+\.[\w-]+)/.exec(sent.link)?.[1];
 const got = await (await import("/share.js")).entryFromRelay(fragment);
-r.sent = { to: new URL(mailto).pathname, says: /The page \(opens in Partsong\): http/.test(body), title: got.title, pages: got.pages.length, photos: got.images.length };
+r.sent = { said: sent.said, title: got.title, pages: got.pages.length, photos: got.images.length };
+await waitFor(() => $("report").hidden, 5000, "the report card closing");
 r.reportCounted = events.filter((p) => /^(report|no-music-ask)/.test(p));
-$("report-close").click(); await sleep(200);
 // Any other report starts empty (the filled-in sentence used to stay).
 document.querySelector("#home .report-open").click(); await sleep(200);
 r.otherReportText = $("report-text").value;
@@ -100,11 +103,11 @@ await waitFor(() => !$("scan").hidden && $("pages").children.length === 1, 10000
 r.received.scan = { pages: $("pages").children.length, name: $("scan-name").value };
 
 r.ok = r.otherReportText === "" && r.hiddenBefore && !r.newcomerAsked && r.sendShown && r.inView &&
-  JSON.stringify(r.counted.slice(0, 2)) === JSON.stringify(["read-no-music (iPad dev): camera, 3 MP, 0 systems, reads before 0", "read-no-music (iPad dev): camera, 3 MP, 0 systems, reads before 2"]) &&
-  r.report.open && r.report.button === "Send report with the page" && /isn't sheet music, but it is/.test(r.report.text) &&
-  r.sent.to === "bugs@partsong.app" && r.sent.says && r.sent.title === "Pages from a problem report" && r.sent.pages === 0 && r.sent.photos === 1 &&
+  r.counted.length === 3 && r.counted.every((p, i) => p.startsWith("read-no-music (iPad dev): camera, 3 MP") && p.includes(", 0 systems,") && p.endsWith(`reads before ${i < 2 ? 0 : 2}`)) &&
+  r.report.open && r.report.button === "Send report with the page" && /couldn't find music on this page, but it's there/.test(r.report.text) &&
+  /couldn't find music on this page, but it's there/.test(r.sent.said) && r.sent.title === "Pages from a problem report" && r.sent.pages === 0 && r.sent.photos === 1 &&
   /^These are pages sent with a problem report/.test(r.refused.says) && r.refused.noYes &&
   r.received.question === "Open the page from this problem report as a new scan?" && r.received.scan.pages === 1 &&
-  ["no-music-ask: shown", "no-music-ask: send", "report", "report-with-pages"].every((p) => r.reportCounted.includes(p)) && r.hiddenAfterChange &&
+  ["no-music-ask: shown", "no-music-ask: send", "report", "report-with-pages", "report-sent"].every((p) => r.reportCounted.includes(p)) && r.hiddenAfterChange &&
   r.askedAgain && r.noThanks.hidden && r.noThanks.counted;
 window.result = r;

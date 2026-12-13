@@ -19,7 +19,7 @@ r.name = $("scan-name").value;
 r.status = $("status").textContent;
 await shot(false);
 $("recognise").click();
-await waitFor(() => !$("practice").hidden || /look like sheet music|couldn.t/i.test($("status").textContent), 400000, "recognition"); r.after = $("status").textContent.slice(0, 200);
+await waitFor(() => !$("practice").hidden || /couldn.t/i.test($("status").textContent), 400000, "recognition"); r.after = $("status").textContent.slice(0, 200);
 r.title = $("title").value;
 r.bars = $("to-bar").value;
 r.lines = [...document.querySelectorAll("#lines .pick span:first-of-type")].map((s) => s.textContent);

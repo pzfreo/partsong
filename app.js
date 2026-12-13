@@ -279,14 +279,14 @@ function diagnostics() {
   return lines.join("\n");
 }
 
-// After "doesn't look like sheet music", asked (Send it to us): the report carries the
+// After "couldn't find music it can read", asked (Send it to us): the report carries the
 // pages (up to 3), so we can see whether the reader missed real music.
 const reportPages = () => (!$("scan").hidden && !$("no-music-send").hidden ? scan.pages.filter((p) => !p.xml).slice(0, 3) : []);
-const NO_MUSIC_REPORT = "Partsong said this isn't sheet music, but it is.";
+const NO_MUSIC_REPORT = "Partsong couldn't find music on this page, but it's there.";
 function openReport(e) {
   $("report-diag").textContent = diagnostics();
   const n = reportPages().length;
-  // Filled in for the "Is this sheet music?" question only (it used to stay
+  // Filled in for the "Should this have worked?" question only (it used to stay
   // for every later report).
   const fromAsk = n > 0 && !!e?.currentTarget?.closest?.("#no-music-send");
   const text = $("report-text").value.trim();
@@ -975,7 +975,7 @@ function setPageStatus(s) {
 // The scan being read is saved to the library page by page (pending: true),
 // so if Android pauses or kills the tab, reading resumes from the next page.
 let reading = false;
-let noMusicFails = 0; // "doesn't look like sheet music" this visit
+let noMusicFails = 0; // "couldn't find music it can read" this visit
 let readSeconds = null; // how long the last whole read took
 
 
@@ -1332,7 +1332,7 @@ const countPages = (outcome, n, low = lowMemory) => {
   track(`read-pages (${deviceKind}${low ? ", low memory" : ""}): ${outcome}, ${g} page${g === "1" ? "" : "s"}`);
 };
 
-// A scan with no music found ("doesn't look like sheet music"): is it really
+// A scan with no music found ("couldn't find music it can read"): is it really
 // not music, or music the reader missed? Counted with where the page came
 // from, its size, how many systems were found (none: no staves at all), and
 // how many scores this device has read before (0: it never has); systems are
@@ -1613,7 +1613,7 @@ async function addPage(image, from, mine, drawing) {
   // Photos are turned upright when sideways. PDF pages are kept as drawn: the
   // PDF says which way up they go, and the sideways check could get an upright
   // scan wrong (a hymnbook page with the spine's shadow down one side was
-  // turned onto its side, and "doesn't look like sheet music", v376).
+  // turned onto its side, and "couldn't find music it can read", v376).
   // (Test switch ?noupright: as taken, to tell the reader's reading from the turning.)
   const keep = from === "PDF" || new URLSearchParams(location.search).has("noupright");
   const blob = keep ? copy : await uprightPhoto(copy);
@@ -2327,8 +2327,8 @@ async function readScan() {
     setPageStatus(
       NO_MUSIC.test(e.message)
         ? s.pages[page - 1]?.from === "PDF"
-          ? `Page ${page} doesn't look like sheet music.\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
-          : `Page ${page} doesn't look like sheet music, or the music is too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
+          ? `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves.\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
+          : `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, and the music may be too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
         : outOfMemory
           ? `Couldn't read page ${page}: there wasn't enough memory.\nClose other apps and browser tabs, then tap Read music to carry on from this page.`
           : /SIMD unsupported/i.test(e.message)
