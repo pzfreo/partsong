@@ -293,7 +293,8 @@ function openReport(e) {
   reportLabels();
   $("report").hidden = false;
   history.pushState({ ...history.state, report: true }, "");
-  $("report-text").focus();
+  // (With the score going, Send is all that's asked: the keyboard stays down and the button in view.)
+  (what ? $("report-share") : $("report-text")).focus();
 }
 // What goes with the report (the pages or score, if ticked).
 const reportIncludes = () => !$("report-include-row").hidden && $("report-include").checked;
@@ -321,6 +322,14 @@ $("no-music-no").onclick = () => {
   track("no-music-ask: no thanks");
 };
 
+// A few words over whatever screen is showing, for a few seconds.
+function toast(words) {
+  const t = $("toast");
+  t.textContent = words;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.hidden = true), 5000);
+}
 function closeReport(nav = true) {
   $("report").hidden = true;
   if (nav && history.state?.report) history.back();
@@ -414,7 +423,6 @@ $("report-share").onclick = async () => {
   const entry = reportIncludes() ? reportEntry() : null;
   const thing = pageCount ? (pageCount > 1 ? "pages" : "page") : "score";
   button.disabled = true;
-  let sent = false;
   try {
     let link = null;
     if (entry) {
@@ -434,8 +442,8 @@ $("report-share").onclick = async () => {
     if (await sendReport({ visit: VISIT, version: SHOWN_VERSION, device: deviceKind, said, link, contact, details })) {
       track("report-sent");
       $("report-text").value = "";
-      status.textContent = `Sent. Thank you${contact ? ": we'll reply by email" : ""}.`;
-      sent = true;
+      closeReport();
+      toast(`Report sent. Thank you${contact ? ": we'll reply by email" : ""}.`);
       return;
     }
     // It couldn't be sent from here: the same report as an email, on the next tap.
@@ -449,7 +457,7 @@ $("report-share").onclick = async () => {
     reportPrepared = null;
     status.textContent = `Couldn't prepare the report: ${e.message}`;
   } finally {
-    button.disabled = sent; // (sent: nothing to send again until something more is written)
+    button.disabled = false;
   }
 };
 // A changed description needs a new email (and after one is sent, more can be).
