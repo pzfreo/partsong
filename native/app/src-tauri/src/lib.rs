@@ -4,6 +4,8 @@ use serde::Serialize;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(target_os = "ios")]
+mod away;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_fs::FsExt;
@@ -126,9 +128,34 @@ impl Drop for KeptGoing {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn keep_reading(_on: bool) -> bool {
     false
+}
+
+/// iPhone and iPad: away.rs.
+#[cfg(target_os = "ios")]
+fn keep_reading(on: bool) -> bool {
+    away::keep(on);
+    on
+}
+
+/// What the system has said to reading on out of sight (iPhone; a test asks).
+#[tauri::command]
+fn away_said() -> Vec<String> {
+    #[cfg(target_os = "ios")]
+    return away::all();
+    #[cfg(not(target_os = "ios"))]
+    Vec::new()
+}
+
+/// Pages read of the pages in all, from the page as each is done (iPhone: the
+/// system shows it beside the read that carries on out of sight).
+#[tauri::command]
+fn read_progress(done: u64, total: u64) {
+    #[cfg(target_os = "ios")]
+    away::progress(done, total);
+    let _ = (done, total);
 }
 
 /// Starts or stops the service; whether it was started.
@@ -942,6 +969,10 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
         for line in SEEN_HIDDEN.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             log(line.clone());
         }
+        #[cfg(target_os = "ios")]
+        for line in away::said() {
+            log(format!("Out of sight (iOS): {line}"));
+        }
         log(format!("Android asked to keep the app going while it reads: {}", if *KEPT.lock().unwrap_or_else(|e| e.into_inner()) { "yes" } else { "no" }));
         let (answered, gave_up) = (HIDDEN_ANSWERED.load(Ordering::Relaxed), HIDDEN_GAVE_UP.load(Ordering::Relaxed));
         if answered + gave_up > 0 {
@@ -1028,7 +1059,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
+        .invoke_handler(tauri::generate_handler![read_progress, away_said, read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
         .run(|_app, _event| {

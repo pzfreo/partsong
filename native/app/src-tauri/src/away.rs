@@ -1,0 +1,213 @@
+//! iPhone and iPad: reading on while the app is out of sight.
+//!
+//! Two things are asked of the system, from the first page's request to 10 s
+//! after the last's answer (lib.rs, KeptGoing): the half-minute any app may
+//! have to finish what it was doing (a background task), and, from iOS 26, a
+//! "continued processing" task: work the singer began, shown by the system
+//! with its progress while it carries on (BGContinuedProcessingTask; its name
+//! is permitted in Info.ios.plist as app.partsong.read.*). Before iOS 26 the
+//! app reads only while it is on the screen, bar that half minute.
+//!
+//! All of it runs on the main queue, the task's start included.
+
+use block2::RcBlock;
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
+use objc2::msg_send;
+use objc2_foundation::NSString;
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+#[link(name = "BackgroundTasks", kind = "framework")]
+extern "C" {}
+extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+}
+
+const NAME: &str = "app.partsong.read.score";
+
+struct Task(Retained<AnyObject>);
+unsafe impl Send for Task {}
+
+/// A read is under way (so a task that starts late knows whether it is still wanted).
+static WANTED: AtomicBool = AtomicBool::new(false);
+static REGISTERED: AtomicBool = AtomicBool::new(false);
+/// A task has been asked for and hasn't ended.
+static ASKED: AtomicBool = AtomicBool::new(false);
+static TASK: Mutex<Option<Task>> = Mutex::new(None);
+/// The half-minute task's number (0: none).
+static SHORT: AtomicUsize = AtomicUsize::new(0);
+/// Pages read, and pages in all.
+static PAGES: Mutex<(u64, u64)> = Mutex::new((0, 0));
+/// For the reader's log: what the system said to each step.
+static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static ALL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn say(line: String) {
+    eprintln!("away: {line}");
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.len() == 12 {
+        said.remove(0);
+    }
+    said.push(line.clone());
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() == 30 {
+        all.remove(0);
+    }
+    all.push(line);
+}
+
+/// Every line since the app began (the last 30), for a test.
+pub fn all() -> Vec<String> {
+    ALL.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// What has been said since the last asking (the reader's log has it once).
+pub fn said() -> Vec<String> {
+    std::mem::take(&mut *SAID.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn keep(on: bool) {
+    unsafe { dispatch_async_f(&_dispatch_main_q, std::ptr::null_mut(), if on { start } else { stop }) }
+}
+
+/// Pages read of the pages in all: the system shows it, and is slower to stop work that is getting on.
+pub fn progress(done: u64, total: u64) {
+    *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (done, total);
+    if let Some(task) = TASK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        show(&task.0);
+    }
+}
+
+fn show(task: &AnyObject) {
+    let (done, total) = *PAGES.lock().unwrap_or_else(|e| e.into_inner());
+    if total == 0 {
+        return;
+    }
+    unsafe {
+        let progress: *mut AnyObject = msg_send![task, progress];
+        if progress.is_null() {
+            return;
+        }
+        // (in hundredths of a page, and never quite done: ending the task says that)
+        let _: () = msg_send![progress, setTotalUnitCount: (total * 100) as i64];
+        let _: () = msg_send![progress, setCompletedUnitCount: (done.min(total) * 100).min(total * 100 - 1).max(1) as i64];
+        let title: Retained<NSString> = msg_send![task, title];
+        let line = NSString::from_str(&format!("Page {} of {total}", (done + 1).min(total)));
+        let _: () = msg_send![task, updateTitle: &*title, subtitle: &*line];
+    }
+}
+
+extern "C" fn start(_: *mut c_void) {
+    WANTED.store(true, Ordering::SeqCst);
+    unsafe {
+        if SHORT.load(Ordering::SeqCst) == 0 {
+            if let Some(class) = AnyClass::get(c"UIApplication") {
+                let app: *mut AnyObject = msg_send![class, sharedApplication];
+                let ended = RcBlock::new(|| end_short("its time ran out"));
+                let n: usize = msg_send![app, beginBackgroundTaskWithName: &*NSString::from_str("Reading music"), expirationHandler: &*ended];
+                SHORT.store(n, Ordering::SeqCst);
+            }
+        }
+        let (Some(request), Some(scheduler)) = (AnyClass::get(c"BGContinuedProcessingTaskRequest"), AnyClass::get(c"BGTaskScheduler")) else {
+            return say("this iOS has no continued task (before 26): reading only while on the screen".into());
+        };
+        if ASKED.swap(true, Ordering::SeqCst) {
+            return; // (the last read's task is still going: this read has it)
+        }
+        let scheduler: *mut AnyObject = msg_send![scheduler, sharedScheduler];
+        let name = NSString::from_str(NAME);
+        if !REGISTERED.swap(true, Ordering::SeqCst) {
+            // (once only: a second registration of a name ends the app)
+            let begun = RcBlock::new(|task: NonNull<AnyObject>| begun(task));
+            let ok: Bool = msg_send![scheduler, registerForTaskWithIdentifier: &*name, usingQueue: (&_dispatch_main_q as *const c_void).cast::<AnyObject>(), launchHandler: &*begun];
+            if !ok.as_bool() {
+                ASKED.store(false, Ordering::SeqCst);
+                return say("the task's name was refused (not in the app's permitted names)".into());
+            }
+        }
+        let made: Allocated<AnyObject> = msg_send![request, alloc];
+        let made: Option<Retained<AnyObject>> =
+            msg_send![made, initWithIdentifier: &*name, title: &*NSString::from_str("Reading your music"), subtitle: &*NSString::from_str("Partsong")];
+        let Some(made) = made else {
+            ASKED.store(false, Ordering::SeqCst);
+            return say("the task's request couldn't be made".into());
+        };
+        let mut error: *mut AnyObject = std::ptr::null_mut();
+        let ok: Bool = msg_send![scheduler, submitTaskRequest: &*made, error: &mut error as *mut *mut AnyObject];
+        if ok.as_bool() {
+            say("continued task asked for".into());
+        } else {
+            ASKED.store(false, Ordering::SeqCst);
+            let (code, why) = if error.is_null() {
+                (0, String::new())
+            } else {
+                let code: isize = msg_send![error, code];
+                let why: Retained<NSString> = msg_send![error, localizedDescription];
+                (code, why.to_string())
+            };
+            say(format!("continued task refused: {code} {why}"));
+        }
+    }
+}
+
+/// The system has started the task.
+fn begun(task: NonNull<AnyObject>) {
+    let Some(task) = (unsafe { Retained::retain(task.as_ptr()) }) else { return };
+    if !WANTED.load(Ordering::SeqCst) {
+        // (the read ended before the task began)
+        ASKED.store(false, Ordering::SeqCst);
+        let _: () = unsafe { msg_send![&*task, setTaskCompletedWithSuccess: true] };
+        return say("continued task began after the read had ended".into());
+    }
+    let ended = RcBlock::new(|| {
+        // (the singer stopped it where the system shows it, or the system did: the read
+        // itself goes on for as long as the app is let run)
+        if let Some(task) = TASK.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _: () = unsafe { msg_send![&*task.0, setTaskCompletedWithSuccess: false] };
+        }
+        ASKED.store(false, Ordering::SeqCst);
+        say("continued task ended by the system or the singer".into());
+    });
+    let _: () = unsafe { msg_send![&*task, setExpirationHandler: &*ended] };
+    show(&task);
+    *TASK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Task(task));
+    say("continued task began".into());
+}
+
+extern "C" fn stop(_: *mut c_void) {
+    WANTED.store(false, Ordering::SeqCst);
+    if let Some(task) = TASK.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        unsafe {
+            let progress: *mut AnyObject = msg_send![&*task.0, progress];
+            if !progress.is_null() {
+                let total: i64 = msg_send![progress, totalUnitCount];
+                let _: () = msg_send![progress, setCompletedUnitCount: total];
+            }
+            let _: () = msg_send![&*task.0, setTaskCompletedWithSuccess: true];
+        }
+        ASKED.store(false, Ordering::SeqCst);
+        say("continued task done".into());
+    }
+    *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
+    end_short("the read ended");
+}
+
+fn end_short(why: &str) {
+    let n = SHORT.swap(0, Ordering::SeqCst);
+    if n == 0 {
+        return;
+    }
+    if why != "the read ended" {
+        say(format!("the half-minute task ended: {why}"));
+    }
+    unsafe {
+        if let Some(class) = AnyClass::get(c"UIApplication") {
+            let app: *mut AnyObject = msg_send![class, sharedApplication];
+            let _: () = msg_send![app, endBackgroundTask: n];
+        }
+    }
+}

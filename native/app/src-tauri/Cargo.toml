@@ -30,6 +30,12 @@ zune-jpeg = "0.5.15"
 jni = "0.21"
 ndk-context = "0.1"
 
+# (reading on out of sight: src/away.rs asks the system through its own classes)
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+block2 = "0.6"
+
 [profile.release]
 opt-level = 3
 lto = true

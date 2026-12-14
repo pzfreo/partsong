@@ -47,6 +47,10 @@
     $("play").click(); await sleep(2500);
     await note(`ux: playing ${$("play").classList.contains("playing")}`);
     $("play").click();
+    // (iPhone: what the system said to reading on out of sight, src/away.rs; and again once the read's 10 s are up)
+    await note(`ux: away "${(await window.__TAURI__.core.invoke("away_said").catch((e) => [String(e)])).join(" | ")}"`);
+    await sleep(11000);
+    await note(`ux: away later "${(await window.__TAURI__.core.invoke("away_said").catch((e) => [String(e)])).join(" | ")}"`);
     await note("ux: done");
   } catch (e) {
     await note(`UX FAILED ${e.message}`);

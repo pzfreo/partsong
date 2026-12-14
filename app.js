@@ -2183,6 +2183,7 @@ async function readScan() {
     $("read-step").hidden = false;
     $("read-hint").hidden = readsOnHidden();
     readAway(true);
+    if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length); // (the iPhone app: shown by the system while it reads on out of sight)
     let dropped = false;
     // How long is left, from the pages read so far (before the first is done,
     // from what a page took the last time on this device).
@@ -2216,6 +2217,7 @@ async function readScan() {
         dropped = true;
       }
       s.resumes = 0; // progress
+      if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length);
       // The photos are stored already: written again only when a page was
       // left out (every page's bytes, copied and rewritten for each page read).
       if (saved) await db.update(s.id, { ...(dropped ? { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null) } : {}), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 }).catch(() => {});

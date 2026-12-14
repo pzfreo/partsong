@@ -21,6 +21,12 @@
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<!-- Reading on while the app is out of sight (src/away.rs): the name of
+	     the task the system is asked for, from iOS 26. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.partsong.read.*</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Partsong uses the camera to photograph your music.</string>
 	<!-- Only the system's own encryption (share links, https): exempt from export paperwork. -->

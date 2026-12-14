@@ -368,6 +368,10 @@ class NativeReader {
   static sideways(on) {
     invoke("sideways", { on }).catch(() => {});
   }
+  // Pages read of the pages in all (iPhone: shown by the system while the read carries on out of sight).
+  static progress(done, total) {
+    invoke("read_progress", { done, total }).catch(() => {});
+  }
   static ready(title) {
     invoke("read_ready", { title }).catch(() => {});
   }
