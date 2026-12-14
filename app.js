@@ -1029,7 +1029,8 @@ const noSimdText = () =>
       ? "This browser is too old to read music. Update Chrome (or the phone's software), or scan on a computer using Chrome or Edge."
       : "This computer's browser can't run the music reader. Update the browser if you can. If it's already up to date, the computer may be too old (before about 2011) or have the feature switched off (some work and school computers do): try another computer, or scan on a phone.";
 const IOS_NOTE = `If reading music doesn't work on this ${/iPhone|iPod/.test(ua) ? "iPhone" : "iPad"}, Partsong also works on a computer.`;
-if (iDevice) {
+// (a caution about Safari's memory: not for the app, which reads with its own reader)
+if (iDevice && !NATIVE) {
   $("device-note").textContent = IOS_NOTE;
   $("device-note").hidden = false;
 }
@@ -1088,7 +1089,7 @@ function checkDevice() {
     } else if (r === "no WebAssembly") {
       note.textContent = "This browser is too old to read music. Update it (or the phone's software), or scan on a computer using Chrome or Edge.";
     } else {
-      note.textContent = iDevice ? IOS_NOTE : "";
+      note.textContent = iDevice && !NATIVE ? IOS_NOTE : "";
     }
     note.hidden = !note.textContent;
   };
