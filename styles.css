@@ -452,6 +452,8 @@ header a.icon-btn { color: inherit; text-decoration: none; display: inline-flex;
 .danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .share-btn svg { width: 24px; height: 24px; fill: currentColor; }
 .share-status { margin: 0 8px; font-size: 0.85rem; }
+.received-note { margin: 6px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 0.9rem; }
+.received-note[hidden] { display: none; }
 /* Something is on its way (a link being made, a recording): the button turns, and its line says so plainly. */
 @keyframes turn { to { transform: rotate(360deg); } }
 button.busy::before, .share-status.working::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 0.5em; vertical-align: -0.15em; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.8s linear infinite; }
@@ -538,7 +540,7 @@ summary { cursor: pointer; min-height: 32px; }
 /* Landscape view: while practising, the music fills the screen (no header,
    title or side margins), for following it on a phone held sideways. */
 .big-hint { display: none; margin: 4px 0 8px; text-align: center; }
-body.big header, body.big .title-row, body.big #share-status, body.big #tap-hint, body.big #read-note { display: none; }
+body.big header, body.big .title-row, body.big #share-status, body.big #received-note, body.big #tap-hint, body.big #read-note { display: none; }
 body.big main { max-width: none; padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); }
 body.big .follow { margin-top: 0; }
 #big[aria-pressed="true"] { background: var(--mine); border-color: var(--gold); }

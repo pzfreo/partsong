@@ -86,9 +86,13 @@ r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.sp
   const w = f.contentWindow, realFetch = w.fetch;
   let sent = null;
   w.fetch = async (u, o) => (String(u).endsWith("/report") ? ((sent = JSON.parse(o.body)), new Response("{}", { status: 201 })) : realFetch(u, o));
-  f.contentDocument.getElementById("report-shared-link").click();
+  // Straight away, under the title: the same report, in one tap; then the line is gone for good.
+  const note = f.contentDocument.getElementById("received-note");
+  r.reportShared.noteShown = !note.hidden && note.getBoundingClientRect().height > 0;
+  f.contentDocument.getElementById("received-report").click();
   await waitFor(() => sent && !f.contentDocument.getElementById("toast").hidden, 10000, "the shared score's report");
   w.fetch = realFetch;
+  r.reportShared.noteGone = note.hidden && (await idb("readonly", (st) => st.get(got.id))).reportOffered === true;
   r.reportShared.mail = sent.link === got.receivedLink && /isn't music, or is offensive/.test(sent.said) && /^Reported/.test(f.contentDocument.getElementById("toast").textContent);
 }
 
@@ -159,6 +163,6 @@ await waitFor(() => shared, 90000, "link shared");
 r.tryAgain = { isLink: /#s=/.test(shared.text ?? ""), files: shared.files?.length ?? 0 };
 localStorage.removeItem("partsong.relay");
 const REFUSED = "This isn't a score that Partsong has read, so it can't be opened.";
-r.ok = r.reportShared.kept && r.reportShared.shown && r.reportShared.mail && r.reportShared.ownHidden &&
+r.ok = r.reportShared.kept && r.reportShared.shown && r.reportShared.noteShown && r.reportShared.noteGone && r.reportShared.mail && r.reportShared.ownHidden &&
   r.extraPhotoRefused.says === REFUSED && r.extraPhotoRefused.noYes && r.unreadPageRefused.says === REFUSED && r.unreadPageRefused.noYes;
 window.result = r;
