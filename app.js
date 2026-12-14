@@ -2899,6 +2899,7 @@ async function receiveFromPage() {
 // (on a phone it was shown out of sight, and nothing seemed to happen).
 function showOffer() {
   $("import-offer").hidden = false;
+  $("import-remove").hidden = true; // (offerRemoval shows it, for a score's link where reports are looked at)
   requestAnimationFrame(() => $("import-offer").scrollIntoView({ behavior: SMOOTH, block: "center" }));
 }
 function showNotice(text) {
@@ -2923,6 +2924,33 @@ function fromOpener() {
       reject(new Error("the score didn't arrive"));
     }, 8000);
   });
+}
+
+// Where problem reports are looked at (this device has the team's code:
+// reportsSwitch), a score that came by a link can be removed from the link
+// service, for one that was reported: the link then says it has expired.
+// Copies already added on other devices stay. Two taps: there's no undoing it.
+function offerRemoval(entry, done) {
+  let code = "";
+  try {
+    code = localStorage.getItem("partsong.reports") ?? "";
+  } catch {}
+  const id = /#s=([\w-]{22})\./.exec(entry.receivedLink ?? "")?.[1];
+  const button = $("import-remove");
+  button.hidden = !id || code.length < 8; // (not "1": set by hand before the code was kept)
+  button.textContent = "Remove shared copy";
+  let sure = false;
+  button.onclick = async () => {
+    if (!sure) return (sure = true), (button.textContent = "Remove for good? Tap again");
+    button.disabled = true;
+    // (A string body is text/plain: a "simple" request, with no preflight.)
+    const status = await fetch(relayUrl() + "/remove", { method: "POST", body: JSON.stringify({ id, code }), signal: AbortSignal.timeout(20000) }).then((r) => r.status, () => 0);
+    button.disabled = false;
+    if (status !== 200 && status !== 404) return (sure = false), (button.textContent = `Couldn't remove it (${status || "no answer"}). Try again`);
+    $("import-offer").hidden = true;
+    done();
+    toast(status === 200 ? "Shared copy removed: its link now says it has expired." : "It had already gone.");
+  };
 }
 
 // done() runs once the question is answered either way; if it returns false
@@ -2953,6 +2981,7 @@ async function offerImport(entry, done = () => {}) {
     $("import-yes").hidden = false;
     $("import-no").textContent = "Cancel";
     showOffer();
+    offerRemoval(entry, done);
     $("import-yes").onclick = async () => {
       $("import-offer").hidden = true;
       await done();
@@ -2970,6 +2999,7 @@ async function offerImport(entry, done = () => {}) {
   $("import-yes").hidden = false;
   $("import-no").textContent = "Cancel";
   showOffer();
+  offerRemoval(entry, done);
   $("import-yes").onclick = async () => {
     $("import-offer").hidden = true;
     if ((await done()) === false) return;
@@ -4767,7 +4797,7 @@ async function reportsSwitch() {
     else {
       const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((b) => b.toString(16).padStart(2, "0")).join("");
       if (hex !== REPORTS_CODE) return;
-      localStorage.setItem("partsong.reports", "1");
+      localStorage.setItem("partsong.reports", code); // (kept: it's what lets this device remove a reported score, offerRemoval)
     }
     showNotice(code === "off" ? "Pages from problem reports no longer open on this device." : "Pages from problem reports now open on this device.");
   } catch {} // (a code that can't be read, or no storage: nothing changes, and nothing is said)

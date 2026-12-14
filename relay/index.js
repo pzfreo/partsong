@@ -19,6 +19,12 @@
 // are set as secrets:
 //   npx wrangler secret put TELEGRAM_TOKEN    (from @BotFather)
 //   npx wrangler secret put TELEGRAM_CHAT     (the chat's id)
+//
+// POST /remove deletes a shared score's stored copy, for one that was reported:
+// { id, code }, where code is the team's code that the app keeps on the devices
+// reports are looked at on (app.js, reportsSwitch). Only its SHA-256 is here
+// (REPORTS_HASH, the same as the app's). scripts/remove-share.sh does the same
+// from a computer with the wrangler login.
 
 const MAX_BYTES = 40e6; // a long score with many photos is ~10 MB
 const MAGIC = "PSR1"; // what the app puts before its ciphertext
@@ -73,7 +79,14 @@ async function notify(env, r) {
   await fetch(`${env.TELEGRAM_API ?? "https://api.telegram.org"}/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, text: lines.join("\n"), disable_web_page_preview: true }),
+    body: JSON.stringify({
+      chat_id: env.TELEGRAM_CHAT,
+      text: lines.join("\n"),
+      disable_web_page_preview: true,
+      // With a score: a button that opens it in Partsong, where a device that
+      // has the team's code can look at it and remove the shared copy.
+      ...(/^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link ?? "") ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : {}),
+    }),
   }).catch(() => {});
 }
 async function keepReport(request, env, ctx) {
@@ -100,6 +113,22 @@ async function keepReport(request, env, ctx) {
   return 201;
 }
 
+const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function removeShare(request, env) {
+  if (Number(request.headers.get("Content-Length")) > 1000) return 413;
+  let r;
+  try {
+    r = JSON.parse(await request.text());
+  } catch {
+    return 400;
+  }
+  if (!r || !ID.test(r.id ?? "") || typeof r.code !== "string" || r.code.length > 200) return 400;
+  if (!env.REPORTS_HASH || (await sha256(r.code)) !== env.REPORTS_HASH) return 403;
+  if (!(await env.SHARES.head(r.id))) return 404;
+  await env.SHARES.delete(r.id);
+  return 200;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
@@ -123,6 +152,11 @@ export default {
       if (request.method !== "POST") return reply("Method not allowed", 405);
       if (!allowed.includes(origin)) return reply("Forbidden", 403);
       return reply(null, await keepReport(request, env, ctx));
+    }
+    if (kind === "remove" && !id) {
+      if (request.method !== "POST") return reply("Method not allowed", 405);
+      if (!allowed.includes(origin)) return reply("Forbidden", 403);
+      return reply(null, await removeShare(request, env));
     }
     if (kind !== "s" || !ID.test(id || "")) return reply("Not found", 404);
 
