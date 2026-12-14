@@ -2894,12 +2894,19 @@ async function receiveFromPage() {
   } else if (entry) offerImport(entry);
 }
 
+// The card that asks or says something about a score that arrived (a link, a
+// file): brought into view, since it sits below the top of the home screen
+// (on a phone it was shown out of sight, and nothing seemed to happen).
+function showOffer() {
+  $("import-offer").hidden = false;
+  requestAnimationFrame(() => $("import-offer").scrollIntoView({ behavior: SMOOTH, block: "center" }));
+}
 function showNotice(text) {
   $("import-question").textContent = text;
   $("import-yes").hidden = true;
   $("import-no").textContent = "OK";
   $("import-no").onclick = () => ($("import-offer").hidden = true);
-  $("import-offer").hidden = false;
+  showOffer();
 }
 
 // The full score (with photos) posted by the .partsong.html page that opened us.
@@ -2945,7 +2952,7 @@ async function offerImport(entry, done = () => {}) {
     $("import-question").textContent = `Open the ${n} from this problem report as a new scan?`;
     $("import-yes").hidden = false;
     $("import-no").textContent = "Cancel";
-    $("import-offer").hidden = false;
+    showOffer();
     $("import-yes").onclick = async () => {
       $("import-offer").hidden = true;
       await done();
@@ -2962,7 +2969,7 @@ async function offerImport(entry, done = () => {}) {
   $("import-question").textContent = `Add “${entry.title}” (${pages}) to your scores?`;
   $("import-yes").hidden = false;
   $("import-no").textContent = "Cancel";
-  $("import-offer").hidden = false;
+  showOffer();
   $("import-yes").onclick = async () => {
     $("import-offer").hidden = true;
     if ((await done()) === false) return;
@@ -2990,7 +2997,7 @@ async function offerBackup({ backup }, done = () => {}) {
   $("import-question").textContent = `Add the ${plural(backup.length, "score")} in this backup to your scores? Any that are already here are left as they are.`;
   $("import-yes").hidden = false;
   $("import-no").textContent = "Cancel";
-  $("import-offer").hidden = false;
+  showOffer();
   $("import-yes").onclick = async () => {
     $("import-offer").hidden = true;
     if ((await done()) === false) return;
@@ -4727,7 +4734,26 @@ if ("serviceWorker" in navigator && location.hostname !== "localhost" && !NATIVE
   navigator.serviceWorker.register("sw.js").catch((e) => track(`no-service-worker (${deviceTag}): ${failureReason(e)}`));
 }
 
-if (location.hash.startsWith("#s=")) {
+// Where problem reports are looked at: #reports=<the team's code> lets this
+// device open the pages sent with one (offerImport), #reports=off stops it.
+// Only the code's SHA-256 is here.
+const REPORTS_CODE = "2ddf9ff9dd247099b55ecccef3b2636ca1f9a7269f1fe91e2ce8ddcc3b88a49e";
+async function reportsSwitch() {
+  const code = decodeURIComponent(location.hash.slice("#reports=".length));
+  history.replaceState(null, "", location.pathname + location.search);
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    if (code === "off") localStorage.removeItem("partsong.reports");
+    else if (hex === REPORTS_CODE) localStorage.setItem("partsong.reports", "1");
+    else return;
+  } catch {
+    return;
+  }
+  showNotice(code === "off" ? "Pages from problem reports no longer open on this device." : "Pages from problem reports now open on this device.");
+}
+if (location.hash.startsWith("#reports=")) {
+  renderLibrary().then(reportsSwitch);
+} else if (location.hash.startsWith("#s=")) {
   renderLibrary().then(() => receiveFromRelay());
 } else if (/^#(receive|import=)/.test(location.hash)) {
   renderLibrary().then(receiveFromPage);
@@ -4769,7 +4795,8 @@ window.launchQueue?.setConsumer(async ({ files: handles }) => {
 // A link tapped while Partsong is already open (e.g. the installed app) only
 // changes the #fragment, without reloading.
 addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#s=")) receiveFromRelay();
+  if (location.hash.startsWith("#reports=")) reportsSwitch();
+  else if (location.hash.startsWith("#s=")) receiveFromRelay();
   else if (/^#(receive|import=)/.test(location.hash)) receiveFromPage();
 });
 
