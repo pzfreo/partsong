@@ -477,6 +477,7 @@ button.busy { opacity: 1; }
 .panel-head + h2 { margin-top: 0; }
 .share-status:empty { display: none; }
 .hint { font-size: 0.85rem; margin: 2px 0 8px; color: var(--muted); }
+.panel > .hint { margin-left: auto; margin-right: auto; } /* (in the sheet's column, as the rest: .hint's own margin put these at the far left of a wide screen) */
 .row2 { display: flex; gap: 10px; margin: 2px auto 4px; } /* auto: centred in the panel like the rest */
 .row2 button { flex: 1; padding: 10px 8px; }
 .share-item { flex-direction: column; gap: 4px; margin-bottom: 12px; }
