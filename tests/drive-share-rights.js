@@ -47,8 +47,8 @@ $("rights-no").click(); await sleep(300);
 const { readScoreFile } = await import("/share.js");
 const got = await readScoreFile(shared[0].files[0]);
 r.carried = JSON.stringify(got).includes("shareAllowed");
-// Receiving: the Add question says to add it only if allowed.
+// Receiving: nothing is said about rights on the Add question (what's in the score isn't known yet; it can be reported once seen).
 r.receiveNote = document.querySelector("#import-offer .hint")?.textContent ?? "";
 r.events = events.filter((e) => /^share-(not-)?allowed$/.test(e));
-r.ok = r.asked === "Are you allowed to share this music?" && r.afterCancel.hidden && r.afterCancel.shared === 0 && !r.afterCancel.saved && r.savedA && !r.askedAgainA && r.askedB && !r.carried && /allowed to use this music/.test(r.receiveNote) && r.events.join() === "share-not-allowed,share-allowed,share-not-allowed";
+r.ok = r.asked === "Are you allowed to share this music?" && r.afterCancel.hidden && r.afterCancel.shared === 0 && !r.afterCancel.saved && r.savedA && !r.askedAgainA && r.askedB && !r.carried && r.receiveNote === "" && r.events.join() === "share-not-allowed,share-allowed,share-not-allowed";
 window.result = r;

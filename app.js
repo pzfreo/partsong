@@ -3376,11 +3376,21 @@ function openScore(entry, nav = "push") {
   player?.close();
   player = new Player(score);
   playTracked = false;
-  // A score that came by a link can be reported: the email carries the link,
-  // which lets us open the shared copy and remove it.
+  // A score that came by a link can be reported, once it's been seen (nothing
+  // is asked before it's added: what's in it isn't known yet). One tap: the
+  // report carries the link, which lets us open the shared copy and remove it;
+  // as an email if it can't be sent from here.
   $("report-shared").hidden = !entry.receivedLink;
-  if (entry.receivedLink)
-    $("report-shared-link").href = `mailto:bugs@partsong.app?subject=${encodeURIComponent("Report a shared score")}&body=${encodeURIComponent(`I was sent this score through Partsong and want to report it:\n\n${entry.receivedLink}\n\nWhat's wrong with it: `)}`;
+  $("report-shared-link").onclick = async () => {
+    const button = $("report-shared-link");
+    const said = "Reported as a shared score that isn't music, or is offensive.";
+    button.disabled = true;
+    track("report-shared");
+    const sent = await sendReport({ visit: VISIT, version: SHOWN_VERSION, device: deviceKind, said, link: entry.receivedLink, contact: "", details: `Partsong ${SHOWN_VERSION} · a score received by link` });
+    button.disabled = false;
+    if (sent) return toast("Reported. Thank you: we'll look at it.");
+    Object.assign(document.createElement("a"), { href: `mailto:${REPORT_TO}?subject=${encodeURIComponent("Report a shared score")}&body=${encodeURIComponent(`I was sent this score through Partsong and want to report it:\n\n${entry.receivedLink}\n\nWhat's wrong with it: `)}` }).click();
+  };
   player.onPosition = (beat) => {
     // Called every frame: the text is written only when the bar changes.
     const text = `Bar ${barAt(beat).number}`;

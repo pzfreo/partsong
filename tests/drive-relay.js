@@ -78,10 +78,19 @@ f.contentDocument.getElementById("import-yes").click();
 await waitFor(async () => (await idb("readonly", (st) => st.getAll())).length === before + 1, 10000, "added");
 const got = (await idb("readonly", (st) => st.getAll())).find((e) => e.title === "Relay test (2)");
 r.viaLink = { images: got.images.length, pages: got.pages.length, manual: got.manual, octave: got.octave, tempo: got.tempo };
-// It keeps the link it came by, and This score offers to report it (the email carries the link).
+// It keeps the link it came by, and This score offers to report it: one tap, and the report carries the link (POST /report, caught here).
 await waitFor(() => !f.contentDocument.getElementById("practice").hidden, 10000, "received score open");
 const rep = f.contentDocument.getElementById("report-shared");
-r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.split("#")[1], shown: !rep.hidden, mail: decodeURIComponent(f.contentDocument.getElementById("report-shared-link").href).includes(got.receivedLink), ownHidden: $("report-shared").hidden };
+r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.split("#")[1], shown: !rep.hidden, ownHidden: $("report-shared").hidden };
+{
+  const w = f.contentWindow, realFetch = w.fetch;
+  let sent = null;
+  w.fetch = async (u, o) => (String(u).endsWith("/report") ? ((sent = JSON.parse(o.body)), new Response("{}", { status: 201 })) : realFetch(u, o));
+  f.contentDocument.getElementById("report-shared-link").click();
+  await waitFor(() => sent && !f.contentDocument.getElementById("toast").hidden, 10000, "the shared score's report");
+  w.fetch = realFetch;
+  r.reportShared.mail = sent.link === got.receivedLink && /isn't music, or is offensive/.test(sent.said) && /^Reported/.test(f.contentDocument.getElementById("toast").textContent);
+}
 
 // 2b. Only a score Partsong has read is taken: a link made some other way,
 // with a photo that has no page of music, is refused; so is one with a page unread.
