@@ -78,10 +78,11 @@ f.contentDocument.getElementById("import-yes").click();
 await waitFor(async () => (await idb("readonly", (st) => st.getAll())).length === before + 1, 10000, "added");
 const got = (await idb("readonly", (st) => st.getAll())).find((e) => e.title === "Relay test (2)");
 r.viaLink = { images: got.images.length, pages: got.pages.length, manual: got.manual, octave: got.octave, tempo: got.tempo };
+// (The Part tab's small line waits until the first one is answered.)
 // It keeps the link it came by, and This score offers to report it: one tap, and the report carries the link (POST /report, caught here).
 await waitFor(() => !f.contentDocument.getElementById("practice").hidden, 10000, "received score open");
 const rep = f.contentDocument.getElementById("report-shared");
-r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.split("#")[1], shown: !rep.hidden, ownHidden: $("report-shared").hidden };
+r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.split("#")[1], shown: rep.hidden && !f.contentDocument.getElementById("received-note-pane").hidden, ownHidden: $("report-shared").hidden };
 {
   const w = f.contentWindow, realFetch = w.fetch;
   let sent = null;
@@ -105,7 +106,7 @@ r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.sp
   rb.click();
   await waitFor(() => sent && !f.contentDocument.getElementById("toast").hidden, 10000, "the shared score's report");
   w.fetch = realFetch;
-  r.reportShared.partTabGone = rep.hidden; // (reported: not offered again)
+  r.reportShared.partTabGone = rep.hidden && f.contentDocument.getElementById("received-note-pane").hidden; // (reported: not offered again)
   r.reportShared.noteGone = note.hidden && (await idb("readonly", (st) => st.get(got.id))).reportOffered === true;
   r.reportShared.mail = sent.link === got.receivedLink && /isn't music, or is offensive/.test(sent.said) && /^Reported/.test(f.contentDocument.getElementById("toast").textContent);
 }

@@ -452,8 +452,10 @@ header a.icon-btn { color: inherit; text-decoration: none; display: inline-flex;
 .danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .share-btn svg { width: 24px; height: 24px; fill: currentColor; }
 .share-status { margin: 0 8px; font-size: 0.85rem; }
+.panel > .received-note { margin: 0 auto 14px; }
 .received-note { margin: 6px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 0.9rem; }
 .received-note[hidden] { display: none; }
+html.sheet-over #received-note { visibility: hidden; } /* (the sheet's own copy of the line is the one to read while it's open) */
 /* Something is on its way (a link being made, a recording): the button turns, and its line says so plainly. */
 @keyframes turn { to { transform: rotate(360deg); } }
 button.busy::before, .share-status.working::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 0.5em; vertical-align: -0.15em; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.8s linear infinite; }

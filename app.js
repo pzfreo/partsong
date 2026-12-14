@@ -3415,8 +3415,8 @@ function openScore(entry, nav = "push") {
   const showing = () => current?.id === entry.id; // (a send can take a while: another score may be open by then)
   const answered = (reported = false) => {
     if (showing()) {
-      $("received-note").hidden = true;
-      if (reported) $("report-shared").hidden = true;
+      $("received-note").hidden = $("received-note-pane").hidden = true;
+      $("report-shared").hidden = reported; // (not reported: the Part tab keeps a way to, from now on)
     }
     entry.reportOffered = true;
     if (reported) entry.reported = true;
@@ -3443,14 +3443,17 @@ function openScore(entry, nav = "push") {
       button.onclick = () => reportShared(button, words);
     };
   };
-  $("report-shared").hidden = !entry.receivedLink || !!entry.reported;
-  $("received-note").hidden = !entry.receivedLink || !!entry.reportOffered;
-  for (const [id, words] of [["report-shared-link", "report this shared score"], ["received-report", "Report it"]]) {
+  // (The line is in two places, under the title and at the top of the Part
+  // sheet, which covers the first while it's open; once answered, the Part
+  // tab's smaller line takes over unless it was reported.)
+  $("received-note").hidden = $("received-note-pane").hidden = !entry.receivedLink || !!entry.reportOffered;
+  $("report-shared").hidden = !entry.receivedLink || !entry.reportOffered || !!entry.reported;
+  for (const [id, words] of [["report-shared-link", "report this shared score"], ["received-report", "Report it"], ["received-report-pane", "Report it"]]) {
     $(id).textContent = words;
     $(id).disabled = false;
     $(id).onclick = () => reportShared($(id), words);
   }
-  $("received-ok").onclick = () => answered();
+  $("received-ok").onclick = $("received-ok-pane").onclick = () => answered();
   player.onPosition = (beat) => {
     // Called every frame: the text is written only when the bar changes.
     const text = `Bar ${barAt(beat).number}`;
