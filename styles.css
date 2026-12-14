@@ -455,6 +455,7 @@ header a.icon-btn { color: inherit; text-decoration: none; display: inline-flex;
 .panel > .received-note { margin: 0 auto 14px; }
 .received-note { margin: 6px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 0.9rem; }
 .received-note[hidden] { display: none; }
+.in-app .web-only { display: none; } /* (the apps' pages: native/app/web/native-links.js marks them) */
 html.sheet-over #received-note { visibility: hidden; } /* (the sheet's own copy of the line is the one to read while it's open) */
 /* Something is on its way (a link being made, a recording): the button turns, and its line says so plainly. */
 @keyframes turn { to { transform: rotate(360deg); } }

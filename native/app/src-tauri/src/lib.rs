@@ -490,6 +490,40 @@ async fn incoming_file(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// iPhone and iPad: what the system hands the app (a PDF opened with Partsong
+/// from another app, of which the system has made a copy in the app's own
+/// folder; a partsong.app link, once the app may take them), left where
+/// Android's activity leaves its own for the page to pick up (incoming).
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn opened(app: &AppHandle, urls: &[tauri::Url]) {
+    let Ok(cache) = app.path().app_cache_dir() else { return };
+    let dir = cache.join("incoming");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    for url in urls {
+        if url.scheme() == "file" {
+            let Ok(path) = url.to_file_path() else { continue };
+            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) || std::fs::copy(&path, dir.join("file")).is_err() {
+                continue;
+            }
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shared.pdf".into());
+            let _ = std::fs::write(dir.join("name"), name);
+            // (the system's copy, in the app's Inbox, isn't needed again)
+            if path.components().any(|c| c.as_os_str() == "Inbox") {
+                let _ = std::fs::remove_file(&path);
+            }
+        } else if url.host_str() == Some("partsong.app") {
+            if let Some(fragment) = url.fragment() {
+                let _ = std::fs::write(dir.join("link"), fragment);
+            }
+        }
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval("window.dispatchEvent(new Event('partsong-incoming'))");
+    }
+}
+
 // ---- sharing from the app (dist/native-reader.js: navigator.share where the webview has none) ----
 
 /// The phone's share sheet with some text or a file (its bytes in base64).
@@ -988,8 +1022,14 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
-        .run(tauri::generate_context!())
-        .expect("the app failed to start");
+        .build(tauri::generate_context!())
+        .expect("the app failed to start")
+        .run(|_app, _event| {
+            #[cfg(any(target_os = "ios", target_os = "macos"))]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                opened(_app, urls);
+            }
+        });
 }
 
 #[cfg(test)]

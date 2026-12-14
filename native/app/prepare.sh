@@ -56,6 +56,14 @@ at = s.index("    <application")
 open(p, "w").write(s[:at] + q + s[at:])
 PY
 fi
+# iPhone: the project tauri made (src-tauri/gen/apple, not kept either) keeps
+# the oldest iOS it was made for; the one meant is tauri.conf.json's (16.4, as
+# the site needs).
+if [ "$(uname)" = Darwin ]; then
+  for f in src-tauri/gen/apple/project.yml src-tauri/gen/apple/*.xcodeproj/project.pbxproj; do
+    [ -f "$f" ] && sed -i '' -e 's/iOS: 15\.0/iOS: 16.4/' -e 's/IPHONEOS_DEPLOYMENT_TARGET = 15\.0;/IPHONEOS_DEPLOYMENT_TARGET = 16.4;/' "$f"
+  done
+fi
 # And reading goes on while the app is out of sight: a service the app starts
 # for as long as it reads (android/ReadingService.kt; src/lib.rs, keep_reading).
 if [ -f $MANIFEST ]; then

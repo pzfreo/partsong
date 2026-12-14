@@ -1,5 +1,7 @@
 // In the app, a link to a website or an email address opens in the phone's
 // browser or mail app (the app's own pages open here, as on the site).
+// The apps' pages say so, for what's only about the website (styles.css, .web-only).
+document.documentElement.classList.add("in-app");
 document.addEventListener("click", (e) => {
   const a = e.target.closest?.("a[href]");
   if (!a || !/^(https?:|mailto:)/.test(a.getAttribute("href"))) return;
