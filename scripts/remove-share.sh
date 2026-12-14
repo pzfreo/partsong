@@ -13,5 +13,8 @@ if [ "$2" != "--yes" ]; then
   printf "Remove the shared copy %s for good? (y/N) " "$ID"; read A
   [ "$A" = y ] || { echo "left as it is"; exit 1; }
 fi
-npx wrangler r2 object delete "partsong-shares/$ID" --remote
+# An empty object in its place, as the relay's own /remove does: the name stays
+# taken, so the copy can't be put back by whoever kept it.
+EMPTY=$(mktemp); trap 'rm -f "$EMPTY"' EXIT
+npx wrangler r2 object put "partsong-shares/$ID" --file "$EMPTY" --remote
 echo "removed: the link now says it has expired"

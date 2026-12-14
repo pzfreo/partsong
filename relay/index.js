@@ -85,7 +85,7 @@ async function notify(env, r) {
       disable_web_page_preview: true,
       // With a score: a button that opens it in Partsong, where a device that
       // has the team's code can look at it and remove the shared copy.
-      ...(/^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link ?? "") ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : {}),
+      ...(typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : {}),
     }),
   }).catch(() => {});
 }
@@ -116,16 +116,23 @@ async function keepReport(request, env, ctx) {
 const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 async function removeShare(request, env) {
   if (Number(request.headers.get("Content-Length")) > 1000) return 413;
+  const body = await request.text();
+  if (body.length > 1000) return 413;
   let r;
   try {
-    r = JSON.parse(await request.text());
+    r = JSON.parse(body);
   } catch {
     return 400;
   }
-  if (!r || !ID.test(r.id ?? "") || typeof r.code !== "string" || r.code.length > 200) return 400;
+  if (!r || typeof r.id !== "string" || !ID.test(r.id) || typeof r.code !== "string" || r.code.length > 200) return 400;
   if (!env.REPORTS_HASH || (await sha256(r.code)) !== env.REPORTS_HASH) return 403;
-  if (!(await env.SHARES.head(r.id))) return 410; // (gone already; not 404, which a relay without this would answer)
-  await env.SHARES.delete(r.id);
+  const had = await env.SHARES.head(r.id);
+  if (!had || !had.size) return 410; // (gone already; not 404, which a relay without this would answer)
+  // An empty object in its place, not a deletion: the name stays taken, so
+  // whoever kept the encrypted copy can't put it back (PUT answers 409), and
+  // GET answers 404 as for one that was never there. It goes with the
+  // bucket's 60-day rule, as the copy would have.
+  await env.SHARES.put(r.id, new Uint8Array(0));
   return 200;
 }
 
@@ -162,7 +169,7 @@ export default {
 
     if (request.method === "GET") {
       const obj = await env.SHARES.get(id);
-      if (!obj) return reply("Not found", 404);
+      if (!obj || !obj.size) return reply("Not found", 404); // (never there, or removed: removeShare)
       return reply(obj.body, 200, { "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=86400" });
     }
     if (request.method === "PUT") {

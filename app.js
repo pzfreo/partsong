@@ -2947,6 +2947,7 @@ function offerRemoval(entry, done) {
     const status = await fetch(relayUrl() + "/remove", { method: "POST", body: JSON.stringify({ id, code }), signal: AbortSignal.timeout(20000) }).then((r) => r.status, () => 0);
     button.disabled = false;
     if (status !== 200 && status !== 410) return (sure = false), (button.textContent = `Couldn't remove it (${status || "no answer"}). Try again`);
+    fetch(`${relayUrl()}/s/${id}`, { cache: "reload" }).catch(() => {}); // (so this browser's kept copy goes too: the link says expired here as elsewhere)
     $("import-offer").hidden = true;
     done();
     toast(status === 200 ? "Shared copy removed: its link now says it has expired." : "It had already gone.");
@@ -3411,26 +3412,45 @@ function openScore(entry, nav = "push") {
   // by a line under the title until it's answered either way, and afterwards
   // from the Part tab. One tap: the report carries the link, which lets us
   // open the shared copy and remove it; as an email if it can't be sent from here.
-  const answered = () => {
-    $("received-note").hidden = true;
+  const showing = () => current?.id === entry.id; // (a send can take a while: another score may be open by then)
+  const answered = (reported = false) => {
+    if (showing()) {
+      $("received-note").hidden = true;
+      if (reported) $("report-shared").hidden = true;
+    }
     entry.reportOffered = true;
-    db.update(entry.id, { reportOffered: true }).catch(() => {});
+    if (reported) entry.reported = true;
+    db.update(entry.id, { reportOffered: true, ...(reported ? { reported: true } : {}) }).catch(() => {});
   };
-  const reportShared = async (button) => {
+  const byEmail = () => Object.assign(document.createElement("a"), { href: `mailto:${REPORT_TO}?subject=${encodeURIComponent("Report a shared score")}&body=${encodeURIComponent(`I was sent this score through Partsong and want to report it:\n\n${entry.receivedLink}\n\nWhat's wrong with it: `)}` }).click();
+  const reportShared = async (button, words) => {
     const said = "Reported as a shared score that isn't music, or is offensive.";
     button.disabled = true;
     track("report-shared");
     const sent = await sendReport({ visit: VISIT, version: SHOWN_VERSION, device: deviceKind, said, link: entry.receivedLink, contact: "", details: `Partsong ${SHOWN_VERSION} · a score received by link` });
     button.disabled = false;
-    answered();
-    if (sent) return toast("Reported. Thank you: we'll look at it.");
-    Object.assign(document.createElement("a"), { href: `mailto:${REPORT_TO}?subject=${encodeURIComponent("Report a shared score")}&body=${encodeURIComponent(`I was sent this score through Partsong and want to report it:\n\n${entry.receivedLink}\n\nWhat's wrong with it: `)}` }).click();
+    if (sent) {
+      answered(true);
+      return toast("Reported. Thank you: we'll look at it.");
+    }
+    // It couldn't be sent from here: said, and the same report as an email on
+    // the next tap (a mailto: opens only straight after a tap). The line stays.
+    if (!showing()) return;
+    button.textContent = "Couldn't send it: tap to report by email";
+    button.onclick = () => {
+      byEmail();
+      button.textContent = words;
+      button.onclick = () => reportShared(button, words);
+    };
   };
-  $("report-shared").hidden = !entry.receivedLink;
+  $("report-shared").hidden = !entry.receivedLink || !!entry.reported;
   $("received-note").hidden = !entry.receivedLink || !!entry.reportOffered;
-  $("report-shared-link").onclick = () => reportShared($("report-shared-link"));
-  $("received-report").onclick = () => reportShared($("received-report"));
-  $("received-ok").onclick = answered;
+  for (const [id, words] of [["report-shared-link", "report this shared score"], ["received-report", "Report it"]]) {
+    $(id).textContent = words;
+    $(id).disabled = false;
+    $(id).onclick = () => reportShared($(id), words);
+  }
+  $("received-ok").onclick = () => answered();
   player.onPosition = (beat) => {
     // Called every frame: the text is written only when the bar changes.
     const text = `Bar ${barAt(beat).number}`;

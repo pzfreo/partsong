@@ -89,9 +89,23 @@ r.reportShared = { kept: got.receivedLink === "https://partsong.app/#" + link.sp
   // Straight away, under the title: the same report, in one tap; then the line is gone for good.
   const note = f.contentDocument.getElementById("received-note");
   r.reportShared.noteShown = !note.hidden && note.getBoundingClientRect().height > 0;
-  f.contentDocument.getElementById("received-report").click();
+  // It can't be sent (the relay refuses): the line stays and says so, and the next tap makes it an email.
+  const rb = f.contentDocument.getElementById("received-report");
+  let mail = null;
+  const A = w.HTMLAnchorElement.prototype, click = A.click;
+  A.click = function () { if (this.href.startsWith("mailto:")) mail = decodeURIComponent(this.href); else click.call(this); };
+  w.fetch = async (u, o) => (String(u).endsWith("/report") ? new Response("", { status: 500 }) : realFetch(u, o));
+  rb.click();
+  await waitFor(() => /tap to report by email/.test(rb.textContent), 10000, "the report failing");
+  r.reportShared.failed = !note.hidden && mail === null;
+  rb.click();
+  r.reportShared.byEmail = !!mail && mail.includes(got.receivedLink) && rb.textContent === "Report it" && !note.hidden;
+  A.click = click;
+  w.fetch = async (u, o) => (String(u).endsWith("/report") ? ((sent = JSON.parse(o.body)), new Response("{}", { status: 201 })) : realFetch(u, o));
+  rb.click();
   await waitFor(() => sent && !f.contentDocument.getElementById("toast").hidden, 10000, "the shared score's report");
   w.fetch = realFetch;
+  r.reportShared.partTabGone = rep.hidden; // (reported: not offered again)
   r.reportShared.noteGone = note.hidden && (await idb("readonly", (st) => st.get(got.id))).reportOffered === true;
   r.reportShared.mail = sent.link === got.receivedLink && /isn't music, or is offensive/.test(sent.said) && /^Reported/.test(f.contentDocument.getElementById("toast").textContent);
 }
@@ -163,6 +177,6 @@ await waitFor(() => shared, 90000, "link shared");
 r.tryAgain = { isLink: /#s=/.test(shared.text ?? ""), files: shared.files?.length ?? 0 };
 localStorage.removeItem("partsong.relay");
 const REFUSED = "This isn't a score that Partsong has read, so it can't be opened.";
-r.ok = r.reportShared.kept && r.reportShared.shown && r.reportShared.noteShown && r.reportShared.noteGone && r.reportShared.mail && r.reportShared.ownHidden &&
+r.ok = r.reportShared.kept && r.reportShared.shown && r.reportShared.noteShown && r.reportShared.noteGone && r.reportShared.failed && r.reportShared.byEmail && r.reportShared.partTabGone && r.reportShared.mail && r.reportShared.ownHidden &&
   r.extraPhotoRefused.says === REFUSED && r.extraPhotoRefused.noYes && r.unreadPageRefused.says === REFUSED && r.unreadPageRefused.noYes;
 window.result = r;

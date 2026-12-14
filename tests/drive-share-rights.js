@@ -2,7 +2,7 @@
 // asks "Are you allowed to share this music?", once per score: Cancel shares
 // nothing and asks again next time; Yes is remembered for that score only,
 // and isn't carried to the people it's shared with. A received score's Add
-// question says to add it only if you're allowed to use the music.
+// question says nothing about rights (it can be reported once it's seen).
 // Run against http://localhost:8765/index.html.
 localStorage.setItem("partsong.relay", "http://localhost:9");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
