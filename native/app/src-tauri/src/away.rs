@@ -15,14 +15,13 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2::msg_send;
 use objc2_foundation::NSString;
-use std::ffi::c_void;
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-#[link(name = "BackgroundTasks", kind = "framework")]
-extern "C" {}
 extern "C" {
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
 }
@@ -70,8 +69,36 @@ pub fn said() -> Vec<String> {
     std::mem::take(&mut *SAID.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+fn on_main(work: extern "C" fn(*mut c_void)) {
+    unsafe { dispatch_async_f(&_dispatch_main_q, std::ptr::null_mut(), work) }
+}
+
 pub fn keep(on: bool) {
-    unsafe { dispatch_async_f(&_dispatch_main_q, std::ptr::null_mut(), if on { start } else { stop }) }
+    on_main(if on { start } else { stop })
+}
+
+/// The app is in sight again: the half minute, once used up, is had anew.
+pub fn back() {
+    extern "C" fn again(_: *mut c_void) {
+        if WANTED.load(Ordering::SeqCst) {
+            begin_short();
+        }
+    }
+    on_main(again)
+}
+
+fn begin_short() {
+    if SHORT.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    unsafe {
+        if let Some(class) = AnyClass::get(c"UIApplication") {
+            let app: *mut AnyObject = msg_send![class, sharedApplication];
+            let ended = RcBlock::new(|| end_short("its time ran out"));
+            let n: usize = msg_send![app, beginBackgroundTaskWithName: &*NSString::from_str("Reading music"), expirationHandler: &*ended];
+            SHORT.store(n, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Pages read of the pages in all: the system shows it, and is slower to stop work that is getting on.
@@ -103,15 +130,10 @@ fn show(task: &AnyObject) {
 
 extern "C" fn start(_: *mut c_void) {
     WANTED.store(true, Ordering::SeqCst);
+    begin_short();
     unsafe {
-        if SHORT.load(Ordering::SeqCst) == 0 {
-            if let Some(class) = AnyClass::get(c"UIApplication") {
-                let app: *mut AnyObject = msg_send![class, sharedApplication];
-                let ended = RcBlock::new(|| end_short("its time ran out"));
-                let n: usize = msg_send![app, beginBackgroundTaskWithName: &*NSString::from_str("Reading music"), expirationHandler: &*ended];
-                SHORT.store(n, Ordering::SeqCst);
-            }
-        }
+        // (linking it from here doesn't reach Xcode's link of the app, so it is opened by name; 1: RTLD_LAZY)
+        dlopen(c"/System/Library/Frameworks/BackgroundTasks.framework/BackgroundTasks".as_ptr(), 1);
         let (Some(request), Some(scheduler)) = (AnyClass::get(c"BGContinuedProcessingTaskRequest"), AnyClass::get(c"BGTaskScheduler")) else {
             return say("this iOS has no continued task (before 26): reading only while on the screen".into());
         };
@@ -191,6 +213,15 @@ extern "C" fn stop(_: *mut c_void) {
         }
         ASKED.store(false, Ordering::SeqCst);
         say("continued task done".into());
+    } else if ASKED.swap(false, Ordering::SeqCst) {
+        // (asked for and not yet begun: withdrawn, so the next read asks afresh)
+        unsafe {
+            if let Some(class) = AnyClass::get(c"BGTaskScheduler") {
+                let scheduler: *mut AnyObject = msg_send![class, sharedScheduler];
+                let _: () = msg_send![scheduler, cancelTaskRequestWithIdentifier: &*NSString::from_str(NAME)];
+                say("continued task withdrawn: the read ended before it began".into());
+            }
+        }
     }
     *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
     end_short("the read ended");

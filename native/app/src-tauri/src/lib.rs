@@ -314,6 +314,8 @@ fn page_hidden(hidden: bool) {
     }
     if !hidden {
         HIDDEN_OFF.store(false, Ordering::Relaxed);
+        #[cfg(target_os = "ios")]
+        away::back();
     }
 }
 
@@ -973,7 +975,7 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
         for line in away::said() {
             log(format!("Out of sight (iOS): {line}"));
         }
-        log(format!("Android asked to keep the app going while it reads: {}", if *KEPT.lock().unwrap_or_else(|e| e.into_inner()) { "yes" } else { "no" }));
+        log(format!("{} asked to keep the app going while it reads: {}", if cfg!(target_os = "ios") { "iOS" } else { "Android" }, if *KEPT.lock().unwrap_or_else(|e| e.into_inner()) { "yes" } else { "no" }));
         let (answered, gave_up) = (HIDDEN_ANSWERED.load(Ordering::Relaxed), HIDDEN_GAVE_UP.load(Ordering::Relaxed));
         if answered + gave_up > 0 {
             log(format!("Out of sight so far: the page's GPU answered {answered} times, and {gave_up} times didn't (the processor read on)"));
