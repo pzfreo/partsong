@@ -484,8 +484,11 @@ async fn incoming(app: AppHandle) -> Result<Option<(String, String)>, String> {
 #[tauri::command]
 async fn incoming_file(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("incoming");
-    let bytes = std::fs::read(dir.join("file")).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(dir.join("file"));
+    // (taken by its first asker: the page can ask twice as the app comes into view)
+    let taken = dir.join("file.taken");
+    std::fs::rename(dir.join("file"), &taken).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(&taken).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&taken);
     let _ = std::fs::remove_file(dir.join("name"));
     Ok(tauri::ipc::Response::new(bytes))
 }
@@ -504,13 +507,17 @@ fn opened(app: &AppHandle, urls: &[tauri::Url]) {
     for url in urls {
         if url.scheme() == "file" {
             let Ok(path) = url.to_file_path() else { continue };
-            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) || std::fs::copy(&path, dir.join("file")).is_err() {
-                continue;
-            }
+            // (iPhone: only PDFs are handed over, whatever their names; the system's
+            // copy, in the app's own Documents/Inbox, isn't needed again)
+            let ios = cfg!(target_os = "ios");
+            let pdf = ios || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+            // (as the activity does: the name first, then the file under another
+            // name until it's whole, so the page never finds half of one)
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shared.pdf".into());
-            let _ = std::fs::write(dir.join("name"), name);
-            // (the system's copy, in the app's Inbox, isn't needed again)
-            if path.components().any(|c| c.as_os_str() == "Inbox") {
+            if pdf && std::fs::write(dir.join("name"), name).is_ok() && std::fs::copy(&path, dir.join("file.part")).is_ok() {
+                let _ = std::fs::rename(dir.join("file.part"), dir.join("file"));
+            }
+            if ios {
                 let _ = std::fs::remove_file(&path);
             }
         } else if url.host_str() == Some("partsong.app") {
