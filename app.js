@@ -4739,17 +4739,18 @@ if ("serviceWorker" in navigator && location.hostname !== "localhost" && !NATIVE
 // Only the code's SHA-256 is here.
 const REPORTS_CODE = "2ddf9ff9dd247099b55ecccef3b2636ca1f9a7269f1fe91e2ce8ddcc3b88a49e";
 async function reportsSwitch() {
-  const code = decodeURIComponent(location.hash.slice("#reports=".length));
+  const typed = location.hash.slice("#reports=".length);
   history.replaceState(null, "", location.pathname + location.search);
-  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((b) => b.toString(16).padStart(2, "0")).join("");
   try {
+    const code = decodeURIComponent(typed);
     if (code === "off") localStorage.removeItem("partsong.reports");
-    else if (hex === REPORTS_CODE) localStorage.setItem("partsong.reports", "1");
-    else return;
-  } catch {
-    return;
-  }
-  showNotice(code === "off" ? "Pages from problem reports no longer open on this device." : "Pages from problem reports now open on this device.");
+    else {
+      const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      if (hex !== REPORTS_CODE) return;
+      localStorage.setItem("partsong.reports", "1");
+    }
+    showNotice(code === "off" ? "Pages from problem reports no longer open on this device." : "Pages from problem reports now open on this device.");
+  } catch {} // (a code that can't be read, or no storage: nothing changes, and nothing is said)
 }
 if (location.hash.startsWith("#reports=")) {
   renderLibrary().then(reportsSwitch);

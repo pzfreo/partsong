@@ -208,7 +208,8 @@ async function takeIncoming() {
     const got = await invoke("incoming").catch(() => null);
     if (!got) continue;
     const [kind, value] = got;
-    if (kind === "link" && /^s=[\w-]{22}\.[\w-]{43}$/.test(value)) location.hash = `#${value}`;
+    // (a shared score's link, or the team's switch for opening a problem report's pages: app.js, reportsSwitch)
+    if (kind === "link" && /^(s=[\w-]{22}\.[\w-]{43}|reports=[\w-]{1,64})$/.test(value)) location.hash = `#${value}`;
     else if (kind === "file") {
       const bytes = await invoke("incoming_file").catch(() => null);
       if (bytes) dispatchEvent(new CustomEvent("partsong-open", { detail: [new File([bytes], value, { type: "application/pdf" })] }));
