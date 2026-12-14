@@ -2946,7 +2946,7 @@ function offerRemoval(entry, done) {
     // (A string body is text/plain: a "simple" request, with no preflight.)
     const status = await fetch(relayUrl() + "/remove", { method: "POST", body: JSON.stringify({ id, code }), signal: AbortSignal.timeout(20000) }).then((r) => r.status, () => 0);
     button.disabled = false;
-    if (status !== 200 && status !== 404) return (sure = false), (button.textContent = `Couldn't remove it (${status || "no answer"}). Try again`);
+    if (status !== 200 && status !== 410) return (sure = false), (button.textContent = `Couldn't remove it (${status || "no answer"}). Try again`);
     $("import-offer").hidden = true;
     done();
     toast(status === 200 ? "Shared copy removed: its link now says it has expired." : "It had already gone.");

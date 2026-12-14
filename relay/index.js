@@ -124,7 +124,7 @@ async function removeShare(request, env) {
   }
   if (!r || !ID.test(r.id ?? "") || typeof r.code !== "string" || r.code.length > 200) return 400;
   if (!env.REPORTS_HASH || (await sha256(r.code)) !== env.REPORTS_HASH) return 403;
-  if (!(await env.SHARES.head(r.id))) return 404;
+  if (!(await env.SHARES.head(r.id))) return 410; // (gone already; not 404, which a relay without this would answer)
   await env.SHARES.delete(r.id);
   return 200;
 }
