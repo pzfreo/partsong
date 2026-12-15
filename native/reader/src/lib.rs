@@ -34,6 +34,10 @@ pub struct Reader {
     /// How many threads read a page's staves, asked for each page (the app:
     /// fewer while the GPU shares the work); None: `threads`.
     pub staff_threads: Option<Box<dyn Fn() -> usize + Send + Sync>>,
+    /// Told of each bit of a staff done (a layer of the encoder here, about
+    /// 36 a staff, and the staff itself), from the threads that read them (the
+    /// iPhone app: the system stops work that shows no progress).
+    pub on_work: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// A page to read, as the site's worker gets it.
@@ -158,6 +162,7 @@ impl Reader {
             encode_elsewhere: None,
             segment_elsewhere: None,
             staff_threads: None,
+            on_work: None,
         })
     }
 
@@ -407,12 +412,22 @@ impl Reader {
         let t = Instant::now();
         let context = match self.encode_elsewhere.as_ref().and_then(|e| e(input)) {
             Some(context) => context,
-            None => self.encoder.encode(input)?,
+            None => match &self.on_work {
+                Some(work) => self.encoder.encode_observed(input, |name, _, _, _| {
+                    if name.ends_with("/Add") {
+                        work();
+                    }
+                })?,
+                None => self.encoder.encode(input)?,
+            },
         };
         let encoder = ms(t);
         let t = Instant::now();
         let mut steps = self.decoder.generate(&context)?;
         let decoder = ms(t);
+        if let Some(work) = &self.on_work {
+            work();
+        }
         if steps.last().is_some_and(|s| s.tokens[0] == EOS_TOKEN) {
             steps.pop();
         }

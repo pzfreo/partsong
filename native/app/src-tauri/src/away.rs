@@ -49,13 +49,21 @@ static ASKED: AtomicBool = AtomicBool::new(false);
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 /// The half-minute task's number (0: none).
 static SHORT: AtomicUsize = AtomicUsize::new(0);
+/// Bits of the page being read that are done (work), and when they were last shown.
+static BITS: AtomicUsize = AtomicUsize::new(0);
+static SHOWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 /// Pages read, and pages in all.
 static PAGES: Mutex<(u64, u64)> = Mutex::new((0, 0));
 /// For the reader's log: what the system said to each step.
 static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static ALL: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// When the read under way began.
+static BEGAN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
 fn say(line: String) {
+    let secs = BEGAN.lock().unwrap_or_else(|e| e.into_inner()).map_or(0, |t| t.elapsed().as_secs());
+    let line = format!("{line} ({secs} s in)");
     eprintln!("away: {line}");
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if said.len() == 12 {
@@ -87,11 +95,12 @@ pub fn keep(on: bool) {
     on_main(if on { start } else { stop })
 }
 
-/// The app is in sight again: the half minute, once used up, is had anew.
+/// The app is in sight again: the half minute, once used up, is had anew, and
+/// so is a task the system ended.
 pub fn back() {
-    extern "C" fn again(_: *mut c_void) {
+    extern "C" fn again(none: *mut c_void) {
         if WANTED.load(Ordering::SeqCst) {
-            begin_short();
+            start(none);
         }
     }
     on_main(again)
@@ -111,11 +120,69 @@ fn begin_short() {
     }
 }
 
+/// The system has the read's task going: it goes on out of sight.
+pub fn going() -> bool {
+    TASK.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
 /// Pages read of the pages in all: the system shows it, and is slower to stop work that is getting on.
 pub fn progress(done: u64, total: u64) {
-    *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (done, total);
+    {
+        // (the page, stopped out of sight, catches up with pages counted here: never back)
+        let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
+        *pages = (if pages.1 == total { done.max(pages.0) } else { done }, total);
+    }
+    show_all();
+}
+
+/// One more page read, counted here: the page can't say so while it is out of sight.
+pub fn page_read() {
+    {
+        let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
+        pages.0 = (pages.0 + 1).min(pages.1);
+        BITS.store(0, Ordering::SeqCst);
+    }
+    show_all();
+}
+
+/// A bit more of the page read (the reader's on_work, from its threads): shown
+/// once a second. A page out of sight took over half a minute, and the system
+/// ends a task it sees no progress from.
+pub fn work() {
+    BITS.fetch_add(1, Ordering::SeqCst);
+    {
+        let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if shown.is_some_and(|t| t.elapsed().as_millis() < 1000) {
+            return;
+        }
+        *shown = Some(std::time::Instant::now());
+    }
+    if let Some(task) = TASK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        count(&task.0);
+    }
+}
+
+fn show_all() {
     if let Some(task) = TASK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         show(&task.0);
+    }
+}
+
+/// How far the read has got, in thousandths of a page. How many staves a page
+/// has isn't known till it is read: its bits (some 37 a staff) near the page's
+/// end without reaching it. Never quite done: ending the task says that.
+fn count(task: &AnyObject) {
+    let (done, total) = *PAGES.lock().unwrap_or_else(|e| e.into_inner());
+    if total == 0 {
+        return;
+    }
+    let part = 950.0 * (1.0 - (-(BITS.load(Ordering::SeqCst) as f64) / 200.0).exp());
+    unsafe {
+        let progress: *mut AnyObject = msg_send![task, progress];
+        if !progress.is_null() {
+            let _: () = msg_send![progress, setTotalUnitCount: (total * 1000) as i64];
+            let _: () = msg_send![progress, setCompletedUnitCount: (done.min(total) * 1000 + part as u64).clamp(1, total * 1000 - 1) as i64];
+        }
     }
 }
 
@@ -124,14 +191,8 @@ fn show(task: &AnyObject) {
     if total == 0 {
         return;
     }
+    count(task);
     unsafe {
-        let progress: *mut AnyObject = msg_send![task, progress];
-        if progress.is_null() {
-            return;
-        }
-        // (in hundredths of a page, and never quite done: ending the task says that)
-        let _: () = msg_send![progress, setTotalUnitCount: (total * 100) as i64];
-        let _: () = msg_send![progress, setCompletedUnitCount: (done.min(total) * 100).min(total * 100 - 1).max(1) as i64];
         let title: Retained<NSString> = msg_send![task, title];
         let line = NSString::from_str(&format!("Page {} of {total}", (done + 1).min(total)));
         let _: () = msg_send![task, updateTitle: &*title, subtitle: &*line];
@@ -139,7 +200,9 @@ fn show(task: &AnyObject) {
 }
 
 extern "C" fn start(_: *mut c_void) {
-    WANTED.store(true, Ordering::SeqCst);
+    if !WANTED.swap(true, Ordering::SeqCst) {
+        *BEGAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+    }
     begin_short();
     unsafe {
         // (linking it from here doesn't reach Xcode's link of the app, so it is opened by name; 1: RTLD_LAZY)
@@ -234,6 +297,7 @@ extern "C" fn stop(_: *mut c_void) {
         }
     }
     *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
+    BITS.store(0, Ordering::SeqCst);
     end_short("the read ended");
 }
 

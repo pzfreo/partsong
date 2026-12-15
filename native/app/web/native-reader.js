@@ -73,7 +73,7 @@ async function request(data) {
   const image = pic ? new Uint8Array(data.image) : await png(data.image);
   const classes = data.classes ? new Uint8Array(data.classes.buffer ?? data.classes, data.classes.byteOffset ?? 0, data.classes.byteLength) : new Uint8Array(0);
   const drawing = data.drawing ? new Uint8Array(data.drawing.buffer, data.drawing.byteOffset, data.drawing.byteLength) : new Uint8Array(0);
-  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], turn: pic?.turn ?? 0, sent: Date.now() }));
+  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], turn: pic?.turn ?? 0, ahead: !!data.ahead, sent: Date.now() }));
   const block = new Uint8Array(4 + header.length + image.length + classes.length + drawing.length);
   new DataView(block.buffer).setUint32(0, header.length, true);
   let at = 4;
@@ -376,6 +376,14 @@ class NativeReader {
   // Pages read of the pages in all (iPhone: shown by the system while the read carries on out of sight).
   static progress(done, total) {
     invoke("read_progress", { done, total }).catch(() => {});
+  }
+  // Whether every page is handed over at the start of a read (app.js): iOS
+  // stops this page when the singer leaves the app, and lets the app's own
+  // reading go on (src/away.rs).
+  static ahead = IOS;
+  // Whether the read under way goes on out of sight.
+  static readsOn() {
+    return invoke("reads_on").catch(() => false);
   }
   static ready(title) {
     invoke("read_ready", { title }).catch(() => {});

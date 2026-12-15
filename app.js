@@ -1594,13 +1594,29 @@ const READ_HIDDEN = "partsong-read-hidden";
 // Reading stops when the singer leaves the app (Android, 1 Dec: a new singer
 // left three times, 2 s into each read, and it gave up): say so when they come
 // back, once a visit. why: back (still reading), restarted, gave up.
-// (The Android app reads on out of sight: native/app, its ReadingService.)
-const readsOnHidden = () => NATIVE && deviceKind === "Android";
+// (The Android app reads on out of sight: native/app, its ReadingService. The
+// iPhone app does when iOS lets it, from iOS 26, which it says as a read begins.)
+let iosReadsOn = false;
+const readsOnHidden = () => NATIVE && (deviceKind === "Android" || iosReadsOn);
+async function watchReadsOn() {
+  while (reading && $("systems-check").hidden) {
+    const on = !!(await window.PartsongNativeReader.readsOn());
+    if (!reading) break;
+    if (on !== iosReadsOn) {
+      iosReadsOn = on;
+      $("read-hint").hidden = on;
+      readAway(true);
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  iosReadsOn = false;
+}
 // There, while it reads: that the singer can leave, and the offer of a notice
 // when the score is ready (Android asks them to allow notices on that tap).
 async function readAway(show) {
   $("read-away").hidden = !show || !readsOnHidden();
   if ($("read-away").hidden) return;
+  if (iDevice) return void ($("read-away-ask").hidden = true); // (iOS shows the read itself, and when it's done)
   const allowed = !!(await window.PartsongNativeReader.notices?.(false));
   $("read-away-ask").hidden = allowed;
   $("read-away-text").textContent = "You can use other apps while Partsong reads." + (allowed ? " You'll get a notification when your score is ready." : askedToNotify > 1 ? " If your phone doesn't ask, allow notifications for Partsong in its settings." : "");
@@ -1912,8 +1928,33 @@ let requestId = 0;
 // systems: the user's systems for this page ([top, bottom] ranges), if fixed.
 // classes: the page's segmentation from layoutPage, so it isn't worked out twice.
 // drawing: a PDF page's drawing (pdf-drawing.js): its staves without segnet.
-function recognisePage(image, systems, classes, drawing) {
-  return ask({ type: "recognise", image, systems: systems?.length ? JSON.stringify(systems) : "", classes, drawing }, [image]);
+// ahead: one of several asked for together (readAhead).
+function recognisePage(image, systems, classes, drawing, ahead) {
+  return ask({ type: "recognise", image, systems: systems?.length ? JSON.stringify(systems) : "", classes, drawing, ahead }, [image]);
+}
+
+// The iPhone app: every page is handed to its reader at the start, which reads
+// them one after another. iOS stops this page while the singer is in another
+// app, and lets the app's own reading go on (native/app, away.rs); handed over
+// a page at a time, the read stopped at the end of the page it was on.
+// Each page -> its music, as it comes.
+function readAhead(s) {
+  const mine = worker;
+  let prepared = Promise.resolve(); // one picture at a time, for memory
+  const asked = new Map();
+  s.pages.forEach((p, i) => {
+    if (p.xml) return;
+    const systems = s.settings.systemHints?.[i];
+    prepared = prepared.then(() => (worker === mine ? pagePixels(p.blob, p) : null)).catch((e) => e);
+    const xml = prepared.then((image) => {
+      if (worker !== mine) throw new Stopped();
+      if (image instanceof Error) throw image;
+      return recognisePage(image, systems, p.classes, p.drawing, true);
+    });
+    xml.catch(() => {}); // (said when the read comes to it)
+    asked.set(p, xml);
+  });
+  return asked;
 }
 
 // The page's systems before reading any staff: { systems: per system its
@@ -2239,6 +2280,8 @@ async function readScan() {
     $("read-hint").hidden = readsOnHidden();
     readAway(true);
     if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length); // (the iPhone app: shown by the system while it reads on out of sight)
+    const ahead = NATIVE && window.PartsongNativeReader.ahead ? readAhead(s) : null;
+    if (ahead) watchReadsOn();
     let dropped = false;
     // How long is left, from the pages read so far (before the first is done,
     // from what a page took the last time on this device).
@@ -2256,8 +2299,9 @@ async function readScan() {
       setPageStatus("finding staves…");
       try {
         const classes = s.pages[i].classes;
+        if (!ahead) s.pages[i].classes = null;
+        s.pages[i].xml = await Promise.race([ahead?.get(s.pages[i]) ?? recognisePage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], classes, s.pages[i].drawing), stopped]);
         s.pages[i].classes = null;
-        s.pages[i].xml = await Promise.race([recognisePage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], classes, s.pages[i].drawing), stopped]);
         pagesRead++;
       } catch (e) {
         // A cover or words-only page: leave it out and read the rest (unless
@@ -2360,7 +2404,7 @@ async function readScan() {
     track(`read-failed (${deviceTag}): ${failureReason(e)}${lowMemory ? " (low memory)" : ""}`);
     if (!s.rereading && !s.settings.sample) countOutcome(NO_MUSIC.test(e.message) ? "no music" : "failed");
     if (started && fresh && !s.settings.sample && !NO_MUSIC.test(e.message)) countPages("failed", s.pages.length);
-    if (outOfMemory || e.panic) resetWorker();
+    if (outOfMemory || e.panic || (NATIVE && window.PartsongNativeReader.ahead)) resetWorker(); // (ahead: the pages after it aren't read for nobody)
     // A long error ends with the actual error; show that first, since the
     // whole message can run off the bottom of a phone screen.
     const lines = e.message.trim().split("\n");
@@ -4762,7 +4806,7 @@ function setBig(on) {
   document.body.classList.toggle("big", on);
   $("big").setAttribute("aria-pressed", on);
   // (the Android app turns the screen itself: a web view has no full screen to ask for)
-  if (readsOnHidden()) window.PartsongNativeReader.sideways?.(on);
+  if (NATIVE && deviceKind === "Android") window.PartsongNativeReader.sideways?.(on);
   else if (on && matchMedia("(pointer: coarse)").matches) {
     document.documentElement
       .requestFullscreen?.({ navigationUI: "hide" })

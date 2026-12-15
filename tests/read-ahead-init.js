@@ -1,0 +1,19 @@
+// For drive-read-ahead.js: the page as in the iPhone app, with a reader that
+// answers when the test says so (window.answer), noting what it was asked.
+window.asked = [];
+window.PartsongNativeReader = class {
+  static ahead = true;
+  static on = false;
+  static size() { return [1000, 1400]; }
+  static progress(done, total) { window.progressed = [done, total]; }
+  static readsOn() { return Promise.resolve(this.on); }
+  static notices() { return Promise.resolve(false); }
+  static ready() {}
+  postMessage(data) {
+    const say = (d) => setTimeout(() => !this.over && this.onmessage?.({ data: d }));
+    if (data.type === "init") say({ type: "ready" });
+    if (data.type === "layout") say({ type: "result", id: data.id, systems: [[[0, 100, 1000, 200]]], classes: new Uint8Array(1) });
+    if (data.type === "recognise") window.asked.push({ id: data.id, ahead: data.ahead, size: data.image.byteLength, answer: (a) => say({ id: data.id, ...a }) });
+  }
+  terminate() { this.over = true; }
+};

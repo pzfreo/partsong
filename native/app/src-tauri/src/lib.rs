@@ -74,6 +74,10 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             // cores and 4 slow: staves on the slow cores held the page up.)
             let fast = fast_cores(threads);
             reader.staff_threads = Some(Box::new(move || if GPU.load(Ordering::Relaxed) && !HIDDEN_OFF.load(Ordering::Relaxed) { (fast + 1).min(threads + 1) } else { threads }));
+            #[cfg(target_os = "ios")]
+            {
+                reader.on_work = Some(Box::new(away::work));
+            }
             Ok::<_, String>(reader)
     })()?;
     Ok(READER.get_or_init(|| made))
@@ -147,6 +151,16 @@ fn away_said() -> Vec<String> {
     return away::all();
     #[cfg(not(target_os = "ios"))]
     Vec::new()
+}
+
+/// Whether the system is letting the read under way go on out of sight
+/// (iPhone, from iOS 26; Android's service always does).
+#[tauri::command]
+fn reads_on() -> bool {
+    #[cfg(target_os = "ios")]
+    return away::going();
+    #[cfg(not(target_os = "ios"))]
+    cfg!(target_os = "android")
 }
 
 /// Pages read of the pages in all, from the page as each is done (iPhone: the
@@ -227,6 +241,7 @@ fn sideways(on: bool) {
 /// A score has been read: a notice of it, if the app is out of sight.
 #[tauri::command]
 fn read_ready(title: String) {
+    READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if HIDDEN.load(Ordering::Relaxed) {
         service_told("ready", &title);
     }
@@ -878,14 +893,35 @@ fn failure(f: Failed) -> serde_json::Value {
     serde_json::json!({ "msg": f.msg, "stopped": f.stopped, "seen": f.seen.map(|s| serde_json::json!({ "staff": s.staff, "heads": s.heads })) })
 }
 
+/// Pages handed over together (iPhone: its page is stopped while the app is out
+/// of sight, so it gives every page at the start of a read) are read one after
+/// another, in the order they came.
+static IN_TURN: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+/// What they were read as, by what was asked, till the whole read is done
+/// (read_ready): iOS may close the page meanwhile, and the page that takes its
+/// place asks for them again.
+static READ_AHEAD: Mutex<Vec<(u64, serde_json::Value)>> = Mutex::new(Vec::new());
+
+/// The same page asked for in the same way has the same number.
+fn asked_for(p: &Parts) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&p.image, &p.classes).hash(&mut h);
+    p.drawing.iter().for_each(|v| v.to_bits().hash(&mut h));
+    for k in ["systems", "turn", "photoWidth"] {
+        p.header.get(k).map(|v| v.to_string()).hash(&mut h);
+    }
+    h.finish()
+}
+
 /// One reader request on a thread of its own, its messages sent to the page
 /// as they come ("reader-log"); a panic comes back as the site's worker
 /// reports one.
-async fn reading<T: Send + 'static>(
+async fn reading(
     app: AppHandle,
     request: tauri::ipc::Request<'_>,
-    work: impl FnOnce(&Reader, &PageIn, Option<Classes>, &(dyn Fn(String) + Sync), &AtomicBool) -> Result<T, Failed> + Send + 'static,
-) -> Result<T, serde_json::Value> {
+    work: impl FnOnce(&Reader, &PageIn, Option<Classes>, &(dyn Fn(String) + Sync), &AtomicBool) -> Result<serde_json::Value, Failed> + Send + 'static,
+) -> Result<serde_json::Value, serde_json::Value> {
     let plain = |msg: String| serde_json::json!({ "msg": msg });
     let t = std::time::Instant::now();
     let p = parts(request.body()).map_err(plain)?;
@@ -894,8 +930,24 @@ async fn reading<T: Send + 'static>(
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     let on_its_way = p.header.get("sent").and_then(|v| v.as_i64()).map_or(-1, |sent| now - sent - unpacked as i64);
     let stop = stop_flag();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _kept = KeptGoing::new();
+    let ahead = p.header.get("ahead").and_then(|v| v.as_bool()).unwrap_or(false).then(|| asked_for(&p));
+    // (While it waits its turn as well. On an iPhone for pages handed over together
+    // only: finding the systems is asked for a page at a time, by a page of the app
+    // that is stopped out of sight, and iOS ended a task that stood still meanwhile.)
+    let kept_going = (ahead.is_some() || !cfg!(target_os = "ios")).then(KeptGoing::new);
+    let _turn = if ahead.is_some() { Some(IN_TURN.lock().await) } else { None };
+    if let Some(asked) = ahead {
+        if stop.load(Ordering::Relaxed) {
+            return Err(serde_json::json!({ "msg": "stopped", "stopped": true }));
+        }
+        let read = READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == asked).map(|r| r.1.clone());
+        if let Some(read) = read {
+            let _ = app.emit("reader-log", "This page had been read already, for a page of the app that iOS closed");
+            return Ok(read);
+        }
+    }
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let _kept = kept_going;
         if !HIDDEN.load(Ordering::Relaxed) {
             ON_SCREEN_SUM.get_or_init(fixed_sum_ms);
         }
@@ -911,6 +963,11 @@ async fn reading<T: Send + 'static>(
         let page = PageIn { rgba: &rgba, w, h, systems, photo_w: num("photoWidth"), drawing: (!p.drawing.is_empty()).then_some(&p.drawing[..]) };
         let kept = unpack(&p.classes, w);
         let log = |msg: String| {
+            if test_run() {
+                // (with the time, and written here: the page may be stopped out of sight)
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                to_log(&app, &format!("{:02}:{:02}:{:02} UTC {msg}", now / 3600 % 24, now / 60 % 60, now % 60));
+            }
             let _ = app.emit("reader-log", msg);
         };
         PANIC.lock().unwrap().clear();
@@ -927,12 +984,26 @@ async fn reading<T: Send + 'static>(
         }
     })
     .await
-    .map_err(|e| plain(e.to_string()))?
+    .map_err(|e| plain(e.to_string()))?;
+    if let (Some(asked), Ok(read)) = (ahead, &done) {
+        let mut kept = READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() == 100 {
+            kept.remove(0);
+        }
+        kept.push((asked, read.clone()));
+        #[cfg(target_os = "ios")]
+        away::page_read();
+    }
+    done
 }
 
 /// Loads the models (once). Returns the reader's threads.
 #[tauri::command]
 async fn reader_init(app: AppHandle) -> Result<usize, String> {
+    // (iPhone: pages still waiting their turn were asked for by a page of the
+    // app that iOS has closed: this one asks again for those it wants)
+    #[cfg(target_os = "ios")]
+    reader_stop();
     tauri::async_runtime::spawn_blocking(move || reader(&app).map(|r| r.threads)).await.map_err(|e| e.to_string())?
 }
 
@@ -999,15 +1070,19 @@ fn reader_stop() {
 #[tauri::command]
 fn note(app: AppHandle, line: String) -> bool {
     if !line.is_empty() {
-        println!("partsong-native: {line}");
-        if let Ok(dir) = app.path().app_data_dir() {
-            let _ = std::fs::create_dir_all(&dir);
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("prototype.log")) {
-                let _ = writeln!(f, "{line}");
-            }
-        }
+        to_log(&app, &line);
     }
     std::env::var_os("PARTSONG_AUTORUN").is_some()
+}
+
+fn to_log(app: &AppHandle, line: &str) {
+    println!("partsong-native: {line}");
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("prototype.log")) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1062,7 +1137,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_progress, away_said, read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
+        .invoke_handler(tauri::generate_handler![read_progress, reads_on, away_said, read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
         .run(|_app, _event| {
