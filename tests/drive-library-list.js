@@ -17,8 +17,8 @@ await db("readwrite", (s) => {
 });
 const reads = { getAll: 0, get: 0 };
 const { getAll, get } = IDBObjectStore.prototype;
-IDBObjectStore.prototype.getAll = function (...a) { reads.getAll++; return getAll.apply(this, a); };
-IDBObjectStore.prototype.get = function (...a) { reads.get++; return get.apply(this, a); };
+IDBObjectStore.prototype.getAll = function (...a) { if (this.name === "scores") reads.getAll++; return getAll.apply(this, a); };
+IDBObjectStore.prototype.get = function (...a) { if (this.name === "scores") reads.get++; return get.apply(this, a); };
 location.hash = ""; $("new-scan").click(); history.back(); await sleep(800);
 const rows = [...document.querySelectorAll("#library li")];
 const r = {

@@ -14,7 +14,8 @@ const app = async () => {
   await waitFor(() => f.contentWindow.document.getElementById("new-scan"), 20000, "app");
   return { f, w: f.contentWindow, $: (id) => f.contentWindow.document.getElementById(id) };
 };
-const scans = () => new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const g = q.result.transaction("scores").objectStore("scores").getAll(); g.onsuccess = () => res(g.result); }; });
+// (through db.js, opened afresh: an unfinished scan's progress is kept apart from it)
+const scans = async () => (await import(`/db.js?at=${Math.random()}`)).all();
 const entry = async () => (await scans()).find((e) => e.title === "Interrupted systems");
 const r = {};
 

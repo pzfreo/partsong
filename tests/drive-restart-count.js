@@ -34,7 +34,8 @@ await seed(2); r.gaveUp = await open(); r.gaveUpAgain = await open();
 await seed(0, [new Blob(["not an image"], { type: "image/png" })]);
 r.launches = [];
 for (let i = 0; i < 4; i++) r.launches.push((await open()).filter((p) => /^read-(restarted|gave-up) \(/.test(p)).map((p) => p.split(" ")[0] + (p.endsWith(": finding systems, 1 page, on screen") ? "" : "?")).join(",") || "-");
-r.afterError = await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const g = q.result.transaction("scores").objectStore("scores").get("cut"); g.onsuccess = () => { q.result.close(); res({ stopped: g.result?.stopped, resumes: g.result?.resumes }); }; }; });
+const after = await (await import(`/db.js?at=${Math.random()}`)).get("cut"); // (its progress is kept apart from it)
+r.afterError = { stopped: after?.stopped, resumes: after?.resumes };
 // A read carried on after the page was closed starts the reader in its
 // low-memory form: homr-rs's encoder on the CPU, nothing on the GPU.
 const page = await (await fetch("/icon-192.png")).blob();

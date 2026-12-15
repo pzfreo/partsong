@@ -11,7 +11,9 @@ const app = async () => {
   await waitFor(() => f.contentWindow.document.getElementById("new-scan"), 20000, "app");
   return { f, w: f.contentWindow, $: (id) => f.contentWindow.document.getElementById(id) };
 };
-const scans = () => new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const g = q.result.transaction("scores").objectStore("scores").getAll(); g.onsuccess = () => res(g.result); }; });
+// (through db.js, opened afresh: an unfinished scan's progress is kept apart from it)
+const scans = async () => (await import(`/db.js?at=${Math.random()}`)).all();
+const records = () => new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const g = q.result.transaction("scores").objectStore("scores").getAll(); g.onsuccess = () => res(g.result); }; });
 const r = {};
 
 let a = await app();
@@ -30,7 +32,7 @@ r.wakeLockRequested = wakeCalls;
 a.f.remove(); // the tab is killed mid-read
 await sleep(500);
 const mid = (await scans()).find((e) => e.title === "Interrupted");
-r.savedMidway = { pending: mid?.pending, done: mid?.pages.filter(Boolean).length, of: mid?.pages.length, images: mid?.images.length, storedAsBytes: !!mid?.images.every((b) => b.bytes instanceof ArrayBuffer && !(b instanceof Blob)) };
+r.savedMidway = { pending: mid?.pending, done: mid?.pages.filter(Boolean).length, of: mid?.pages.length, images: mid?.images.length, storedAsBytes: !!(await records()).find((e) => e.title === "Interrupted").images.every((b) => b.bytes instanceof ArrayBuffer && !(b instanceof Blob)) };
 
 let b = await app(); // reopening the app
 const seen = [];

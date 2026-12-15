@@ -1528,7 +1528,7 @@ async function resumeUnfinished() {
   const entry = await full(all.find((e) => e.pending && !e.stopped));
   const resumes = entry?.resumes ?? 0;
   if (!entry || resumes > 2) return;
-  await db.update(entry.id, { resumes: resumes + 1 }).catch(() => {});
+  await db.progress(entry.id, { resumes: resumes + 1 }).catch(() => {});
   // Where it was: a page's progress resets the count, so a give-up is one page killed three times.
   const n = entry.images?.length ?? 0;
   let hidden = null;
@@ -2092,7 +2092,7 @@ async function checkSystems(s, stopped) {
             i--; // the left half
             continue;
           }
-          if (s.id && !s.rereading) await db.update(s.id, { found: foundLayouts(s), resumes: 0 }).catch(() => {});
+          if (s.id && !s.rereading) await db.progress(s.id, { found: foundLayouts(s), resumes: 0 }).catch(() => {});
           s.resumes = 0; // progress
         } catch (e) {
           // No music on it: the reading leaves it out.
@@ -2142,7 +2142,7 @@ async function checkSystems(s, stopped) {
   }
   s.settings.systemsChecked = true;
   // Reading again: the saved score stays as it was until the new reading is saved.
-  if (s.id && !s.rereading) await db.update(s.id, { systemHints: s.settings.systemHints, systemsChecked: true }).catch(() => {});
+  if (s.id && !s.rereading) await db.progress(s.id, { systemHints: s.settings.systemHints, systemsChecked: true }).catch(() => {});
 }
 
 // The check screen: pages are added as their systems are found; done()
@@ -2330,7 +2330,7 @@ async function readScan() {
       if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length);
       // The photos are stored already: written again only when a page was
       // left out (every page's bytes, copied and rewritten for each page read).
-      if (saved) await db.update(s.id, { ...(dropped ? { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null) } : {}), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 }).catch(() => {});
+      if (saved) await (dropped ? db.update : db.progress)(s.id, { ...(dropped ? { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null) } : {}), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 }).catch(() => {});
       dropped = false;
     }
     pageLabel = "";
@@ -2363,7 +2363,7 @@ async function readScan() {
     pageLabel = "";
     if (e instanceof Stopped) {
       // Not carried on by itself when the app next opens.
-      if (saved) await db.update(s.id, { stopped: true }).catch(() => {});
+      if (saved) await db.progress(s.id, { stopped: true }).catch(() => {});
       const done = s.pages.filter((p) => p.xml).length;
       setEngineStatus("");
       setPageStatus(
@@ -2400,7 +2400,7 @@ async function readScan() {
     }
     // Not carried on by itself either: it would fail the same way at each
     // launch, and be counted as the phone closing the page (read-gave-up).
-    if (saved) await db.update(s.id, { stopped: true }).catch(() => {});
+    if (saved) await db.progress(s.id, { stopped: true }).catch(() => {});
     if (/didn't keep the music reader/.test(e.message)) {
       notKept = false;
       try {

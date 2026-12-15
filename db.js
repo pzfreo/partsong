@@ -11,40 +11,69 @@ const DB_NAME = "partscanner";
 const STORE = "scores";
 const LEGACY_KEY = "partscanner.library.v1"; // localStorage, before photos were kept
 
-let dbPromise;
+// How far an unfinished scan has got (its music so far, the systems found):
+// one small record a scan, in a database of its own, so that each page read
+// doesn't write the scan's photos again. In the same record as the photos, a
+// page's few kB had every photo read out of storage and written back: 24
+// photos (155 MB) took an iPhone SE's storage process to its 840 MB limit in a
+// few pages, and the read stopped there. all(), list() and get() give a scan
+// with its progress put in.
+const PROGRESS_NAME = "partsong-progress";
 
-// Forget a connection only if it's still the current one: a stale one closing
-// later mustn't drop the fresh one opened in its place.
-function forget(p) {
-  if (dbPromise === p) dbPromise = undefined;
-}
+// A database of one store: run(mode, fn) on it.
+function database(name, storeName, ready = (db) => db) {
+  let dbPromise;
 
-function open() {
-  if (dbPromise) return dbPromise;
-  const p = (dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
-    req.onsuccess = () => {
-      const db = req.result;
-      // Safari closes the connection of a page left in the background; open
-      // a fresh one next time rather than keep using the closed one.
-      db.onclose = () => forget(p);
-      db.onversionchange = () => {
-        db.close();
-        forget(p);
+  // Forget a connection only if it's still the current one: a stale one closing
+  // later mustn't drop the fresh one opened in its place.
+  function forget(p) {
+    if (dbPromise === p) dbPromise = undefined;
+  }
+
+  function open() {
+    if (dbPromise) return dbPromise;
+    const p = (dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(name, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(storeName, { keyPath: "id" });
+      req.onsuccess = () => {
+        const db = req.result;
+        // Safari closes the connection of a page left in the background; open
+        // a fresh one next time rather than keep using the closed one.
+        db.onclose = () => forget(p);
+        db.onversionchange = () => {
+          db.close();
+          forget(p);
+        };
+        resolve(db);
       };
-      resolve(db);
-    };
-    req.onerror = () => reject(req.error);
-  }).then(migrateLegacy));
-  p.catch(() => forget(p));
-  return p;
+      req.onerror = () => reject(req.error);
+    }).then(ready));
+    p.catch(() => forget(p));
+    return p;
+  }
+
+  // Calls failing together share one reopen; the old connection is closed.
+  async function run(mode, fn) {
+    const p = open();
+    try {
+      return await transact(await p, storeName, mode, fn);
+    } catch (e) {
+      if (!REOPEN.has(e?.name)) throw e;
+      if (dbPromise === p) {
+        dbPromise = undefined;
+        p.then((db) => db.close(), () => {});
+      }
+      return transact(await open(), storeName, mode, fn);
+    }
+  }
+  run.reopen = () => (dbPromise = undefined); // (the next call opens it afresh)
+  return run;
 }
 
-function transact(db, mode, fn) {
+function transact(db, storeName, mode, fn) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const result = fn(tx.objectStore(STORE));
+    const tx = db.transaction(storeName, mode);
+    const result = fn(tx.objectStore(storeName));
     tx.oncomplete = () => resolve(result.result ?? result);
     // A failed request reaches onerror before the transaction has its error:
     // take the request's, so callers (and run's retry) see what went wrong.
@@ -58,20 +87,28 @@ function transact(db, mode, fn) {
 // process Safari has restarted fails with UnknownError ("An internal error was
 // encountered in the Indexed Database server"): reopen and try once more.
 const REOPEN = new Set(["InvalidStateError", "UnknownError"]);
-// Calls failing together share one reopen; the old connection is closed.
-async function run(mode, fn) {
-  const p = open();
-  try {
-    return await transact(await p, mode, fn);
-  } catch (e) {
-    if (!REOPEN.has(e?.name)) throw e;
-    if (dbPromise === p) {
-      dbPromise = undefined;
-      p.then((db) => db.close(), () => {});
-    }
-    return transact(await open(), mode, fn);
-  }
-}
+
+const run = database(DB_NAME, STORE, migrateLegacy);
+const runProgress = database(PROGRESS_NAME, "progress");
+// (a storage process the phone has closed can leave a call unanswered for good)
+const inTime = (p, secs) =>
+  Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error("storage didn't answer")), secs * 1000))]).catch((e) => {
+    runProgress.reopen();
+    throw e;
+  });
+
+// An unfinished scan's record has a key, new each time it is written whole;
+// its progress is the one with the same key (any other was overtaken by it).
+// The key each has, as this page last wrote or opened it:
+const keys = new Map();
+const withProgress = (entry, progress) => {
+  if (!entry?.pending || !entry.saveKey || progress?.key !== entry.saveKey) return entry;
+  const { id: _id, key: _key, ...soFar } = progress;
+  return { ...entry, ...soFar };
+};
+const progressOf = async (id) => (await inTime(runProgress("readonly", (store) => ({ req: store.get(id) })), 5).catch(() => null))?.req.result;
+const allProgress = async () => new Map((await inTime(runProgress("readonly", (store) => store.getAll()), 5).catch(() => [])).map((p) => [p.id, p]));
+const dropProgress = (id) => inTime(runProgress("readwrite", (store) => store.delete(id)), 5).catch(() => {});
 
 async function migrateLegacy(db) {
   let legacy;
@@ -81,7 +118,7 @@ async function migrateLegacy(db) {
     return db;
   }
   if (!Array.isArray(legacy)) return db;
-  await transact(db, "readwrite", (store) => {
+  await transact(db, STORE, "readwrite", (store) => {
     for (const entry of legacy) store.put({ images: [], ...entry });
     return {};
   });
@@ -97,13 +134,15 @@ async function toStored(entry) {
   return { ...entry, images };
 }
 
-function fromStored(entry) {
+function fromStored({ saveKey, ...entry }) {
+  if (saveKey && entry.pending) keys.set(entry.id, saveKey);
   if (!entry.images?.length) return entry;
   return { ...entry, images: entry.images.map((b) => (b instanceof Blob || !b?.bytes ? b : new Blob([b.bytes], { type: b.type }))) };
 }
 
 export async function all() {
-  return (await run("readonly", (store) => store.getAll())).filter(Boolean).map(fromStored);
+  const progress = await allProgress();
+  return (await run("readonly", (store) => store.getAll())).filter(Boolean).map((e) => fromStored(withProgress(e, progress.get(e.id))));
 }
 
 // The library as a list: what a row shows, not the scores themselves. Walks
@@ -112,13 +151,14 @@ export async function all() {
 // for a library of photographed scores, more than an iPhone allows a page).
 // thumbs: also each score's first photo, for its row.
 export async function list(thumbs = false) {
+  const progress = await allProgress();
   return run("readonly", (store) => {
     const out = [];
     const req = store.openCursor();
     req.onsuccess = () => {
       const c = req.result;
       if (!c) return;
-      const e = c.value;
+      const e = withProgress(c.value, progress.get(c.value?.id));
       // A score can come back empty (seen on Windows, Chrome: "Cannot read
       // properties of null"; it gives null when a large record's file has gone
       // from the disk). Left out, and counted in .empty, so the rest still show.
@@ -151,24 +191,60 @@ export async function list(thumbs = false) {
 // come out of storage as bytes: a whole library can be hundreds of MB).
 export async function get(id) {
   const { req } = await run("readonly", (store) => ({ req: store.get(id) }));
-  return req.result ? fromStored(req.result) : undefined;
+  if (!req.result) return undefined;
+  return fromStored(req.result.saveKey ? withProgress(req.result, await progressOf(id)) : req.result);
 }
 
 export async function put(entry) {
   navigator.storage?.persist?.();
   const stored = await toStored(entry);
-  return run("readwrite", (store) => store.put(stored));
+  const saveKey = entry.pending ? crypto.randomUUID() : undefined;
+  const r = await run("readwrite", (store) => store.put(saveKey ? { ...stored, saveKey } : stored));
+  if (saveKey) keys.set(entry.id, saveKey);
+  else if (keys.delete(entry.id)) dropProgress(entry.id);
+  return r;
 }
 
+// Changes to a score, written with the whole of it. An unfinished scan's
+// progress goes in with them, and what comes after is kept by a new key.
 export async function update(id, changes) {
   const stored = await toStored(changes);
-  return run("readwrite", (store) => {
+  const progress = keys.has(id) ? await progressOf(id) : null;
+  const saveKey = crypto.randomUUID();
+  let pending = false;
+  const r = await run("readwrite", (store) => {
     const req = store.get(id);
-    req.onsuccess = () => req.result && store.put({ ...req.result, ...stored });
+    req.onsuccess = () => {
+      if (!req.result) return;
+      const entry = { ...withProgress(req.result, progress), ...stored };
+      pending = !!entry.pending;
+      delete entry.saveKey;
+      store.put(pending ? { ...entry, saveKey } : entry);
+    };
     return {};
   });
+  if (pending) keys.set(id, saveKey);
+  return r;
+}
+
+// How far an unfinished scan has got, without writing its photos again: for
+// what changes with each page read (not the photos themselves: update).
+export async function progress(id, changes) {
+  const key = keys.get(id);
+  if (!key) return update(id, changes);
+  return inTime(
+    runProgress("readwrite", (store) => {
+      const req = store.get(id);
+      req.onsuccess = () => store.put({ ...(req.result?.key === key ? req.result : {}), ...changes, id, key });
+      return {};
+    }),
+    10,
+  );
 }
 
 export async function remove(id) {
-  return run("readwrite", (store) => store.delete(id));
+  const r = await run("readwrite", (store) => store.delete(id));
+  keys.delete(id);
+  dropProgress(id);
+  return r;
 }
