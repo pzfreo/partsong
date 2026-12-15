@@ -34,9 +34,9 @@ pub struct Reader {
     /// How many threads read a page's staves, asked for each page (the app:
     /// fewer while the GPU shares the work); None: `threads`.
     pub staff_threads: Option<Box<dyn Fn() -> usize + Send + Sync>>,
-    /// Told of each bit of a staff done (a layer of the encoder here, about
-    /// 36 a staff, and the staff itself), from the threads that read them (the
-    /// iPhone app: the system stops work that shows no progress).
+    /// Told of each bit of work done here (a tile of the staff finder's; a layer
+    /// of the encoder's, about 36 a staff, and the staff itself), from the threads
+    /// that do it (the iPhone app: the system stops work that shows no progress).
     pub on_work: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -219,7 +219,13 @@ impl Reader {
             let left = std::sync::Mutex::new((0usize, n)); // the tiles not taken yet: from, to
             let here = self.staff_threads.as_ref().map_or(self.threads, |t| t().saturating_sub(1).max(1));
             type Part = Result<Vec<(usize, Vec<u8>)>, Failed>;
-            let one = |i: usize| -> Result<(usize, Vec<u8>), Failed> { Ok((i, net.classes(&page.tile(i)).map_err(|e| Failed::new(e, None))?)) };
+            let one = |i: usize| -> Result<(usize, Vec<u8>), Failed> {
+                let map = net.classes(&page.tile(i)).map_err(|e| Failed::new(e, None))?;
+                if let Some(work) = &self.on_work {
+                    work();
+                }
+                Ok((i, map))
+            };
             let parts: Result<Vec<Vec<(usize, Vec<u8>)>>, Failed> = std::thread::scope(|scope| {
                 let mut handles = vec![scope.spawn(|| -> Part {
                     let mut mine = Vec::new();

@@ -8,8 +8,8 @@ const $ = (id) => document.getElementById(id);
 const db = await import("/db.js");
 const note = '<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>';
 const music = (n) => ({ type: "result", ms: 1, xml: `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P${n}</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${note}</measure></part></score-partwise>` });
-async function begin(title, pages) {
-  window.asked.length = 0;
+async function begin(title, pages, found) {
+  window.asked.length = window.layouts.length = 0;
   if ($("scan").hidden) $("new-scan").click();
   await waitFor(() => !$("scan").hidden, 5000, "scan screen");
   const dt = new DataTransfer();
@@ -25,6 +25,7 @@ async function begin(title, pages) {
   await waitFor(() => !$("recognise").disabled && document.querySelectorAll("#pages img").length === pages, 20000, "pages added");
   $("scan-name").value = title;
   $("recognise").click();
+  await found?.();
   await waitFor(() => {
     if (!$("check-done").hidden && $("check-done").onclick) $("check-done").click();
     return window.asked.length === pages;
@@ -35,7 +36,28 @@ await sleep(500);
 
 // Five pages, all asked for before any is answered, in order; the second has
 // no music; the rest come while the first is still the one shown.
-await begin("Ahead", 5);
+// So are their systems, before that: the warning goes once iOS lets the app go on.
+window.hold = true;
+await begin("Ahead", 5, async () => {
+  await waitFor(() => window.layouts.length === 5, 10000, "every page's systems asked for");
+  r.layoutsAhead = window.layouts.every((l) => l.ahead === true);
+  window.layouts[0].answer();
+  await waitFor(() => !$("systems-check").hidden, 5000, "the first page to check");
+  await sleep(1200);
+  r.keep = [!$("check-keep").hidden];
+  window.PartsongNativeReader.on = true;
+  await sleep(1500);
+  r.keep.push($("check-keep").hidden);
+  window.PartsongNativeReader.on = false;
+  await sleep(1500);
+  r.keep.push(!$("check-keep").hidden, $("check-done").hidden);
+  window.layouts.slice(1).forEach((l) => l.answer());
+  window.hold = false;
+  await waitFor(() => !$("check-done").hidden, 5000, "all found");
+  await sleep(1500);
+  r.keep.push($("check-keep").hidden);
+});
+r.steps = window.steps.join();
 r.allAhead = window.asked.every((a) => a.ahead === true);
 r.order = window.asked.map((a) => a.id).every((id, i, all) => !i || id === all[i - 1] + 1);
 r.hint = [!$("read-hint").hidden, $("read-away").hidden];
@@ -81,6 +103,6 @@ await waitFor(() => !$("practice").hidden, 20000, "second score");
 e = (await db.all()).find((x) => x.title === "Stopped");
 r.readAfter = e.pages.map((p) => p?.match(/<part-name>(P\d)/)?.[1]).join();
 
-r.ok = r.allAhead && r.order && r.hint.every(Boolean) && r.hintOnceItGoesOn.slice(0, 3).every(Boolean) && r.hintOnceItDoesnt.every(Boolean) &&
+r.ok = r.layoutsAhead && r.keep.every(Boolean) && r.steps === "finding 0/5,reading 0/5" && r.allAhead && r.order && r.hint.every(Boolean) && r.hintOnceItGoesOn.slice(0, 3).every(Boolean) && r.hintOnceItDoesnt.every(Boolean) &&
   r.waitsForTheFirst && r.read === "P1,P3,P4,P5" && r.readAfter === "P1,P2,P3";
 window.result = r;

@@ -122,7 +122,8 @@ impl Drop for KeptGoing {
         READING.fetch_sub(1, Ordering::SeqCst);
         let turn = READING_TURN.load(Ordering::SeqCst);
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(10));
+            // (an iPhone's pages are asked for together: only the first few may come apart)
+            std::thread::sleep(std::time::Duration::from_secs(if cfg!(target_os = "ios") { 3 } else { 10 }));
             let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
             if *kept && READING.load(Ordering::SeqCst) == 0 && READING_TURN.load(Ordering::SeqCst) == turn {
                 keep_reading(false);
@@ -164,12 +165,13 @@ fn reads_on() -> bool {
 }
 
 /// Pages read of the pages in all, from the page as each is done (iPhone: the
-/// system shows it beside the read that carries on out of sight).
+/// system shows it beside the read that carries on out of sight). step: which
+/// step begins ("finding" the systems, "reading" the notes), as it begins.
 #[tauri::command]
-fn read_progress(done: u64, total: u64) {
+fn read_progress(done: u64, total: u64, step: Option<String>) {
     #[cfg(target_os = "ios")]
-    away::progress(done, total);
-    let _ = (done, total);
+    away::progress(done, total, step.as_deref());
+    let _ = (done, total, step);
 }
 
 /// Starts or stops the service; whether it was started.
@@ -903,10 +905,10 @@ static IN_TURN: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::c
 static READ_AHEAD: Mutex<Vec<(u64, serde_json::Value)>> = Mutex::new(Vec::new());
 
 /// The same page asked for in the same way has the same number.
-fn asked_for(p: &Parts) -> u64 {
+fn asked_for(what: &str, p: &Parts) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&p.image, &p.classes).hash(&mut h);
+    (what, &p.image, &p.classes).hash(&mut h);
     p.drawing.iter().for_each(|v| v.to_bits().hash(&mut h));
     for k in ["systems", "turn", "photoWidth"] {
         p.header.get(k).map(|v| v.to_string()).hash(&mut h);
@@ -918,6 +920,7 @@ fn asked_for(p: &Parts) -> u64 {
 /// as they come ("reader-log"); a panic comes back as the site's worker
 /// reports one.
 async fn reading(
+    what: &str, // "layout" or "recognise"
     app: AppHandle,
     request: tauri::ipc::Request<'_>,
     work: impl FnOnce(&Reader, &PageIn, Option<Classes>, &(dyn Fn(String) + Sync), &AtomicBool) -> Result<serde_json::Value, Failed> + Send + 'static,
@@ -930,10 +933,10 @@ async fn reading(
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     let on_its_way = p.header.get("sent").and_then(|v| v.as_i64()).map_or(-1, |sent| now - sent - unpacked as i64);
     let stop = stop_flag();
-    let ahead = p.header.get("ahead").and_then(|v| v.as_bool()).unwrap_or(false).then(|| asked_for(&p));
+    let ahead = p.header.get("ahead").and_then(|v| v.as_bool()).unwrap_or(false).then(|| asked_for(what, &p));
     // (While it waits its turn as well. On an iPhone for pages handed over together
-    // only: finding the systems is asked for a page at a time, by a page of the app
-    // that is stopped out of sight, and iOS ended a task that stood still meanwhile.)
+    // only: one asked for by itself is asked for by a page of the app that is stopped
+    // out of sight, and iOS ended a task that stood still meanwhile.)
     let kept_going = (ahead.is_some() || !cfg!(target_os = "ios")).then(KeptGoing::new);
     let _turn = if ahead.is_some() { Some(IN_TURN.lock().await) } else { None };
     if let Some(asked) = ahead {
@@ -946,6 +949,8 @@ async fn reading(
             return Ok(read);
         }
     }
+    #[cfg(target_os = "ios")]
+    let stopping = stop.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
         let _kept = kept_going;
         if !HIDDEN.load(Ordering::Relaxed) {
@@ -987,11 +992,14 @@ async fn reading(
     .map_err(|e| plain(e.to_string()))?;
     if let (Some(asked), Ok(read)) = (ahead, &done) {
         let mut kept = READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner());
-        if kept.len() == 100 {
+        if kept.len() == 200 {
             kept.remove(0);
         }
         kept.push((asked, read.clone()));
-        #[cfg(target_os = "ios")]
+    }
+    // (a page with no music on it is done with as well)
+    #[cfg(target_os = "ios")]
+    if ahead.is_some() && !stopping.load(Ordering::Relaxed) {
         away::page_read();
     }
     done
@@ -1011,7 +1019,7 @@ async fn reader_init(app: AppHandle) -> Result<usize, String> {
 #[tauri::command]
 async fn reader_layout(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, serde_json::Value> {
     use base64::Engine;
-    reading(app, request, |reader, page, _, log, stop| {
+    reading("layout", app, request, |reader, page, _, log, stop| {
         let t = std::time::Instant::now();
         let l = reader.layout(page, log, stop)?;
         let ms = t.elapsed().as_millis();
@@ -1028,7 +1036,7 @@ async fn reader_layout(app: AppHandle, request: tauri::ipc::Request<'_>) -> Resu
 /// A page to MusicXML (the worker's "recognise").
 #[tauri::command]
 async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, serde_json::Value> {
-    reading(app, request, |reader, page, kept, log, stop| {
+    reading("recognise", app, request, |reader, page, kept, log, stop| {
         let t = std::time::Instant::now();
         let r = reader.recognise(page, kept, log, stop)?;
         let ms = t.elapsed().as_millis() as u64;

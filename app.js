@@ -1599,11 +1599,12 @@ const READ_HIDDEN = "partsong-read-hidden";
 let iosReadsOn = false;
 const readsOnHidden = () => NATIVE && (deviceKind === "Android" || iosReadsOn);
 async function watchReadsOn() {
-  while (reading && $("systems-check").hidden) {
+  while (reading) {
     const on = !!(await window.PartsongNativeReader.readsOn());
     if (!reading) break;
-    if (on !== iosReadsOn) {
-      iosReadsOn = on;
+    iosReadsOn = on;
+    $("check-keep").hidden = on || !$("check-done").hidden; // (found: the singer has them to check)
+    if (!$("read-step").hidden) {
       $("read-hint").hidden = on;
       readAway(true);
     }
@@ -1937,30 +1938,30 @@ function recognisePage(image, systems, classes, drawing, ahead) {
 // them one after another. iOS stops this page while the singer is in another
 // app, and lets the app's own reading go on (native/app, away.rs); handed over
 // a page at a time, the read stopped at the end of the page it was on.
-// Each page -> its music, as it comes.
-function readAhead(s) {
+// Each page -> its music (or, finding, its systems), as it comes.
+function readAhead(s, finding = false) {
   const mine = worker;
   let prepared = Promise.resolve(); // one picture at a time, for memory
   const asked = new Map();
   s.pages.forEach((p, i) => {
-    if (p.xml) return;
+    if (p.xml || (finding && p.layout)) return;
     const systems = s.settings.systemHints?.[i];
     prepared = prepared.then(() => (worker === mine ? pagePixels(p.blob, p) : null)).catch((e) => e);
-    const xml = prepared.then((image) => {
+    const answer = prepared.then((image) => {
       if (worker !== mine) throw new Stopped();
       if (image instanceof Error) throw image;
-      return recognisePage(image, systems, p.classes, p.drawing, true);
+      return finding ? layoutPage(image, systems, p.drawing, true) : recognisePage(image, systems, p.classes, p.drawing, true);
     });
-    xml.catch(() => {}); // (said when the read comes to it)
-    asked.set(p, xml);
+    answer.catch(() => {}); // (said when the read comes to it)
+    asked.set(p, answer);
   });
   return asked;
 }
 
 // The page's systems before reading any staff: { systems: per system its
 // staves' [x0, y0, x1, y1] on the photo, classes }.
-function layoutPage(image, systems, drawing) {
-  return ask({ type: "layout", image, systems: systems?.length ? JSON.stringify(systems) : "", drawing }, [image]);
+function layoutPage(image, systems, drawing, ahead) {
+  return ask({ type: "layout", image, systems: systems?.length ? JSON.stringify(systems) : "", drawing, ahead }, [image]);
 }
 
 function ask(msg, transfer) {
@@ -2054,6 +2055,8 @@ async function checkSystems(s, stopped) {
   // check page 1 while the rest are found; Read music waits for the last.
   let check = null;
   let finderRan = false;
+  if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml || p.layout).length, s.pages.length, "finding");
+  const ahead = NATIVE && window.PartsongNativeReader.ahead ? readAhead(s, true) : null;
   try {
     // (A page that turns out to be two is replaced by its halves, which come next.)
     for (let i = 0; i < s.pages.length; i++) {
@@ -2069,7 +2072,8 @@ async function checkSystems(s, stopped) {
       if (!s.pages[i].layout) {
         try {
           finderRan = true;
-          const r = await Promise.race([layoutPage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], s.pages[i].drawing), stopped]);
+          // (not asked for ahead: the halves of a page that was two)
+          const r = await Promise.race([ahead?.get(s.pages[i]) ?? layoutPage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], s.pages[i].drawing), stopped]);
           s.pages[i].layout = r.systems;
           s.pages[i].parts = r.parts;
           s.pages[i].classes = r.classes;
@@ -2266,6 +2270,7 @@ async function readScan() {
       await Promise.race([workerReady, stopped]);
     }
     started = true;
+    if (NATIVE && window.PartsongNativeReader.ahead) watchReadsOn();
     const t0 = performance.now();
     // Only a read of every page gives the time a whole score takes.
     fresh = s.pages.every((p) => !p.xml);
@@ -2279,9 +2284,8 @@ async function readScan() {
     $("read-step").hidden = false;
     $("read-hint").hidden = readsOnHidden();
     readAway(true);
-    if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length); // (the iPhone app: shown by the system while it reads on out of sight)
+    if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length, "reading"); // (the iPhone app: shown by the system while it reads on out of sight)
     const ahead = NATIVE && window.PartsongNativeReader.ahead ? readAhead(s) : null;
-    if (ahead) watchReadsOn();
     let dropped = false;
     // How long is left, from the pages read so far (before the first is done,
     // from what a page took the last time on this device).

@@ -374,8 +374,9 @@ class NativeReader {
     invoke("sideways", { on }).catch(() => {});
   }
   // Pages read of the pages in all (iPhone: shown by the system while the read carries on out of sight).
-  static progress(done, total) {
-    invoke("read_progress", { done, total }).catch(() => {});
+  // step, as one begins: "finding" the systems or "reading" the notes.
+  static progress(done, total, step) {
+    invoke("read_progress", { done, total, step }).catch(() => {});
   }
   // Whether every page is handed over at the start of a read (app.js): iOS
   // stops this page when the singer leaves the app, and lets the app's own

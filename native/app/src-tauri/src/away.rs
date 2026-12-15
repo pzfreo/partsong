@@ -1,6 +1,6 @@
 //! iPhone and iPad: reading on while the app is out of sight.
 //!
-//! Two things are asked of the system, from the first page's request to 10 s
+//! Two things are asked of the system, from the first page's request to 3 s
 //! after the last's answer (lib.rs, KeptGoing): the half-minute any app may
 //! have to finish what it was doing (a background task), and, from iOS 26, a
 //! "continued processing" task: work the singer began, shown by the system
@@ -52,7 +52,9 @@ static SHORT: AtomicUsize = AtomicUsize::new(0);
 /// Bits of the page being read that are done (work), and when they were last shown.
 static BITS: AtomicUsize = AtomicUsize::new(0);
 static SHOWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-/// Pages read, and pages in all.
+/// Finding the systems, not reading the notes.
+static FINDING: AtomicBool = AtomicBool::new(false);
+/// Pages read (or their systems found), and pages in all.
 static PAGES: Mutex<(u64, u64)> = Mutex::new((0, 0));
 /// For the reader's log: what the system said to each step.
 static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -126,8 +128,13 @@ pub fn going() -> bool {
 }
 
 /// Pages read of the pages in all: the system shows it, and is slower to stop work that is getting on.
-pub fn progress(done: u64, total: u64) {
-    {
+/// step: the one that begins with this.
+pub fn progress(done: u64, total: u64, step: Option<&str>) {
+    if let Some(step) = step {
+        FINDING.store(step == "finding", Ordering::SeqCst);
+        BITS.store(0, Ordering::SeqCst);
+        *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (done, total);
+    } else {
         // (the page, stopped out of sight, catches up with pages counted here: never back)
         let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
         *pages = (if pages.1 == total { done.max(pages.0) } else { done }, total);
@@ -169,14 +176,16 @@ fn show_all() {
 }
 
 /// How far the read has got, in thousandths of a page. How many staves a page
-/// has isn't known till it is read: its bits (some 37 a staff) near the page's
-/// end without reaching it. Never quite done: ending the task says that.
+/// has isn't known till it is read: its bits (some 37 a staff; finding the
+/// systems, some 50 tiles a page) near the page's end without reaching it.
+/// Never quite done: ending the task says that.
 fn count(task: &AnyObject) {
     let (done, total) = *PAGES.lock().unwrap_or_else(|e| e.into_inner());
     if total == 0 {
         return;
     }
-    let part = 950.0 * (1.0 - (-(BITS.load(Ordering::SeqCst) as f64) / 200.0).exp());
+    let most = if FINDING.load(Ordering::SeqCst) { 25.0 } else { 200.0 };
+    let part = 950.0 * (1.0 - (-(BITS.load(Ordering::SeqCst) as f64) / most).exp());
     unsafe {
         let progress: *mut AnyObject = msg_send![task, progress];
         if !progress.is_null() {
@@ -192,10 +201,16 @@ fn show(task: &AnyObject) {
         return;
     }
     count(task);
+    let finding = FINDING.load(Ordering::SeqCst);
+    // (once the systems are found the singer has them to check, before the notes are read)
+    let (title, line) = match (finding, done >= total) {
+        (true, true) => ("Ready for you to check".to_string(), "Open Partsong to carry on".to_string()),
+        (false, true) => ("Your score is ready".to_string(), "Open Partsong to see it".to_string()),
+        (true, false) => ("Finding the lines of music".to_string(), format!("Page {} of {total}", done + 1)),
+        (false, false) => ("Reading your music".to_string(), format!("Page {} of {total}", done + 1)),
+    };
     unsafe {
-        let title: Retained<NSString> = msg_send![task, title];
-        let line = NSString::from_str(&format!("Page {} of {total}", (done + 1).min(total)));
-        let _: () = msg_send![task, updateTitle: &*title, subtitle: &*line];
+        let _: () = msg_send![task, updateTitle: &*NSString::from_str(&title), subtitle: &*NSString::from_str(&line)];
     }
 }
 
