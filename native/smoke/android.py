@@ -46,6 +46,8 @@ def tap(pattern, wait=30):
     time.sleep(1.5)
 
 
+BARS = "com.android.internal.systemui.navbar."
+bar = None
 started = False
 if "emulator-" not in adb("devices"):
     subprocess.Popen([f"{SDK}/emulator/emulator", "-avd", AVD, "-no-window", "-no-audio", "-no-snapshot", "-memory", "6144", "-cores", "6"],
@@ -58,8 +60,14 @@ if "emulator-" not in adb("devices"):
         time.sleep(2)
     time.sleep(10)
 try:
+    bar = adb("shell", "settings", "get", "secure", "navigation_mode").strip()
     print("android:", adb("install", "-r", APK, timeout=180).strip().splitlines()[-1])
     adb("shell", "pm", "clear", "app.partsong")
+    # (Android's three buttons, taller than the gesture bar: they once covered Play, which the taps below would miss)
+    adb("shell", "cmd", "overlay", "enable-exclusive", "--category", BARS + "threebutton")
+    time.sleep(3)
+    if adb("shell", "settings", "get", "secure", "navigation_mode").strip() != "0":
+        raise SystemExit("android: FAILED (the emulator didn't change to the three buttons)")
     adb("shell", "am", "start", "-n", "app.partsong/.MainActivity")
     shown = f"v{NAME}" if NAME.isdigit() else NAME  # (a release, built from main, is shown as the site's is: v477)
     try:
@@ -85,6 +93,8 @@ try:
     print(f"android: passed ({NAME})")
 finally:
     adb("shell", "am", "force-stop", "app.partsong")  # (before the emulator goes: stopping it mid-write once spoiled the app's store)
+    if bar in ("1", "2"):  # (as it was)
+        adb("shell", "cmd", "overlay", "enable-exclusive", "--category", BARS + ("twobutton" if bar == "1" else "gestural"))
     time.sleep(2)
     if started:
         adb("emu", "kill")

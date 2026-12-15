@@ -2,17 +2,27 @@ package app.partsong
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
 import java.io.File
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,15 +33,53 @@ import java.lang.ref.WeakReference
 // ready (ReadingService passes that on from the app: src/lib.rs, notices).
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    // (light status icons: the bar behind them is the page's dark header)
+    enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
     current = WeakReference(this)
+    @Suppress("DEPRECATION")
+    if (Build.VERSION.SDK_INT < 30) {
+      // (to Android 10: without this the bars' room stays when Landscape view hides them,
+      // and the keyboard's isn't told at all)
+      window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LAYOUT_STABLE.inv()
+      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+    clearOfBars()
     take(intent)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     take(intent)
+  }
+
+  // The page kept clear of Android's bars, the camera cutout and the keyboard
+  // (from Android 15 an app is drawn under them all). The page can't see to it
+  // itself: a webview tells it of the bars only if it's new enough, and the
+  // three buttons covered Play. So the webview is given the room between them,
+  // and told there's nothing left to avoid; behind the bars are the page's own
+  // colours (styles.css, --header and --bg).
+  private fun clearOfBars() {
+    val content = findViewById<View>(android.R.id.content)
+    content.background = object : Drawable() {
+      private val paint = Paint()
+      override fun draw(canvas: Canvas) {
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        canvas.drawColor(if (night) 0xFF12141C.toInt() else 0xFFF6F6F3.toInt())
+        paint.color = if (night) 0xFF24215C.toInt() else 0xFF2B2870.toInt()
+        canvas.drawRect(0f, 0f, bounds.width().toFloat(), content.paddingTop.toFloat(), paint)
+      }
+      override fun setAlpha(alpha: Int) {}
+      override fun setColorFilter(filter: ColorFilter?) {}
+      @Deprecated("Deprecated in Java")
+      override fun getOpacity() = PixelFormat.OPAQUE
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+      val room = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+      view.setPadding(room.left, room.top, room.right, room.bottom)
+      view.invalidate()
+      WindowInsetsCompat.CONSUMED
+    }
   }
 
   // What another app hands over: a Partsong link that was tapped (the manifest
