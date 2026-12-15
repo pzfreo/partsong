@@ -243,19 +243,23 @@ export async function put(entry) {
 
 // Changes to a score, written with the whole of it. An unfinished scan's
 // progress goes in with them, and what comes after is kept by a new key.
-// unfinished: only if it still is one (another tab may have read it all since,
-// and a part-read scan mustn't go over the score).
-export async function update(id, changes, unfinished = false) {
+// still: for a scan being read, whether this is still to be written (asked as
+// it is: a save given up as too slow mustn't land on a newer one). Such a save
+// is only for a scan still unfinished: another tab may have read it all since,
+// and a part-read scan mustn't go over the score.
+export async function update(id, changes, still = null) {
+  // (no record, its first save having failed: the photos aren't read for nothing)
+  if (still && !(await run("readonly", (store) => store.count(id)))) return;
   const stored = await toStored(changes);
   const looked = keys.has(id);
   const progress = looked ? await progressOf(id) : null;
-  const next = looked ? crypto.randomUUID() : unfinished ? await newKey() : null;
+  const next = looked ? crypto.randomUUID() : still ? await newKey() : null;
   let key = null; // an unfinished scan's, as found
   let pending = false; // it still is one
   const r = await run("readwrite", (store) => {
     const req = store.get(id);
     req.onsuccess = () => {
-      if (!req.result || (unfinished && !req.result.pending)) return;
+      if (!req.result || (still && !(req.result.pending && still()))) return;
       key = keyOf(req.result);
       if (key && !looked) return; // (one this page hasn't opened: again, with its progress)
       const entry = { ...withProgress(req.result, progress), ...stored };
@@ -266,7 +270,7 @@ export async function update(id, changes, unfinished = false) {
   });
   if (key && !looked) {
     keys.set(id, key);
-    return update(id, changes, unfinished);
+    return update(id, changes, still);
   }
   if (pending && next) await written(id, next);
   return r;

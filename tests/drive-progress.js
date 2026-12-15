@@ -53,7 +53,7 @@ try {
   db = await opened();
   e = await db.get("b");
   r.fromBeforeFirst = (await db.progress("b", { resumes: 2 })) === false;
-  await db.update("b", { resumes: 2 }, true);
+  await db.update("b", { resumes: 2 }, () => true);
   written.length = 0;
   await db.progress("b", { pages: ["p", "q"] });
   db = await opened();
@@ -70,19 +70,37 @@ try {
   await two.put({ ...(await two.get("t")), resumes: 1 }); // (taken up in the second)
   await two.progress("t", { systemHints: ["by hand"], systemsChecked: true });
   const kept = await one.progress("t", { pages: ["one", "two", null] }); // (told to save the whole of it)
-  await one.update("t", { pages: ["one", "two", null] }, true);
+  await one.update("t", { pages: ["one", "two", null] }, () => true);
   e = await (await opened()).get("t");
   r.twoTabs = kept === false && e.pages.join() === "one,two," && e.systemHints?.[0] === "by hand" && e.systemsChecked === true;
-  if (!(await two.progress("t", { stopped: true }))) await two.update("t", { stopped: true }, true);
+  if (!(await two.progress("t", { stopped: true }))) await two.update("t", { stopped: true }, () => true);
   r.twoTabsStopped = (await (await opened()).list()).find((x) => x.id === "t").stopped === true;
   // Read to the end in one: the other, still reading, doesn't write over the score.
   await two.put({ ...e, pages: ["one", "two", "three"], pending: false });
+  await one.progress("t", { pages: ["one", null, null] });
+  await one.update("t", { pages: ["one", null, null] }, () => true);
+  r.finishedKeptFirst = (await (await opened()).get("t")).pages.join() === "one,two,three";
   await one.get("t"); // (and it was opened there meanwhile)
   r.finishedKept = (await one.progress("t", { pages: ["one", null, null] })) === false;
-  await one.update("t", { pages: ["one", null, null] }, true);
+  await one.update("t", { pages: ["one", null, null] }, () => true);
   e = await (await opened()).get("t");
   r.finishedKept &&= e.pages.join() === "one,two,three" && e.pending === false;
   await one.remove("t");
+  // A save given up as too slow, tried again by itself once storage is back: it isn't written over the newer one.
+  db = await opened();
+  await db.put({ ...scan, id: "g" });
+  let givenUp = false, failed = false;
+  const tx0 = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...a) { if (this.name === "partscanner" && a[1] === "readwrite" && !failed) { failed = givenUp = true; throw new DOMException("restarted", "UnknownError"); } return tx0.apply(this, a); };
+  await db.update("g", { images: [photo("o")], pages: ["older"] }, () => !givenUp);
+  IDBDatabase.prototype.transaction = tx0;
+  r.givenUp = failed && (await (await opened()).get("g")).images.length === 3;
+  await db.remove("g");
+  // No record (its first save failed): its photos aren't read for nothing.
+  let reads = 0;
+  const unread = photo("n"); unread.arrayBuffer = () => (reads++, Promise.resolve(new ArrayBuffer(1)));
+  await db.update("none", { images: [unread] }, () => true);
+  r.notReadForNothing = reads === 0 && !(await db.get("none"));
   // Taken up by a version from before this one, which writes pending: true: its music, not the progress from before it.
   db = await opened();
   await db.put({ ...scan, id: "o" });
@@ -90,7 +108,7 @@ try {
   await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); const s = tx.objectStore("scores"); const g = s.get("o"); g.onsuccess = () => realPut.call(s, { ...g.result, pending: true, pages: ["newer", "newer", null] }); tx.oncomplete = () => { q.result.close(); res(); }; }; });
   db = await opened();
   r.olderVersion = (await db.get("o")).pages.join() === "newer,newer,";
-  if (!(await db.progress("o", { pages: ["newer", "newer", "newer"] }))) await db.update("o", { pages: ["newer", "newer", "newer"] }, true);
+  if (!(await db.progress("o", { pages: ["newer", "newer", "newer"] }))) await db.update("o", { pages: ["newer", "newer", "newer"] }, () => true);
   r.olderVersionOn = (await (await opened()).get("o")).pages.join() === "newer,newer,newer";
   await db.remove("o");
   // Progress that can't be read isn't none: the scan doesn't open without its music, nor is it written so.
@@ -108,7 +126,7 @@ try {
   db = await opened();
   await db.get("u");
   IDBObjectStore.prototype.put = function (v) { if (this.name === "progress") throw new DOMException("no", "DataError"); return realPut.call(this, v); };
-  if (!(await db.progress("u", { pages: ["kept", "more", null] }))) await db.update("u", { pages: ["kept", "more", null] }, true);
+  if (!(await db.progress("u", { pages: ["kept", "more", null] }))) await db.update("u", { pages: ["kept", "more", null] }, () => true);
   IDBObjectStore.prototype.put = function (v) { written.push(this.name); return realPut.call(this, v); };
   r.wholeInstead = (await (await opened()).get("u")).pages.join() === "kept,more,";
   await db.remove("u");
@@ -118,7 +136,7 @@ try {
   db = await opened();
   await db.put({ ...scan, id: "w" });
   const apart = await db.progress("w", { pages: ["w", null, null] });
-  await db.update("w", { pages: ["w", null, null] }, true);
+  await db.update("w", { pages: ["w", null, null] }, () => true);
   db = await opened();
   r.neverOpens = apart === false && (await db.get("w")).pages[0] === "w" && (await db.list()).find((x) => x.id === "w").nDone === 1;
   indexedDB.open = realOpen;

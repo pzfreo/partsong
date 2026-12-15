@@ -743,6 +743,7 @@ async function renderLibrary() {
           b.querySelector(".thumb").append(img);
         }
         b.onclick = async () => {
+          if (entry.pending && reading) return show("scan"); // (being read: not opened again from storage)
           let failed = false;
           const full = await db.get(entry.id).catch(() => ((failed = true), null));
           if (failed) return toast("Couldn't open it just now. Please try again.");
@@ -1530,7 +1531,7 @@ async function resumeUnfinished() {
   const entry = await full(all.find((e) => e.pending && !e.stopped));
   const resumes = entry?.resumes ?? 0;
   if (!entry || entry.stopped || resumes > 2) return; // (stopped: its progress says, which the list may not have had)
-  await db.progress(entry.id, { resumes: resumes + 1 }).then((kept) => kept || db.update(entry.id, { resumes: resumes + 1 }, true)).catch(() => {});
+  await db.progress(entry.id, { resumes: resumes + 1 }).then((kept) => kept || db.update(entry.id, { resumes: resumes + 1 }, () => true)).catch(() => {});
   // Where it was: a page's progress resets the count, so a give-up is one page killed three times.
   const n = entry.images?.length ?? 0;
   let hidden = null;
@@ -1570,18 +1571,20 @@ const foundLayouts = (s) => s.pages.map((p) => (p.layout ? { systems: p.layout, 
 // is next opened. Storage that doesn't answer holds the read up a minute at most.
 async function saveProgress(s, changes) {
   if (!s.id || s.rereading) return;
-  let late;
+  let late, givenUp = false;
+  const { systemHints, systemsChecked } = s.settings;
+  changes = { ...(systemHints ? { systemHints } : {}), ...(systemsChecked ? { systemsChecked } : {}), ...changes };
   const save = async () => {
     if (!s.photosChanged && (await db.progress(s.id, changes))) return;
     s.photosChanged = true;
-    const { systemHints, systemsChecked } = s.settings;
-    await db.update(s.id, { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...(systemHints ? { systemHints } : {}), ...(systemsChecked ? { systemsChecked } : {}), ...changes }, true);
+    await db.update(s.id, { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...changes }, () => !givenUp);
   };
   try {
     await Promise.race([
       save(),
       new Promise((_, reject) => {
         late = setTimeout(() => {
+          givenUp = true;
           db.reopen();
           reject(new Error("storage didn't answer"));
         }, 60000);
