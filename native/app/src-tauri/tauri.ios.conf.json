@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../../../models/segnet_308.mlmodelc/": "models/segnet.mlmodelc/",
+      "../../../models/encoder_509.mlmodelc/": "models/encoder.mlmodelc/"
+    }
+  }
+}

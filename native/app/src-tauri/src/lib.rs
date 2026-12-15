@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(target_os = "ios")]
 mod away;
+#[cfg(target_os = "ios")]
+mod coreml;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_fs::FsExt;
@@ -66,6 +68,8 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)?;
             let app = app.clone();
             let page = app.clone();
+            #[cfg(target_os = "ios")]
+            let page_log = app.clone();
             reader.encode_elsewhere = Some(Box::new(move |image| encode_in_page(&app, image)));
             reader.segment_elsewhere = Some(Box::new(move |tiles, count| segment_in_page(&page, tiles, count)));
             // While the page's GPU encodes the staves (one after another): a
@@ -77,10 +81,73 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             #[cfg(target_os = "ios")]
             {
                 reader.on_work = Some(Box::new(away::work));
+                let log = page_log.clone();
+                prepare_coreml(page_log);
+                let staff_log = log.clone();
+                reader.encode_elsewhere = Some(Box::new(move |staff| encode_by_coreml(&staff_log, staff)));
+                reader.segment_page = Some(Box::new(move |tile, count, stop| segment_by_coreml(&log, tile, count, stop)));
             }
             Ok::<_, String>(reader)
     })()?;
     Ok(READER.get_or_init(|| made))
+}
+
+/// iPhone and iPad: the staff finder and the encoder on the Neural Engine
+/// (coreml.rs), once the system has each ready (the first time after the app is
+/// installed it prepares them: half a minute on an iPhone SE); till then, and
+/// if it fails, the processor's.
+#[cfg(target_os = "ios")]
+static STAFF_FINDER: OnceLock<coreml::StaffFinder> = OnceLock::new();
+#[cfg(target_os = "ios")]
+static ENCODER: OnceLock<Mutex<coreml::Encoder>> = OnceLock::new();
+
+#[cfg(target_os = "ios")]
+fn prepare_coreml(app: AppHandle) {
+    std::thread::spawn(move || {
+        let model = |name: &str| app.path().resolve(format!("models/{name}.mlmodelc"), BaseDirectory::Resource).map_err(|e| e.to_string());
+        let on = coreml::CPU_AND_NEURAL_ENGINE;
+        // (each is asked once here: the first answer is the slow one, and one that fails isn't used)
+        let t = std::time::Instant::now();
+        let finder = model("segnet").and_then(|p| coreml::StaffFinder::load(&p, on)).and_then(|f| f.classes(&vec![200.0; 3 * TILE]).map(|_| f));
+        to_log(&app, &format!("The staff finder on the Neural Engine: {} ({} ms)", finder.as_ref().err().map_or("ready", |e| e), t.elapsed().as_millis()));
+        if let Ok(f) = finder {
+            let _ = STAFF_FINDER.set(f);
+        }
+        let t = std::time::Instant::now();
+        let encoder = model("encoder").and_then(|p| coreml::Encoder::load(&p, on)).and_then(|e| e.encode(&vec![0.0; 256 * 1280]).map(|_| e));
+        to_log(&app, &format!("The encoder on the Neural Engine: {} ({} ms); the app holds {:.0} MB", encoder.as_ref().err().map_or("ready", |e| e), t.elapsed().as_millis(), footprint() as f64 / 1048576.0));
+        if let Ok(e) = encoder {
+            let _ = ENCODER.set(Mutex::new(e));
+        }
+    });
+}
+
+#[cfg(target_os = "ios")]
+fn encode_by_coreml(app: &AppHandle, staff: &[f32]) -> Option<Vec<f32>> {
+    let encoder = ENCODER.get()?.lock().unwrap_or_else(|e| e.into_inner());
+    let context = encoder.encode(staff).map_err(|e| to_log(app, &format!("Core ML didn't encode a staff (the processor does): {e}"))).ok()?;
+    away::work();
+    Some(context)
+}
+
+#[cfg(target_os = "ios")]
+fn segment_by_coreml(app: &AppHandle, tile: &dyn Fn(usize) -> Vec<f32>, count: usize, stop: &AtomicBool) -> Option<Vec<u8>> {
+    let finder = STAFF_FINDER.get()?;
+    let mut maps = Vec::with_capacity(count * TILE);
+    for i in 0..count {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        match finder.classes(&tile(i)) {
+            Ok(map) => maps.extend(map),
+            Err(e) => {
+                to_log(app, &format!("Core ML didn't answer (the processor goes on): {e}"));
+                return None;
+            }
+        }
+        away::work();
+    }
+    Some(maps)
 }
 
 /// How many of the cores are fast ones: all but the slowest kind, where the

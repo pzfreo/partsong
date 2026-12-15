@@ -31,6 +31,10 @@ pub struct Reader {
     /// tiles' inputs, one after another, and how many, to their class maps;
     /// None for the one here.
     pub segment_elsewhere: Option<Box<dyn Fn(&[f32], usize) -> Option<Vec<u8>> + Send + Sync>>,
+    /// segnet over a whole page where something much faster than these threads
+    /// has it (an iPhone's Neural Engine): asked for each tile in turn, with how
+    /// many there are. None: it hasn't, or it failed, and the page is done here.
+    pub segment_page: Option<Box<dyn Fn(&dyn Fn(usize) -> Vec<f32>, usize, &AtomicBool) -> Option<Vec<u8>> + Send + Sync>>,
     /// How many threads read a page's staves, asked for each page (the app:
     /// fewer while the GPU shares the work); None: `threads`.
     pub staff_threads: Option<Box<dyn Fn() -> usize + Send + Sync>>,
@@ -161,6 +165,7 @@ impl Reader {
             read_ahead: true,
             encode_elsewhere: None,
             segment_elsewhere: None,
+            segment_page: None,
             staff_threads: None,
             on_work: None,
         })
@@ -210,6 +215,13 @@ impl Reader {
     /// segnet over the page's tiles, on the reader's threads: one class map
     /// (WIN x WIN) per tile, in tile order.
     fn segment(&self, page: &Page, n: usize, stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
+        if let Some(whole) = &self.segment_page {
+            match whole(&|i| page.tile(i), n, stop) {
+                Some(maps) if maps.len() == n * WIN * WIN => return Ok(maps),
+                _ if stop.load(Ordering::Relaxed) => return Err(stopped()),
+                _ => {}
+            }
+        }
         // Elsewhere too, where there is one: it takes homr's batch of tiles at
         // a time from the front (the site's reader has the same on a GPU),
         // while threads here take tiles one at a time from the back, till
