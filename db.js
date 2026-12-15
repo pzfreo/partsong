@@ -115,6 +115,9 @@ const withProgress = (entry, progress) => {
 const progressOf = async (id) => (await inTime(runProgress("readonly", (store) => ({ req: store.get(id) })), 5)).req.result;
 const allProgress = async () => new Map((await inTime(runProgress("readonly", (store) => store.getAll()), 5)).map((p) => [p.id, p]));
 const dropProgress = (id) => inTime(runProgress("readwrite", (store) => store.delete(id)), 5).catch(() => {});
+// A new key, if progress can be kept apart here: without one the whole scan is
+// saved each time, and a scan can always be opened again.
+const newKey = () => inTime(runProgress("readonly", (store) => store.count()), 5).then(() => crypto.randomUUID(), () => null);
 // The record has been written whole, under this key: for another tab reading
 // the same scan to see (progress, below), and in the place of what was folded in.
 const written = (id, key) => {
@@ -231,7 +234,7 @@ export async function get(id) {
 export async function put(entry) {
   navigator.storage?.persist?.();
   const stored = await toStored(entry);
-  const key = entry.pending ? crypto.randomUUID() : null;
+  const key = entry.pending ? await newKey() : null;
   const r = await run("readwrite", (store) => store.put(key ? { ...stored, pending: key } : stored));
   if (key) await written(entry.id, key);
   else if (keys.delete(entry.id)) dropProgress(entry.id);
@@ -240,46 +243,49 @@ export async function put(entry) {
 
 // Changes to a score, written with the whole of it. An unfinished scan's
 // progress goes in with them, and what comes after is kept by a new key.
-export async function update(id, changes) {
+// unfinished: only if it still is one (another tab may have read it all since,
+// and a part-read scan mustn't go over the score).
+export async function update(id, changes, unfinished = false) {
   const stored = await toStored(changes);
   const looked = keys.has(id);
   const progress = looked ? await progressOf(id) : null;
-  const next = crypto.randomUUID();
+  const next = looked ? crypto.randomUUID() : unfinished ? await newKey() : null;
   let key = null; // an unfinished scan's, as found
   let pending = false; // it still is one
   const r = await run("readwrite", (store) => {
     const req = store.get(id);
     req.onsuccess = () => {
-      if (!req.result) return;
+      if (!req.result || (unfinished && !req.result.pending)) return;
       key = keyOf(req.result);
       if (key && !looked) return; // (one this page hasn't opened: again, with its progress)
       const entry = { ...withProgress(req.result, progress), ...stored };
       pending = !!entry.pending;
-      store.put(pending ? { ...entry, pending: next } : entry);
+      store.put(pending ? { ...entry, pending: next ?? true } : entry);
     };
     return {};
   });
   if (key && !looked) {
     keys.set(id, key);
-    return update(id, changes);
+    return update(id, changes, unfinished);
   }
-  if (pending) await written(id, next);
+  if (pending && next) await written(id, next);
   return r;
 }
 
 // How far an unfinished scan has got, without writing its photos again: for
-// what changes with each page read (not the photos themselves: update).
+// what changes with each page read. False if it can't be kept so (the record
+// has been written since by another tab, or progress can't be kept apart
+// here): then the whole scan is to be saved, its photos with its music (update).
 export async function progress(id, changes) {
   const key = keys.get(id);
-  if (!key) return update(id, changes);
-  // (Written whole since by another tab, or progress can't be kept here: with the whole of it, as it is now.)
-  let whole = false;
+  if (!key) return false;
+  let kept = true;
   try {
     await inTime(
       runProgress("readwrite", (store) => {
         const req = store.get(id);
         req.onsuccess = () => {
-          if (req.result && req.result.key !== key) whole = true;
+          if (req.result && req.result.key !== key) kept = false;
           else store.put({ ...req.result, ...changes, id, key });
         };
         return {};
@@ -287,11 +293,15 @@ export async function progress(id, changes) {
       10,
     );
   } catch (e) {
-    if (e instanceof NoAnswer) throw e;
-    whole = true;
+    // (storage that doesn't answer, or has just been restarted, isn't to be given every photo to write)
+    if (e instanceof NoAnswer || REOPEN.has(e?.name)) throw e;
+    return false;
   }
-  if (whole) return update(id, changes);
+  return kept;
 }
+
+// After a call storage never answered: the next one opens it afresh.
+export const reopen = () => void run.reopen();
 
 export async function remove(id) {
   const r = await run("readwrite", (store) => store.delete(id));

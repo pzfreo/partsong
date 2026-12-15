@@ -1530,7 +1530,7 @@ async function resumeUnfinished() {
   const entry = await full(all.find((e) => e.pending && !e.stopped));
   const resumes = entry?.resumes ?? 0;
   if (!entry || entry.stopped || resumes > 2) return; // (stopped: its progress says, which the list may not have had)
-  await db.progress(entry.id, { resumes: resumes + 1 }).catch(() => {});
+  await db.progress(entry.id, { resumes: resumes + 1 }).then((kept) => kept || db.update(entry.id, { resumes: resumes + 1 }, true)).catch(() => {});
   // Where it was: a page's progress resets the count, so a give-up is one page killed three times.
   const n = entry.images?.length ?? 0;
   let hidden = null;
@@ -1564,20 +1564,32 @@ async function resumeUnfinished() {
 const foundLayouts = (s) => s.pages.map((p) => (p.layout ? { systems: p.layout, parts: p.parts, classes: p.classes ?? null } : null));
 
 // Saves how far a read has got. Not the photos, unless they have changed since
-// they were last saved (a double page split, a page left out): then all of it
-// together, and nothing more till that has worked, or music would be put with
-// the wrong photos when the scan is next opened.
+// they were last saved (a double page split, a page left out), or the scan has
+// been saved by another tab: then all of it together, and nothing more till
+// that has worked, or music would be put with the wrong photos when the scan
+// is next opened. Storage that doesn't answer holds the read up a minute at most.
 async function saveProgress(s, changes) {
   if (!s.id || s.rereading) return;
+  let late;
+  const save = async () => {
+    if (!s.photosChanged && (await db.progress(s.id, changes))) return;
+    s.photosChanged = true;
+    const { systemHints, systemsChecked } = s.settings;
+    await db.update(s.id, { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...(systemHints ? { systemHints } : {}), ...(systemsChecked ? { systemsChecked } : {}), ...changes }, true);
+  };
   try {
-    if (!s.photosChanged) return void (await db.progress(s.id, changes));
-    const all = { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...(s.settings.systemHints ? { systemHints: s.settings.systemHints } : {}) };
     await Promise.race([
-      db.update(s.id, { ...all, ...changes }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("storage didn't answer")), 60000)),
+      save(),
+      new Promise((_, reject) => {
+        late = setTimeout(() => {
+          db.reopen();
+          reject(new Error("storage didn't answer"));
+        }, 60000);
+      }),
     ]);
     s.photosChanged = false;
   } catch {}
+  clearTimeout(late);
 }
 
 function scanEntry(s, pending) {
