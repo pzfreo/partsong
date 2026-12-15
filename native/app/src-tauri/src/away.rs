@@ -8,7 +8,8 @@
 //! is permitted in Info.ios.plist, after the app's id). Before iOS 26 the
 //! app reads only while it is on the screen, bar that half minute.
 //!
-//! All of it runs on the main queue, the task's start included.
+//! The task's start and end run on the main queue; its progress is told from the
+//! reader's threads.
 
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
@@ -54,6 +55,9 @@ static BITS: AtomicUsize = AtomicUsize::new(0);
 static SHOWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 /// Finding the systems, not reading the notes.
 static FINDING: AtomicBool = AtomicBool::new(false);
+/// Some page had music on it; and the read failed, on the page after those done.
+static MUSIC: AtomicBool = AtomicBool::new(false);
+static FAILED: AtomicBool = AtomicBool::new(false);
 /// Pages read (or their systems found), and pages in all.
 static PAGES: Mutex<(u64, u64)> = Mutex::new((0, 0));
 /// For the reader's log: what the system said to each step.
@@ -133,6 +137,8 @@ pub fn progress(done: u64, total: u64, step: Option<&str>) {
     if let Some(step) = step {
         FINDING.store(step == "finding", Ordering::SeqCst);
         BITS.store(0, Ordering::SeqCst);
+        MUSIC.store(done > 0, Ordering::SeqCst);
+        FAILED.store(false, Ordering::SeqCst);
         *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (done, total);
     } else {
         // (the page, stopped out of sight, catches up with pages counted here: never back)
@@ -143,12 +149,20 @@ pub fn progress(done: u64, total: u64, step: Option<&str>) {
 }
 
 /// One more page read, counted here: the page can't say so while it is out of sight.
-pub fn page_read() {
+/// music: whether it had any.
+pub fn page_read(music: bool) {
+    MUSIC.fetch_or(music, Ordering::SeqCst);
     {
         let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
         pages.0 = (pages.0 + 1).min(pages.1);
         BITS.store(0, Ordering::SeqCst);
     }
+    show_all();
+}
+
+/// The read has failed, and stops at this page.
+pub fn failed() {
+    FAILED.store(true, Ordering::SeqCst);
     show_all();
 }
 
@@ -175,22 +189,27 @@ fn show_all() {
     }
 }
 
-/// How far the read has got, in thousandths of a page. How many staves a page
+/// How far the read has got: finding the systems is the first half and the notes
+/// the second, since one task has both when the singer goes straight on, and the
+/// system ended one whose progress went back to nothing. In millionths of a page. How many staves a page
 /// has isn't known till it is read: its bits (some 37 a staff; finding the
-/// systems, some 50 tiles a page) near the page's end without reaching it.
+/// systems, some 50 tiles a page) near the page's end without reaching it, and
+/// still move on a page of 60 staves.
 /// Never quite done: ending the task says that.
 fn count(task: &AnyObject) {
     let (done, total) = *PAGES.lock().unwrap_or_else(|e| e.into_inner());
     if total == 0 {
         return;
     }
-    let most = if FINDING.load(Ordering::SeqCst) { 25.0 } else { 200.0 };
-    let part = 950.0 * (1.0 - (-(BITS.load(Ordering::SeqCst) as f64) / most).exp());
+    let finding = FINDING.load(Ordering::SeqCst);
+    let (before, most) = if finding { (0, 25.0) } else { (total, 200.0) };
+    let bits = BITS.load(Ordering::SeqCst) as f64;
+    let part = 950_000.0 * bits / (bits + most);
     unsafe {
         let progress: *mut AnyObject = msg_send![task, progress];
         if !progress.is_null() {
-            let _: () = msg_send![progress, setTotalUnitCount: (total * 1000) as i64];
-            let _: () = msg_send![progress, setCompletedUnitCount: (done.min(total) * 1000 + part as u64).clamp(1, total * 1000 - 1) as i64];
+            let _: () = msg_send![progress, setTotalUnitCount: (total * 2_000_000) as i64];
+            let _: () = msg_send![progress, setCompletedUnitCount: ((before + done.min(total)) * 1_000_000 + part as u64).clamp(1, (before + total) * 1_000_000 - 1) as i64];
         }
     }
 }
@@ -204,6 +223,8 @@ fn show(task: &AnyObject) {
     let finding = FINDING.load(Ordering::SeqCst);
     // (once the systems are found the singer has them to check, before the notes are read)
     let (title, line) = match (finding, done >= total) {
+        _ if FAILED.load(Ordering::SeqCst) => (format!("Couldn't read page {}", (done + 1).min(total)), "Open Partsong to see why".to_string()),
+        (_, true) if !MUSIC.load(Ordering::SeqCst) => ("No music found".to_string(), "Open Partsong to see why".to_string()),
         (true, true) => ("Ready for you to check".to_string(), "Open Partsong to carry on".to_string()),
         (false, true) => ("Your score is ready".to_string(), "Open Partsong to see it".to_string()),
         (true, false) => ("Finding the lines of music".to_string(), format!("Page {} of {total}", done + 1)),
@@ -291,16 +312,17 @@ fn begun(task: NonNull<AnyObject>) {
 extern "C" fn stop(_: *mut c_void) {
     WANTED.store(false, Ordering::SeqCst);
     if let Some(task) = TASK.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let well = !FAILED.load(Ordering::SeqCst);
         unsafe {
             let progress: *mut AnyObject = msg_send![&*task.0, progress];
-            if !progress.is_null() {
+            if well && !progress.is_null() {
                 let total: i64 = msg_send![progress, totalUnitCount];
                 let _: () = msg_send![progress, setCompletedUnitCount: total];
             }
-            let _: () = msg_send![&*task.0, setTaskCompletedWithSuccess: true];
+            let _: () = msg_send![&*task.0, setTaskCompletedWithSuccess: well];
         }
         ASKED.store(false, Ordering::SeqCst);
-        say("continued task done".into());
+        say(if well { "continued task done" } else { "continued task ended: the read failed" }.into());
     } else if ASKED.swap(false, Ordering::SeqCst) {
         // (asked for and not yet begun: withdrawn, so the next read asks afresh)
         unsafe {
@@ -311,8 +333,7 @@ extern "C" fn stop(_: *mut c_void) {
             }
         }
     }
-    *PAGES.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
-    BITS.store(0, Ordering::SeqCst);
+    // (PAGES is left: the next step may have set its own already)
     end_short("the read ended");
 }
 

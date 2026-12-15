@@ -38,7 +38,17 @@ await sleep(500);
 // no music; the rest come while the first is still the one shown.
 // So are their systems, before that: the warning goes once iOS lets the app go on.
 window.hold = true;
+let handOver;
+window.handing = new Promise((done) => (handOver = done));
 await begin("Ahead", 5, async () => {
+  // (iOS has agreed, but not every page is handed over: the singer is still asked to stay)
+  await waitFor(() => window.layouts.length === 1, 10000, "the first page's systems asked for");
+  window.PartsongNativeReader.on = true;
+  await sleep(1500);
+  r.stay = window.layouts.length === 1 && !$("check-keep").hidden;
+  window.PartsongNativeReader.on = false;
+  window.handing = undefined;
+  handOver();
   await waitFor(() => window.layouts.length === 5, 10000, "every page's systems asked for");
   r.layoutsAhead = window.layouts.every((l) => l.ahead === true);
   window.layouts[0].answer();
@@ -103,6 +113,6 @@ await waitFor(() => !$("practice").hidden, 20000, "second score");
 e = (await db.all()).find((x) => x.title === "Stopped");
 r.readAfter = e.pages.map((p) => p?.match(/<part-name>(P\d)/)?.[1]).join();
 
-r.ok = r.layoutsAhead && r.keep.every(Boolean) && r.steps === "finding 0/5,reading 0/5" && r.allAhead && r.order && r.hint.every(Boolean) && r.hintOnceItGoesOn.slice(0, 3).every(Boolean) && r.hintOnceItDoesnt.every(Boolean) &&
+r.ok = r.stay && r.layoutsAhead && r.keep.every(Boolean) && r.steps === "finding 0/5,reading 0/5" && r.allAhead && r.order && r.hint.every(Boolean) && r.hintOnceItGoesOn.slice(0, 3).every(Boolean) && r.hintOnceItDoesnt.every(Boolean) &&
   r.waitsForTheFirst && r.read === "P1,P3,P4,P5" && r.readAfter === "P1,P2,P3";
 window.result = r;

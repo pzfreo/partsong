@@ -73,7 +73,7 @@ async function request(data) {
   const image = pic ? new Uint8Array(data.image) : await png(data.image);
   const classes = data.classes ? new Uint8Array(data.classes.buffer ?? data.classes, data.classes.byteOffset ?? 0, data.classes.byteLength) : new Uint8Array(0);
   const drawing = data.drawing ? new Uint8Array(data.drawing.buffer, data.drawing.byteOffset, data.drawing.byteLength) : new Uint8Array(0);
-  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], turn: pic?.turn ?? 0, ahead: !!data.ahead, sent: Date.now() }));
+  const header = new TextEncoder().encode(JSON.stringify({ image: image.length, classes: classes.length, drawing: drawing.length, systems: data.systems ? JSON.parse(data.systems) : [], turn: pic?.turn ?? 0, ahead: !!data.ahead, read: data.read ?? "", sent: Date.now() }));
   const block = new Uint8Array(4 + header.length + image.length + classes.length + drawing.length);
   new DataView(block.buffer).setUint32(0, header.length, true);
   let at = 4;
@@ -403,6 +403,35 @@ class NativeReader {
     if (!this.#stopped) this.onmessage?.({ data });
   }
 
+  // Pages asked for together (data.ahead) are handed to the app first, one
+  // after another, and then asked for by number: this page lets go of each
+  // picture, and once all are handed over it isn't needed till they are read.
+  #handing = Promise.resolve();
+  get handed() {
+    return this.#handing;
+  }
+  async #ask(command, what, data) {
+    const t0 = performance.now();
+    let size;
+    const handOver = async () => {
+      const body = await request(data);
+      data.image = null;
+      size = body.b64?.length ?? body.length;
+      return data.ahead ? { handed: await invoke("reader_hand", body) } : body;
+    };
+    let asking;
+    if (data.ahead) {
+      const handing = this.#handing.then(handOver);
+      this.#handing = handing.then(() => {}, () => {});
+      asking = await handing;
+      if (this.#stopped) throw new Error("stopped");
+    } else asking = await handOver();
+    const t1 = performance.now();
+    const r = await invoke(command, asking);
+    this.#post({ type: "log", msg: `Handed over (${what}): prepared in ${Math.round(t1 - t0)} ms, ${Math.round(size / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
+    return r;
+  }
+
   async postMessage(data) {
     if (data.type === "layout" || data.type === "recognise") {
       this.#post({ type: "log", msg: `Asked (${data.type}) ${Math.round(performance.now() - spent.answered)} ms after the last answer: pictures decoded in ${Math.round(spent.decode)} ms, PNGs made in ${Math.round(spent.encode)} ms` });
@@ -424,19 +453,11 @@ class NativeReader {
       } else if (data.type === "tune") {
         this.#post({ type: "tuned", threads: null });
       } else if (data.type === "layout") {
-        const t0 = performance.now();
-        const body = await request(data);
-        const t1 = performance.now();
-        const r = await invoke("reader_layout", body);
-        this.#post({ type: "log", msg: `Handed over (layout): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
+        const r = await this.#ask("reader_layout", "layout", data);
         const classes = r.classes ? Uint8Array.from(atob(r.classes), (c) => c.charCodeAt(0)) : null;
         this.#post({ type: "result", id: data.id, ...JSON.parse(r.layout), classes });
       } else if (data.type === "recognise") {
-        const t0 = performance.now();
-        const body = await request(data);
-        const t1 = performance.now();
-        const r = await invoke("reader_recognise", body);
-        this.#post({ type: "log", msg: `Handed over (recognise): prepared in ${Math.round(t1 - t0)} ms, ${Math.round((body.b64?.length ?? body.length) / 1e3)} kB, answered in ${Math.round(performance.now() - t1)} ms` });
+        const r = await this.#ask("reader_recognise", "recognise", data);
         // (again after each page: a problem report carries only the log's last lines)
         if (this.#gpu) this.#post({ type: "log", msg: this.#gpu });
         this.#post({ type: "log", msg: openingLine() });

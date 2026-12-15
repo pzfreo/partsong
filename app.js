@@ -1543,7 +1543,7 @@ async function resumeUnfinished() {
   // were that, one while waiting on the check screen, and then read slowly).
   // (Only the first time: a tab that goes twice may be short of memory after all.)
   const slowly = !(hidden && resumes === 0 && !iDevice && deviceKind !== "Android");
-  if (hidden) stayOpen(resumes === 2 ? "gave up" : "restarted");
+  if (hidden && (resumes === 2 || !(NATIVE && iDevice))) stayOpen(resumes === 2 ? "gave up" : "restarted"); // (the iPhone app may have read on meanwhile)
   report(resumes === 2 ? "read-gave-up" : "read-restarted", at, { stage: where, reader: before?.reader, detail: { resumes, pages: n, background: hidden, carriesOnSlowly: slowly, ...before?.detail } });
   // (Gave up: its last try was in low memory, as each restart carries on in it.)
   if (resumes === 2) { if (!entry.sample) { countOutcome("gave up"); countPages("gave up", n, true); } return track(`read-gave-up (${deviceTag}): ${at}`); } // once
@@ -1600,7 +1600,7 @@ let iosReadsOn = false;
 const readsOnHidden = () => NATIVE && (deviceKind === "Android" || iosReadsOn);
 async function watchReadsOn() {
   while (reading) {
-    const on = !!(await window.PartsongNativeReader.readsOn());
+    const on = !!(await window.PartsongNativeReader.readsOn()) && allHanded;
     if (!reading) break;
     iosReadsOn = on;
     $("check-keep").hidden = on || !$("check-done").hidden; // (found: the singer has them to check)
@@ -1929,9 +1929,9 @@ let requestId = 0;
 // systems: the user's systems for this page ([top, bottom] ranges), if fixed.
 // classes: the page's segmentation from layoutPage, so it isn't worked out twice.
 // drawing: a PDF page's drawing (pdf-drawing.js): its staves without segnet.
-// ahead: one of several asked for together (readAhead).
-function recognisePage(image, systems, classes, drawing, ahead) {
-  return ask({ type: "recognise", image, systems: systems?.length ? JSON.stringify(systems) : "", classes, drawing, ahead }, [image]);
+// read: the score's id, for one of several asked for together (readAhead).
+function recognisePage(image, systems, classes, drawing, read) {
+  return ask({ type: "recognise", image, systems: systems?.length ? JSON.stringify(systems) : "", classes, drawing, ahead: !!read, read }, [image]);
 }
 
 // The iPhone app: every page is handed to its reader at the start, which reads
@@ -1941,27 +1941,34 @@ function recognisePage(image, systems, classes, drawing, ahead) {
 // Each page -> its music (or, finding, its systems), as it comes.
 function readAhead(s, finding = false) {
   const mine = worker;
-  let prepared = Promise.resolve(); // one picture at a time, for memory
   const asked = new Map();
+  allHanded = false;
+  let before = Promise.resolve(); // one picture at a time, for memory: the one before handed over
   s.pages.forEach((p, i) => {
     if (p.xml || (finding && p.layout)) return;
     const systems = s.settings.systemHints?.[i];
-    prepared = prepared.then(() => (worker === mine ? pagePixels(p.blob, p) : null)).catch((e) => e);
-    const answer = prepared.then((image) => {
+    const asking = before.then(async () => {
+      const image = worker === mine ? await pagePixels(p.blob, p) : null;
       if (worker !== mine) throw new Stopped();
-      if (image instanceof Error) throw image;
-      return finding ? layoutPage(image, systems, p.drawing, true) : recognisePage(image, systems, p.classes, p.drawing, true);
+      const answer = finding ? layoutPage(image, systems, p.drawing, s.id) : recognisePage(image, systems, p.classes, p.drawing, s.id);
+      answer.catch(() => {}); // (said when the read comes to it)
+      return { answer };
     });
-    answer.catch(() => {}); // (said when the read comes to it)
+    before = asking.then(() => mine.handed).catch(() => {});
+    const answer = asking.then((a) => a.answer);
+    answer.catch(() => {});
     asked.set(p, answer);
   });
+  before.then(() => worker === mine && (allHanded = true));
   return asked;
 }
+// Every page of the step is with the app: till then, leaving it would stop the read.
+let allHanded = false;
 
 // The page's systems before reading any staff: { systems: per system its
 // staves' [x0, y0, x1, y1] on the photo, classes }.
-function layoutPage(image, systems, drawing, ahead) {
-  return ask({ type: "layout", image, systems: systems?.length ? JSON.stringify(systems) : "", drawing, ahead }, [image]);
+function layoutPage(image, systems, drawing, read) {
+  return ask({ type: "layout", image, systems: systems?.length ? JSON.stringify(systems) : "", drawing, ahead: !!read, read }, [image]);
 }
 
 function ask(msg, transfer) {

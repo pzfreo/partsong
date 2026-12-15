@@ -218,6 +218,11 @@ fn notices(ask: bool) -> bool {
 /// Whether this is a test, not a singer's phone: a run driven by a script
 /// (PARTSONG_DRIVE, the simulator), or an Android emulator.
 fn test_run() -> bool {
+    static TEST: OnceLock<bool> = OnceLock::new(); // (asked with every line of the reader's log)
+    *TEST.get_or_init(is_test_run)
+}
+
+fn is_test_run() -> bool {
     if std::env::var_os("PARTSONG_DRIVE").is_some() {
         return true;
     }
@@ -904,6 +909,43 @@ static IN_TURN: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::c
 /// place asks for them again.
 static READ_AHEAD: Mutex<Vec<(u64, serde_json::Value)>> = Mutex::new(Vec::new());
 
+/// Pages handed over and not yet asked for, each with its number: the app's page
+/// needn't hold on to a picture while it waits its turn.
+static HANDED: Mutex<Vec<(u64, Parts)>> = Mutex::new(Vec::new());
+/// The read (its score's id) that pages were last handed over for.
+static HANDED_FOR: Mutex<String> = Mutex::new(String::new());
+
+/// A page for a read, handed over: its number, to ask for it by. Pages of
+/// another read still waiting are dropped. Those of the same read go on: iOS may
+/// have closed the page that asked, and this one's takes up what they come to.
+#[tauri::command]
+async fn reader_hand(request: tauri::ipc::Request<'_>) -> Result<u64, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let p = parts(request.body())?;
+    let read = p.header.get("read").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut last = HANDED_FOR.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != read {
+        reader_stop();
+        READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        *last = read;
+    }
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    HANDED.lock().unwrap_or_else(|e| e.into_inner()).push((number, p));
+    Ok(number)
+}
+
+/// What a request asks for: a page handed over before ({"handed": its number}), or the page itself.
+fn asked_page(body: &tauri::ipc::InvokeBody) -> Result<Parts, String> {
+    if let tauri::ipc::InvokeBody::Json(v) = body {
+        if let Some(number) = v.get("handed").and_then(|n| n.as_u64()) {
+            let mut handed = HANDED.lock().unwrap_or_else(|e| e.into_inner());
+            let at = handed.iter().position(|h| h.0 == number).ok_or("stopped")?;
+            return Ok(handed.remove(at).1);
+        }
+    }
+    parts(body)
+}
+
 /// The same page asked for in the same way has the same number.
 fn asked_for(what: &str, p: &Parts) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -927,7 +969,7 @@ async fn reading(
 ) -> Result<serde_json::Value, serde_json::Value> {
     let plain = |msg: String| serde_json::json!({ "msg": msg });
     let t = std::time::Instant::now();
-    let p = parts(request.body()).map_err(plain)?;
+    let p = asked_page(request.body()).map_err(plain)?;
     let unpacked = t.elapsed().as_millis();
     // (how long the request was on its way from the page: the phone's one clock on both sides)
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
@@ -946,10 +988,11 @@ async fn reading(
         let read = READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == asked).map(|r| r.1.clone());
         if let Some(read) = read {
             let _ = app.emit("reader-log", "This page had been read already, for a page of the app that iOS closed");
+            #[cfg(target_os = "ios")]
+            away::page_read(true);
             return Ok(read);
         }
     }
-    #[cfg(target_os = "ios")]
     let stopping = stop.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
         let _kept = kept_going;
@@ -997,10 +1040,23 @@ async fn reading(
         }
         kept.push((asked, read.clone()));
     }
-    // (a page with no music on it is done with as well)
-    #[cfg(target_os = "ios")]
     if ahead.is_some() && !stopping.load(Ordering::Relaxed) {
-        away::page_read();
+        // (a page with no music on it is left out, and the rest read: app.js, NO_MUSIC)
+        let no_music = done.as_ref().err().and_then(|e| e.get("msg")?.as_str()).is_some_and(|m| m.starts_with("No ") && m.trim_end().ends_with(" found"));
+        if done.is_ok() || no_music {
+            #[cfg(target_os = "ios")]
+            away::page_read(done.is_ok());
+        } else {
+            // Any other failure ends the read: the pages after it aren't read for
+            // nothing while the app's page, out of sight, can't say so.
+            let mut current = STOP.lock().unwrap();
+            if current.as_ref().is_some_and(|f| Arc::ptr_eq(f, &stopping)) {
+                current.take();
+            }
+            stopping.store(true, Ordering::Relaxed);
+            #[cfg(target_os = "ios")]
+            away::failed();
+        }
     }
     done
 }
@@ -1008,10 +1064,6 @@ async fn reading(
 /// Loads the models (once). Returns the reader's threads.
 #[tauri::command]
 async fn reader_init(app: AppHandle) -> Result<usize, String> {
-    // (iPhone: pages still waiting their turn were asked for by a page of the
-    // app that iOS has closed: this one asks again for those it wants)
-    #[cfg(target_os = "ios")]
-    reader_stop();
     tauri::async_runtime::spawn_blocking(move || reader(&app).map(|r| r.threads)).await.map_err(|e| e.to_string())?
 }
 
@@ -1067,6 +1119,7 @@ async fn reader_recognise(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
 /// The worker's terminate(): the reads under way stop at their next staff or tile.
 #[tauri::command]
 fn reader_stop() {
+    HANDED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if let Some(flag) = STOP.lock().unwrap().take() {
         flag.store(true, Ordering::Relaxed);
     }
@@ -1145,7 +1198,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_progress, reads_on, away_said, read_page, load_models, note, reader_init, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
+        .invoke_handler(tauri::generate_handler![read_progress, reads_on, away_said, read_page, load_models, note, reader_init, reader_hand, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
         .run(|_app, _event| {
