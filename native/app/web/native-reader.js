@@ -252,6 +252,10 @@ const beginGpuEncoder = (then) =>
     .then((said) => void (gpuWork.said = said))).then(then);
 // (where there's a GPU: it takes some seconds to be ready (a phone: 6 s), and
 // a read that starts first uses the app's encoder)
+// (Not on an iPhone or iPad: iOS ends a page that holds 1.5 GB, and on an
+// iPhone SE the two models here took it there, at the start of every read. The
+// app's own models are outside the page, and took 400 MB in all.)
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 setTimeout(async () => {
   if (await navigator.gpu?.requestAdapter().catch(() => null)) beginGpuEncoder();
 }, 300);
@@ -259,6 +263,7 @@ setTimeout(async () => {
 // models and each run don't hold this page up; the app's messages only reach
 // the page, which passes them on.
 async function startGpuEncoder() {
+  if (IOS && !window.PARTSONG_ENCODER_TEST) return "not used on an iPhone or iPad (memory)";
   const t0 = performance.now();
   // (Test switch, for a simulator without a GPU: onnxruntime on the
   // processor, slowly, so the hand-over to the app and back is tried.)

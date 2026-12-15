@@ -1037,10 +1037,11 @@ pub fn run() {
             Ok(())
         })
         // A test run (PARTSONG_DRIVE=<a script's path>, which the iOS simulator can read
-        // from the computer): the script runs in the page once it has loaded.
+        // from the computer; on a phone, from the app's own folder: Documents/drive.js):
+        // the script runs in the page once it has loaded.
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
-                if let Some(js) = std::env::var_os("PARTSONG_DRIVE").and_then(|p| std::fs::read_to_string(p).ok()) {
+                if let Some(js) = std::env::var_os("PARTSONG_DRIVE").and_then(|p| std::fs::read_to_string(std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(p)).ok()) {
                     let _ = webview.eval(js);
                 }
             }

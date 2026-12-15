@@ -394,8 +394,8 @@ $("intro-video-player").addEventListener("play", () => track("video-play (start 
 // itself can't be sent is the email offered instead (Send by email).
 let reportPrepared = null; // { mail }: the email instead, ready, waiting for a tap
 async function sendReport(record) {
-  // (Tests run on localhost: only to a relay of their own.)
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !localStorage.getItem("partsong.relay")) return false;
+  // (Tests run on localhost: only to a relay of their own. The iPhone app's pages are at tauri://localhost.)
+  if (!NATIVE && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !localStorage.getItem("partsong.relay")) return false;
   try {
     // (A string body is text/plain: a "simple" request, with no preflight.)
     const res = await fetch(relayUrl() + "/report", { method: "POST", body: JSON.stringify(record), signal: AbortSignal.timeout(20000) });

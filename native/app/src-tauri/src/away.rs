@@ -5,7 +5,7 @@
 //! have to finish what it was doing (a background task), and, from iOS 26, a
 //! "continued processing" task: work the singer began, shown by the system
 //! with its progress while it carries on (BGContinuedProcessingTask; its name
-//! is permitted in Info.ios.plist as app.partsong.read.*). Before iOS 26 the
+//! is permitted in Info.ios.plist, after the app's id). Before iOS 26 the
 //! app reads only while it is on the screen, bar that half minute.
 //!
 //! All of it runs on the main queue, the task's start included.
@@ -26,7 +26,17 @@ extern "C" {
     fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
 }
 
-const NAME: &str = "app.partsong.read.score";
+/// The task's name: the app's own id, then .read.score (Info.ios.plist permits
+/// the id's .read.*, whatever the id: a trial build has another).
+fn name() -> Retained<NSString> {
+    let id: Option<Retained<NSString>> = unsafe {
+        AnyClass::get(c"NSBundle").and_then(|class| {
+            let bundle: *mut AnyObject = msg_send![class, mainBundle];
+            msg_send![bundle, bundleIdentifier]
+        })
+    };
+    NSString::from_str(&format!("{}.read.score", id.map(|s| s.to_string()).unwrap_or_default()))
+}
 
 struct Task(Retained<AnyObject>);
 unsafe impl Send for Task {}
@@ -141,7 +151,7 @@ extern "C" fn start(_: *mut c_void) {
             return; // (the last read's task is still going: this read has it)
         }
         let scheduler: *mut AnyObject = msg_send![scheduler, sharedScheduler];
-        let name = NSString::from_str(NAME);
+        let name = name();
         if !REGISTERED.swap(true, Ordering::SeqCst) {
             // (once only: a second registration of a name ends the app)
             let begun = RcBlock::new(|task: NonNull<AnyObject>| begun(task));
@@ -218,7 +228,7 @@ extern "C" fn stop(_: *mut c_void) {
         unsafe {
             if let Some(class) = AnyClass::get(c"BGTaskScheduler") {
                 let scheduler: *mut AnyObject = msg_send![class, sharedScheduler];
-                let _: () = msg_send![scheduler, cancelTaskRequestWithIdentifier: &*NSString::from_str(NAME)];
+                let _: () = msg_send![scheduler, cancelTaskRequestWithIdentifier: &*name()];
                 say("continued task withdrawn: the read ended before it began".into());
             }
         }
