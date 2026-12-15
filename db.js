@@ -91,24 +91,43 @@ const REOPEN = new Set(["InvalidStateError", "UnknownError"]);
 const run = database(DB_NAME, STORE, migrateLegacy);
 const runProgress = database(PROGRESS_NAME, "progress");
 // (a storage process the phone has closed can leave a call unanswered for good)
+class NoAnswer extends Error {}
 const inTime = (p, secs) =>
-  Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error("storage didn't answer")), secs * 1000))]).catch((e) => {
+  Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new NoAnswer("storage didn't answer")), secs * 1000))]).catch((e) => {
     runProgress.reopen();
     throw e;
   });
 
 // An unfinished scan's record has a key, new each time it is written whole;
 // its progress is the one with the same key (any other was overtaken by it).
+// The key is kept as the record's pending, for which callers see true: a
+// version of Partsong from before this writes true there when it takes a scan
+// up, so what it reads isn't overridden by progress from before it.
+const keyOf = (entry) => (typeof entry?.pending === "string" ? entry.pending : null);
 // The key each has, as this page last wrote or opened it:
 const keys = new Map();
 const withProgress = (entry, progress) => {
-  if (!entry?.pending || !entry.saveKey || progress?.key !== entry.saveKey) return entry;
+  if (!keyOf(entry) || progress?.key !== keyOf(entry)) return entry;
   const { id: _id, key: _key, ...soFar } = progress;
   return { ...entry, ...soFar };
 };
-const progressOf = async (id) => (await inTime(runProgress("readonly", (store) => ({ req: store.get(id) })), 5).catch(() => null))?.req.result;
-const allProgress = async () => new Map((await inTime(runProgress("readonly", (store) => store.getAll()), 5).catch(() => [])).map((p) => [p.id, p]));
+// (These fail when it can't be read, which isn't the same as none.)
+const progressOf = async (id) => (await inTime(runProgress("readonly", (store) => ({ req: store.get(id) })), 5)).req.result;
+const allProgress = async () => new Map((await inTime(runProgress("readonly", (store) => store.getAll()), 5)).map((p) => [p.id, p]));
 const dropProgress = (id) => inTime(runProgress("readwrite", (store) => store.delete(id)), 5).catch(() => {});
+// The record has been written whole, under this key: for another tab reading
+// the same scan to see (progress, below), and in the place of what was folded in.
+const written = (id, key) => {
+  keys.set(id, key);
+  return inTime(
+    runProgress("readwrite", (store) => {
+      const req = store.get(id);
+      req.onsuccess = () => req.result?.key !== key && store.put({ id, key });
+      return {};
+    }),
+    5,
+  ).catch(() => {});
+};
 
 async function migrateLegacy(db) {
   let legacy;
@@ -134,8 +153,12 @@ async function toStored(entry) {
   return { ...entry, images };
 }
 
-function fromStored({ saveKey, ...entry }) {
-  if (saveKey && entry.pending) keys.set(entry.id, saveKey);
+function fromStored(entry) {
+  const key = keyOf(entry);
+  if (key) {
+    keys.set(entry.id, key);
+    entry = { ...entry, pending: true };
+  } else keys.delete(entry.id);
   if (!entry.images?.length) return entry;
   return { ...entry, images: entry.images.map((b) => (b instanceof Blob || !b?.bytes ? b : new Blob([b.bytes], { type: b.type }))) };
 }
@@ -151,14 +174,29 @@ export async function all() {
 // for a library of photographed scores, more than an iPhone allows a page).
 // thumbs: also each score's first photo, for its row.
 export async function list(thumbs = false) {
-  const progress = await allProgress();
-  return run("readonly", (store) => {
+  const unfinished = []; // [the row's place, the record without its photos]
+  const row = (e, thumb) => ({
+    id: e.id,
+    title: e.title,
+    created: e.created,
+    pending: keyOf(e) ? true : e.pending,
+    stopped: e.stopped,
+    resumes: e.resumes,
+    locked: e.locked,
+    readSeconds: e.readSeconds,
+    nPages: e.pages?.length ?? 0,
+    nDone: e.pages?.filter(Boolean).length ?? 0,
+    nMarked: Object.keys(e.manual ?? {}).length,
+    thumb,
+  });
+  const rows = await run("readonly", (store) => {
     const out = [];
+    unfinished.length = 0;
     const req = store.openCursor();
     req.onsuccess = () => {
       const c = req.result;
       if (!c) return;
-      const e = withProgress(c.value, progress.get(c.value?.id));
+      const e = c.value;
       // A score can come back empty (seen on Windows, Chrome: "Cannot read
       // properties of null"; it gives null when a large record's file has gone
       // from the disk). Left out, and counted in .empty, so the rest still show.
@@ -167,24 +205,18 @@ export async function list(thumbs = false) {
         return c.continue();
       }
       const first = thumbs ? e.images?.[0] : null;
-      out.push({
-        id: e.id,
-        title: e.title,
-        created: e.created,
-        pending: e.pending,
-        stopped: e.stopped,
-        resumes: e.resumes,
-        locked: e.locked,
-        readSeconds: e.readSeconds,
-        nPages: e.pages?.length ?? 0,
-        nDone: e.pages?.filter(Boolean).length ?? 0,
-        nMarked: Object.keys(e.manual ?? {}).length,
-        thumb: first ? (first instanceof Blob || !first.bytes ? first : new Blob([first.bytes], { type: first.type })) : null,
-      });
+      if (keyOf(e)) unfinished.push([out.length, { ...e, images: null }]);
+      out.push(row(e, first ? (first instanceof Blob || !first.bytes ? first : new Blob([first.bytes], { type: first.type })) : null));
       c.continue();
     };
     return { result: out };
   });
+  if (unfinished.length) {
+    // (can't be read: the rows as their records are; get() says so when one is opened)
+    const progress = await allProgress().catch(() => new Map());
+    for (const [i, e] of unfinished) rows[i] = row(withProgress(e, progress.get(e.id)), rows[i].thumb);
+  }
+  return rows;
 }
 
 // One score, without loading the rest of the library (each score's photos
@@ -192,15 +224,16 @@ export async function list(thumbs = false) {
 export async function get(id) {
   const { req } = await run("readonly", (store) => ({ req: store.get(id) }));
   if (!req.result) return undefined;
-  return fromStored(req.result.saveKey ? withProgress(req.result, await progressOf(id)) : req.result);
+  // (progress that can't be read fails this, sooner than give a scan without its music, to be saved so)
+  return fromStored(keyOf(req.result) ? withProgress(req.result, await progressOf(id)) : req.result);
 }
 
 export async function put(entry) {
   navigator.storage?.persist?.();
   const stored = await toStored(entry);
-  const saveKey = entry.pending ? crypto.randomUUID() : undefined;
-  const r = await run("readwrite", (store) => store.put(saveKey ? { ...stored, saveKey } : stored));
-  if (saveKey) keys.set(entry.id, saveKey);
+  const key = entry.pending ? crypto.randomUUID() : null;
+  const r = await run("readwrite", (store) => store.put(key ? { ...stored, pending: key } : stored));
+  if (key) await written(entry.id, key);
   else if (keys.delete(entry.id)) dropProgress(entry.id);
   return r;
 }
@@ -209,21 +242,28 @@ export async function put(entry) {
 // progress goes in with them, and what comes after is kept by a new key.
 export async function update(id, changes) {
   const stored = await toStored(changes);
-  const progress = keys.has(id) ? await progressOf(id) : null;
-  const saveKey = crypto.randomUUID();
-  let pending = false;
+  const looked = keys.has(id);
+  const progress = looked ? await progressOf(id) : null;
+  const next = crypto.randomUUID();
+  let key = null; // an unfinished scan's, as found
+  let pending = false; // it still is one
   const r = await run("readwrite", (store) => {
     const req = store.get(id);
     req.onsuccess = () => {
       if (!req.result) return;
+      key = keyOf(req.result);
+      if (key && !looked) return; // (one this page hasn't opened: again, with its progress)
       const entry = { ...withProgress(req.result, progress), ...stored };
       pending = !!entry.pending;
-      delete entry.saveKey;
-      store.put(pending ? { ...entry, saveKey } : entry);
+      store.put(pending ? { ...entry, pending: next } : entry);
     };
     return {};
   });
-  if (pending) keys.set(id, saveKey);
+  if (key && !looked) {
+    keys.set(id, key);
+    return update(id, changes);
+  }
+  if (pending) await written(id, next);
   return r;
 }
 
@@ -232,14 +272,25 @@ export async function update(id, changes) {
 export async function progress(id, changes) {
   const key = keys.get(id);
   if (!key) return update(id, changes);
-  return inTime(
-    runProgress("readwrite", (store) => {
-      const req = store.get(id);
-      req.onsuccess = () => store.put({ ...(req.result?.key === key ? req.result : {}), ...changes, id, key });
-      return {};
-    }),
-    10,
-  );
+  // (Written whole since by another tab, or progress can't be kept here: with the whole of it, as it is now.)
+  let whole = false;
+  try {
+    await inTime(
+      runProgress("readwrite", (store) => {
+        const req = store.get(id);
+        req.onsuccess = () => {
+          if (req.result && req.result.key !== key) whole = true;
+          else store.put({ ...req.result, ...changes, id, key });
+        };
+        return {};
+      }),
+      10,
+    );
+  } catch (e) {
+    if (e instanceof NoAnswer) throw e;
+    whole = true;
+  }
+  if (whole) return update(id, changes);
 }
 
 export async function remove(id) {

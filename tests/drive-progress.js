@@ -21,7 +21,7 @@ try {
   // The page closed and opened again.
   db = await opened();
   let e = await db.get("a");
-  r.back = e.pages.join() === "one,," && e.systemsChecked === true && e.found[0].classes[1] === 8 && e.images.length === 3 && (await e.images[1].text())[0] === "y" && !("saveKey" in e) && !("key" in e);
+  r.back = e.pages.join() === "one,," && e.systemsChecked === true && e.found[0].classes[1] === 8 && e.images.length === 3 && (await e.images[1].text())[0] === "y" && e.pending === true && !("key" in e);
   const row = (await db.list(true))[0];
   r.row = row.nDone === 1 && row.nPages === 3 && row.pending === true && !!row.thumb;
   r.all = (await db.all())[0].pages[0] === "one";
@@ -33,9 +33,9 @@ try {
   db = await opened();
   e = await db.get("a");
   r.leftOut = e.images.length === 2 && e.pages.length === 2 && e.resumes === 2 && e.systemsChecked === true && e.stopped === false;
-  // Progress from before that is another's: not put in, and written over.
-  const old = (await raw("partsong-progress", "progress"))[0];
-  r.overtaken = old.key !== (await raw("partscanner", "scores"))[0].saveKey && (await db.get("a")).pages.length === 2;
+  // What was folded in is gone from beside it, and the two match.
+  const beside = (await raw("partsong-progress", "progress"))[0];
+  r.foldedIn = beside.key === (await raw("partscanner", "scores"))[0].pending && !("pages" in beside);
   await db.progress("a", { pages: ["one", "two"] });
   db = await opened();
   e = await db.get("a");
@@ -44,10 +44,10 @@ try {
   await db.put({ ...e, pending: false, title: "Done" });
   await new Promise((s) => setTimeout(s, 300));
   const done = (await raw("partscanner", "scores"))[0];
-  r.done = done.pages.join() === "one,two" && done.pending === false && !("saveKey" in done) && (await raw("partsong-progress", "progress")).length === 0;
+  r.done = done.pages.join() === "one,two" && done.pending === false && (await raw("partsong-progress", "progress")).length === 0;
   written.length = 0;
   await db.update("a", { played: true });
-  r.scoreUpdate = written.join() === "scores" && (await db.get("a")).played === true && !("saveKey" in (await raw("partscanner", "scores"))[0]);
+  r.scoreUpdate = written.join() === "scores" && (await db.get("a")).played === true && (await raw("partscanner", "scores"))[0].pending === false;
   // A scan left unfinished by a version before this one.
   await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); realPut.call(tx.objectStore("scores"), { id: "b", title: "Old", created: 2, images: [], pages: ["p", null], pending: true, resumes: 1 }); tx.oncomplete = () => { q.result.close(); res(); }; }; });
   db = await opened();
@@ -61,20 +61,63 @@ try {
   await db.remove("b");
   await new Promise((s) => setTimeout(s, 300));
   r.removed = !(await db.get("b")) && (await raw("partsong-progress", "progress")).length === 0;
+  // Two tabs reading the same scan: each one's music is kept, as is what only one of them changed.
+  const one = await opened();
+  await one.put({ ...scan, id: "t" });
+  await one.progress("t", { pages: ["one", null, null] });
+  const two = await opened();
+  await two.put({ ...(await two.get("t")), resumes: 1 }); // (taken up in the second)
+  await two.progress("t", { systemHints: ["by hand"], systemsChecked: true });
+  await one.progress("t", { pages: ["one", "two", null] });
+  e = await (await opened()).get("t");
+  r.twoTabs = e.pages.join() === "one,two," && e.systemHints?.[0] === "by hand" && e.systemsChecked === true;
+  await two.progress("t", { stopped: true });
+  r.twoTabsStopped = (await (await opened()).list()).find((x) => x.id === "t").stopped === true;
+  await one.remove("t");
+  // Taken up by a version from before this one, which writes pending: true: its music, not the progress from before it.
+  db = await opened();
+  await db.put({ ...scan, id: "o" });
+  await db.progress("o", { pages: ["older", null, null] });
+  await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); const s = tx.objectStore("scores"); const g = s.get("o"); g.onsuccess = () => realPut.call(s, { ...g.result, pending: true, pages: ["newer", "newer", null] }); tx.oncomplete = () => { q.result.close(); res(); }; }; });
+  db = await opened();
+  r.olderVersion = (await db.get("o")).pages.join() === "newer,newer,";
+  await db.progress("o", { pages: ["newer", "newer", "newer"] });
+  r.olderVersionOn = (await (await opened()).get("o")).pages.join() === "newer,newer,newer";
+  await db.remove("o");
+  // Progress that can't be read isn't none: the scan doesn't open without its music, nor is it written so.
+  db = await opened();
+  await db.put({ ...scan, id: "u" });
+  await db.progress("u", { pages: ["kept", null, null] });
+  const realTx = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...a) { if (this.name === "partsong-progress") throw new DOMException("no", "DataError"); return realTx.apply(this, a); };
+  db = await opened();
+  r.unreadable = [await db.get("u").then(() => "opened", () => "refused"), (await db.list()).some((x) => x.id === "u" && x.pending)].join();
+  db.list && (await db.update("u", { title: "Renamed" }).catch(() => {}));
+  IDBDatabase.prototype.transaction = realTx;
+  r.unreadableKept = (await (await opened()).get("u")).pages[0] === "kept";
+  // Progress can't be kept here at all: the whole scan is written instead, as before.
+  db = await opened();
+  await db.get("u");
+  IDBObjectStore.prototype.put = function (v) { if (this.name === "progress") throw new DOMException("no", "DataError"); return realPut.call(this, v); };
+  await db.progress("u", { pages: ["kept", "more", null] });
+  IDBObjectStore.prototype.put = function (v) { written.push(this.name); return realPut.call(this, v); };
+  r.wholeInstead = (await (await opened()).get("u")).pages.join() === "kept,more,";
+  await db.remove("u");
   // Storage that never answers: the read isn't held up for good, and scores still open.
   db = await opened();
   await db.put({ ...scan, id: "c" });
-  const realOpen = indexedDB.open.bind(indexedDB);
-  indexedDB.open = (name, v) => (name === "partsong-progress" ? {} : realOpen(name, v));
+  const answers = IDBDatabase.prototype.transaction;
+  const silent = { get: () => ({}), getAll: () => ({}), put: () => ({}), delete: () => ({}) };
+  IDBDatabase.prototype.transaction = function (...a) { return this.name === "partsong-progress" ? { objectStore: () => silent } : answers.apply(this, a); };
   const t = performance.now();
   r.unanswered = [await db.progress("c", { pages: ["n"] }).then(() => "saved", (x) => x.message), Math.round((performance.now() - t) / 1000)];
-  r.stillOpens = (await db.get("c")).images.length === 3 && (await db.list()).length === 2;
-  indexedDB.open = realOpen;
+  r.stillOpens = (await db.get("a")).title === "Done" && (await db.list()).length === 2;
+  IDBDatabase.prototype.transaction = answers;
   await db.progress("c", { pages: ["n", null, null] });
   r.answersAgain = (await db.get("c")).pages[0] === "n";
 } catch (e) {
   r.error = `${e.stack ?? e}`;
 }
 IDBObjectStore.prototype.put = realPut;
-r.ok = !r.error && Object.entries(r).every(([k, v]) => k === "unanswered" ? v[0] === "storage didn't answer" && v[1] === 10 : v === true);
+r.ok = !r.error && Object.entries(r).every(([k, v]) => k === "unreadable" ? v === "refused,true" : k === "unanswered" ? v[0] === "storage didn't answer" && v[1] === 10 : v === true);
 window.result = r;

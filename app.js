@@ -743,7 +743,9 @@ async function renderLibrary() {
           b.querySelector(".thumb").append(img);
         }
         b.onclick = async () => {
-          const full = await db.get(entry.id).catch(() => null);
+          let failed = false;
+          const full = await db.get(entry.id).catch(() => ((failed = true), null));
+          if (failed) return toast("Couldn't open it just now. Please try again.");
           if (!full) return renderLibrary(); // gone (deleted in another tab)
           full.pending ? resumeScan(full) : openScore(full);
         };
@@ -1527,7 +1529,7 @@ async function resumeUnfinished() {
   }
   const entry = await full(all.find((e) => e.pending && !e.stopped));
   const resumes = entry?.resumes ?? 0;
-  if (!entry || resumes > 2) return;
+  if (!entry || entry.stopped || resumes > 2) return; // (stopped: its progress says, which the list may not have had)
   await db.progress(entry.id, { resumes: resumes + 1 }).catch(() => {});
   // Where it was: a page's progress resets the count, so a give-up is one page killed three times.
   const n = entry.images?.length ?? 0;
@@ -1560,6 +1562,23 @@ async function resumeUnfinished() {
 // stopped (finding systems for a long score takes a while, and a phone may
 // close the app more than once on the way).
 const foundLayouts = (s) => s.pages.map((p) => (p.layout ? { systems: p.layout, parts: p.parts, classes: p.classes ?? null } : null));
+
+// Saves how far a read has got. Not the photos, unless they have changed since
+// they were last saved (a double page split, a page left out): then all of it
+// together, and nothing more till that has worked, or music would be put with
+// the wrong photos when the scan is next opened.
+async function saveProgress(s, changes) {
+  if (!s.id || s.rereading) return;
+  try {
+    if (!s.photosChanged) return void (await db.progress(s.id, changes));
+    const all = { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...(s.settings.systemHints ? { systemHints: s.settings.systemHints } : {}) };
+    await Promise.race([
+      db.update(s.id, { ...all, ...changes }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("storage didn't answer")), 60000)),
+    ]);
+    s.photosChanged = false;
+  } catch {}
+}
 
 function scanEntry(s, pending) {
   return {
@@ -2051,7 +2070,8 @@ async function splitPage(s, i, x) {
   track("spread-split");
   renderPages();
   // The photos are stored already: the two halves now (and the music read so far, by page).
-  if (s.id && !s.rereading) await db.update(s.id, { images: s.pages.map((q) => q.blob), pages: s.pages.map((q) => q.xml ?? null), found: foundLayouts(s), drawings: s.pages.map((q) => q.drawing ?? null) }).catch(() => {});
+  s.photosChanged = true;
+  await saveProgress(s, {});
   return true;
 }
 const splitNote = (s) => (s.splitNotes?.length ? ` ${s.splitNotes.join(" ")}` : "");
@@ -2092,7 +2112,7 @@ async function checkSystems(s, stopped) {
             i--; // the left half
             continue;
           }
-          if (s.id && !s.rereading) await db.progress(s.id, { found: foundLayouts(s), resumes: 0 }).catch(() => {});
+          await saveProgress(s, { found: foundLayouts(s), resumes: 0 });
           s.resumes = 0; // progress
         } catch (e) {
           // No music on it: the reading leaves it out.
@@ -2142,7 +2162,7 @@ async function checkSystems(s, stopped) {
   }
   s.settings.systemsChecked = true;
   // Reading again: the saved score stays as it was until the new reading is saved.
-  if (s.id && !s.rereading) await db.progress(s.id, { systemHints: s.settings.systemHints, systemsChecked: true }).catch(() => {});
+  await saveProgress(s, { systemHints: s.settings.systemHints, systemsChecked: true });
 }
 
 // The check screen: pages are added as their systems are found; done()
@@ -2261,6 +2281,7 @@ async function readScan() {
   s.created ??= Date.now();
   startCrumbs(s.id);
   let saved = !s.rereading && (await db.put(scanEntry(s, true)).then(() => true, () => false));
+  s.photosChanged = !saved; // (an earlier save of it may have other photos)
   if (saved && reloadForThreads()) return;
   // Pages counted (countPages) only for a read of every page in one go, once
   // the reader had started: a carried-on read did only the rest, and a reader
@@ -2330,7 +2351,8 @@ async function readScan() {
       if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml).length, s.pages.length);
       // The photos are stored already: written again only when a page was
       // left out (every page's bytes, copied and rewritten for each page read).
-      if (saved) await (dropped ? db.update : db.progress)(s.id, { ...(dropped ? { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null) } : {}), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 }).catch(() => {});
+      if (dropped) s.photosChanged = true;
+      if (saved) await saveProgress(s, { pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), resumes: 0 });
       dropped = false;
     }
     pageLabel = "";
@@ -2363,7 +2385,7 @@ async function readScan() {
     pageLabel = "";
     if (e instanceof Stopped) {
       // Not carried on by itself when the app next opens.
-      if (saved) await db.progress(s.id, { stopped: true }).catch(() => {});
+      if (saved) await saveProgress(s, { stopped: true });
       const done = s.pages.filter((p) => p.xml).length;
       setEngineStatus("");
       setPageStatus(
@@ -2400,7 +2422,7 @@ async function readScan() {
     }
     // Not carried on by itself either: it would fail the same way at each
     // launch, and be counted as the phone closing the page (read-gave-up).
-    if (saved) await db.progress(s.id, { stopped: true }).catch(() => {});
+    if (saved) await saveProgress(s, { stopped: true });
     if (/didn't keep the music reader/.test(e.message)) {
       notKept = false;
       try {
