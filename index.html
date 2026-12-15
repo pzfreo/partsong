@@ -458,6 +458,23 @@
     </section>
   </main>
 
-  <script type="module" src="app.js"></script>
+  <script>
+    // One of the app's scripts didn't arrive (a connection dropped as the page
+    // loaded): none of it starts then, and no button works. Loaded again by
+    // itself, once; if that fails too, the page says so.
+    function appDidNotLoad() {
+      const KEY = "partsong-load-again";
+      let again = false;
+      try {
+        again = Date.now() - (sessionStorage.getItem(KEY) || 0) > 60000;
+        if (again) sessionStorage.setItem(KEY, Date.now());
+      } catch {}
+      if (again) return setTimeout(() => location.reload(), 1000);
+      const toast = document.getElementById("error-toast");
+      toast.textContent = "Partsong couldn't finish loading. Check your connection, then reload the page.";
+      toast.hidden = false;
+    }
+  </script>
+  <script type="module" src="app.js" onerror="appDidNotLoad()"></script>
 </body>
 </html>

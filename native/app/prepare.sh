@@ -28,7 +28,7 @@ s = open(p).read()
 # counter would otherwise skip a page at localhost, where the app's pages are).
 s, n = re.subn(r'(<script data-goatcounter="[^"]*")', r"""\1 data-goatcounter-settings='{"allow_local": true, "path": "/app"}'""", s)
 assert n == 1, "the usage counter's script tag"
-old = '<script type="module" src="app.js"></script>'
+old = '<script type="module" src="app.js"'
 assert s.count(old) == 1, "the app's script tag"
 s = s.replace(old, '<script type="module" src="native-reader.js"></script>\n  ' + old)
 open(p, "w").write(s)
