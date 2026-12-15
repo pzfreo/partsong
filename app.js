@@ -487,7 +487,47 @@ let lastUpdateCheck = 0;
 let updateTag = "";
 const updateCounted = new Set();
 const countUpdate = (what) => updateCounted.has(what) || (updateCounted.add(what), track(`update-${what} (${updateTag})`, undefined, what === "now" ? 0 : 30));
+// The apps can't reload into a new version: their store has it. They ask the
+// site which version that is (stores.json: set when a store has let one out),
+// every 6 hours at most (the privacy page says so), however often they're
+// opened, and Update goes to the store. Later is for a week, and so is Update
+// (the store may not have it for this phone yet), unless this version is too
+// old for today's links and files (stores.json's "Oldest").
+let appUpdate = null;
+const APP_UPDATE_KEY = "partsong.appUpdate.later", APP_ASKED_KEY = "partsong.appUpdate.asked";
+function snoozeAppUpdate() {
+  if (appUpdate && !appUpdate.tooOld) try { localStorage.setItem(APP_UPDATE_KEY, `${appUpdate.latest} ${Date.now()}`); } catch {}
+}
+async function checkForAppUpdate() {
+  if (!navigator.onLine || !$("update-banner").hidden) return;
+  try {
+    const since = Date.now() - Math.max(lastUpdateCheck, Number(localStorage.getItem(APP_ASKED_KEY)) || 0);
+    if (since >= 0 && since < 6 * 3600000) return;
+    lastUpdateCheck = Date.now();
+    localStorage.setItem(APP_ASKED_KEY, String(lastUpdateCheck));
+    const stores = await (await fetch(`https://partsong.app/stores.json?check=${Date.now()}`, { cache: "no-store" })).json();
+    const android = deviceKind === "Android";
+    const url = android ? stores.play : stores.appStoreId && `https://apps.apple.com/app/id${stores.appStoreId}`;
+    const latest = android ? stores.playVersion : stores.appStoreVersion;
+    const mine = versionNumber(VERSION);
+    if (!url || !mine || !Number.isInteger(latest) || latest <= mine) return;
+    const tooOld = mine < ((android ? stores.playOldest : stores.appStoreOldest) || 0);
+    const [version, when] = (localStorage.getItem(APP_UPDATE_KEY) ?? "").split(" ").map(Number);
+    if (!tooOld && version === latest && Date.now() - when < 7 * 864e5) return;
+    appUpdate = { url, latest, tooOld };
+    liveVersion = String(latest);
+    const store = android ? "Google Play" : "the App Store";
+    $("update-text").textContent = tooOld
+      ? `This Partsong (${SHOWN_VERSION}) is too old for some links and files. Please update it from ${store}.`
+      : `Partsong ${shownVersion(liveVersion)} is on ${store} (you have ${SHOWN_VERSION}).`;
+    $("update-notes").hidden = true;
+    $("update-banner").hidden = false;
+    updateTag = `${deviceTag}→${shownVersion(liveVersion)}`;
+    countUpdate("offered");
+  } catch {} // (couldn't ask: again at the next check)
+}
 async function checkForUpdate() {
+  if (NATIVE) return checkForAppUpdate();
   if (VERSION === "dev" || !navigator.onLine || Date.now() - lastUpdateCheck < 60000) return;
   lastUpdateCheck = Date.now();
   try {
@@ -507,12 +547,24 @@ async function checkForUpdate() {
 // Update waits (up to 3 s) for GoatCounter's script so the count is sent
 // before the reload; a second tap does nothing.
 $("update-now").onclick = async (e) => {
+  if (appUpdate) {
+    countUpdate("now");
+    snoozeAppUpdate();
+    $("update-banner").hidden = true;
+    const a = document.createElement("a"); // (opens the store: native-links.js)
+    a.href = appUpdate.url;
+    return a.click();
+  }
   e.currentTarget.disabled = true;
   for (let i = 0; i < 6 && !window.goatcounter?.count; i++) await new Promise((r) => setTimeout(r, 500));
   countUpdate("now");
   setTimeout(() => location.reload(), 300);
 };
-$("update-later").onclick = () => { countUpdate("later"); $("update-banner").hidden = true; };
+$("update-later").onclick = () => {
+  countUpdate("later");
+  $("update-banner").hidden = true;
+  snoozeAppUpdate();
+};
 // What's new, before updating: the live whats-new.html's releases newer than
 // this one (each a <section data-version>), fetched fresh, so it's the new
 // version's list, not this one's.
@@ -525,13 +577,16 @@ $("update-whats-new").onclick = async () => {
   box.textContent = "Loading…";
   countUpdate("whats-new");
   try {
-    const doc = new DOMParser().parseFromString(await (await fetch(`whats-new.html?check=${Date.now()}`, { cache: "no-store" })).text(), "text/html");
+    const doc = new DOMParser().parseFromString(await (await fetch(`${NATIVE ? "https://partsong.app/" : ""}whats-new.html?check=${Date.now()}`, { cache: "no-store" })).text(), "text/html");
     const from = versionNumber(VERSION), to = versionNumber(liveVersion) || Infinity;
-    const news = [...doc.querySelectorAll("section[data-version]")].filter((s) => +s.dataset.version > from && +s.dataset.version <= to);
+    const news = [...doc.querySelectorAll("section[data-version]")].filter((s) => +s.dataset.version > from && +s.dataset.version <= to && !(NATIVE && s.matches(".web-only")));
     box.replaceChildren(...(news.length ? news.map((s) => document.importNode(s, true)) : [Object.assign(document.createElement("p"), { textContent: "Nothing you'd notice: fixes behind the scenes." })]));
-    for (const a of box.querySelectorAll("a")) a.target = "_blank";
+    for (const a of box.querySelectorAll("a")) {
+      a.target = "_blank";
+      if (NATIVE) a.href = new URL(a.getAttribute("href"), "https://partsong.app/").href;
+    }
   } catch {
-    box.textContent = "Couldn't fetch the list. It's on the What's new page in Help.";
+    box.textContent = NATIVE ? "Couldn't fetch the list. It's at partsong.app/whats-new.html." : "Couldn't fetch the list. It's on the What's new page in Help.";
   }
 };
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkForUpdate());

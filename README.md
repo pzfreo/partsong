@@ -159,6 +159,12 @@ Everything runs on the phone. There is no server.
   mail app. With a score open, *Share report with score* also attaches the score
   file (share sheet on phones, with the address copied to paste in; download +
   email on desktop).
+- **App updates**: the apps ask partsong.app's `stores.json` which version their
+  store has and offer it. When a store has let a version out to everyone, put
+  its number in `playVersion` (or `appStoreVersion`) and push: the number at the
+  top of the app, 512, not 1.512.0 or 512048. `playOldest` and `appStoreOldest`
+  are for a change that older apps can't cope with: they then say they must be
+  updated (and still work).
 - **Install and updates**: with no Play listing in `stores.json` (there is one
   now, so the site doesn't offer this), an install card on the home screen uses the browser's
   install prompt (Chrome/Edge); not offered on iPhone, where a home-screen app

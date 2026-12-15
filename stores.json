@@ -1,6 +1,10 @@
 {
   "play": "https://play.google.com/store/apps/details?id=app.partsong",
+  "playVersion": 479,
+  "playOldest": 0,
   "appStoreId": "",
+  "appStoreVersion": 0,
+  "appStoreOldest": 0,
   "why": "The app reads your music faster, and keeps reading while you use other apps.",
   "appStoreSoon": true
 }

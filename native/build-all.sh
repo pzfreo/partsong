@@ -80,7 +80,7 @@ if [ -n "$SITE" ]; then
   T=${PARTSONG_TEST_SITE:-$HOME/.cache/partsong-test-site}
   [ -d "$T/models" ] || { echo "no test site folder at $T (it keeps the models and libraries; set PARTSONG_TEST_SITE)"; exit 1; }
   # (as .github/workflows/pages.yml assembles the site)
-  (cd .. && cp *.html llms.txt *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml "$T"/)
+  (cd .. && cp *.html llms.txt *.js styles.css stores.json manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml "$T"/)
   cp ../manifest.webmanifest "$T"/ && node ../scripts/stores.mjs "$T" # (where to get the apps: nothing until stores.json has a listing)
   node ../scripts/stamp-version.mjs "$T" "$NAME" > /dev/null
   # One Android app there, under this build's number (a new name each time:

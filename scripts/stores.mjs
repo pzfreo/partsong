@@ -3,13 +3,28 @@
 // the Play app in place of installing the site on an Android phone. All from
 // stores.json; with nothing set there (no listing yet), the site is untouched.
 // The apps' own pages never have it (native/app/prepare.sh doesn't run this).
+// The apps read stores.json itself, from the live site (app.js,
+// checkForAppUpdate): playVersion and appStoreVersion are the versions the
+// stores have, put up once a store has let one out (the apps then offer it);
+// playOldest and appStoreOldest, the oldest that can still open today's links
+// and files (an older app says it must be updated). Installed apps rely on this
+// address and these names: never rename or move them.
 // Usage: node scripts/stores.mjs <site-dir> [stores.json]
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [dir, file = new URL("../stores.json", import.meta.url)] = process.argv.slice(2);
 if (!dir) throw new Error("usage: stores.mjs <site-dir> [stores.json]");
-const { play, appStoreId, appStoreSoon, why } = JSON.parse(readFileSync(file, "utf8"));
+const stores = JSON.parse(readFileSync(file, "utf8"));
+const { play, appStoreId, appStoreSoon, why } = stores;
+for (const store of ["play", "appStore"]) {
+  const version = stores[`${store}Version`] ?? 0, oldest = stores[`${store}Oldest`] ?? 0;
+  for (const n of [version, oldest]) {
+    if (!Number.isInteger(n) || n < 0 || n > 99999) throw new Error(`stores.json: ${store}'s version must be the number shown in the app, such as 512 (not "1.512.0" or 512048): ${JSON.stringify(n)}`);
+  }
+  if (oldest > version) throw new Error(`stores.json: ${store}Oldest (${oldest}) is newer than the store's version (${version})`);
+}
+if (play && !play.startsWith("https://")) throw new Error("stores.json: play must be an https address (the apps open it)");
 if (!play && !appStoreId) {
   console.log("stores: no listing set, nothing added");
   process.exit(0);
