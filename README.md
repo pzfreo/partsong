@@ -6,8 +6,8 @@ line), and plays it back with your part loud and the others quiet.
 
 Everything runs on the phone. There is no server.
 
-**Use it:** https://partsong.app/ — open in Chrome on Android,
-then *Add to Home screen*.
+**Use it:** https://partsong.app/ in any browser, or the
+[Android app](https://play.google.com/store/apps/details?id=app.partsong).
 
 ## How it works
 
@@ -159,7 +159,8 @@ then *Add to Home screen*.
   mail app. With a score open, *Share report with score* also attaches the score
   file (share sheet on phones, with the address copied to paste in; download +
   email on desktop).
-- **Install and updates**: an install card on the home screen uses the browser's
+- **Install and updates**: with no Play listing in `stores.json` (there is one
+  now, so the site doesn't offer this), an install card on the home screen uses the browser's
   install prompt (Chrome/Edge); not offered on iPhone, where a home-screen app
   keeps a library apart from Safari's, which shared files open in; "Not
   now" snoozes it for a month. Installed apps rarely restart, so the app checks
