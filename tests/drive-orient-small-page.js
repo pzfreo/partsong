@@ -6,7 +6,7 @@
 // wooden table whose grain runs up and down, and pages several degrees askew
 // (from github.com/pzfreo/partsong-test-scores).
 //   node scripts/headless-test.mjs http://localhost:8765/index.html out.json 120 tests/drive-orient-small-page.js
-const { isSideways } = await import("./orient.js");
+const { isSideways, uprightPhoto } = await import("./orient.js");
 const load = async (f) => createImageBitmap(await (await fetch("/testdata/" + f)).blob(), { imageOrientation: "from-image" });
 const turned = async (bmp) => { const c = new OffscreenCanvas(bmp.height, bmp.width); const g = c.getContext("2d"); g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(bmp, 0, 0); return createImageBitmap(c); };
 const wrong = [];
@@ -22,5 +22,19 @@ for (const f of ["cam_0_exif1.jpg", "cam_1_exif1.jpg", "cam_2_exif3.jpg", "cam_3
 const sheet = async (draw) => { const c = new OffscreenCanvas(4000, 3000); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 4000, 3000); g.fillStyle = "#000"; draw(g); return createImageBitmap(c); };
 for (const [name, draw] of [["vertical line", (g) => g.fillRect(2000, 0, 6, 3000)], ["horizontal line", (g) => g.fillRect(0, 1500, 4000, 6)], ["blank", () => {}]]) {
   try { isSideways(await sheet(draw)); } catch (e) { wrong.push(`${name}: threw ${e.message}`); }
+}
+// Only a photo shown wider than it's tall is turned: a tall one is kept as it is, whatever is on it.
+const blobOf = async (bmp) => { const c = new OffscreenCanvas(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); return c.convertToBlob({ type: "image/jpeg" }); };
+const onto = async (bmp, w, h) => { const c = new OffscreenCanvas(w, h); const g = c.getContext("2d"); g.fillStyle = "#777"; g.fillRect(0, 0, w, h); const k = Math.min(w / bmp.width, h / bmp.height); g.drawImage(bmp, 0, 0, bmp.width * k, bmp.height * k); return createImageBitmap(c); };
+const side = await turned(await load("mozart-askew.jpg"));
+for (const [name, blob, want] of [
+  ["upright, tall", await (await fetch("/testdata/mozart-wood-grain.jpg")).blob(), false],
+  ["sideways, wide", await blobOf(side), true],
+  ["sideways, in a tall photo", await blobOf(await onto(side, 2000, 2600)), false],
+  ["upright, in a wide photo", await blobOf(await onto(await load("mozart-askew.jpg"), 3400, 2576)), false],
+]) {
+  const out = await uprightPhoto(blob);
+  if ((out !== blob) !== want) wrong.push(`${name}: ${out !== blob ? "turned" : "kept"}`);
+  if (want) { const b = await createImageBitmap(out); if (b.width > b.height) wrong.push(`${name}: still wide`); }
 }
 window.result = { wrong, ok: wrong.length === 0 };

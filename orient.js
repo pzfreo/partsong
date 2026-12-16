@@ -105,10 +105,13 @@ const TAG_TURN = { 1: 0, 3: 180, 6: 90, 8: 270 }; // clockwise turn the tag appl
 // can't tell which way is up and writes a landscape tag (1 or 3). The pixels
 // are the same as for a portrait shot, which a rear camera turns 90°
 // clockwise, so a sideways page gets that turn from its stored pixels.
+// Only a photo shown wider than it's tall: that's how those come out, and a
+// tall one is nearly always right already. The singer is asked to check each
+// page, and can turn it.
 // Returns the original blob if it's already upright.
 export async function uprightPhoto(blob) {
   const shown = await createImageBitmap(blob, { imageOrientation: "from-image" });
-  if (!isSideways(shown)) {
+  if (shown.width <= shown.height || !isSideways(shown)) {
     shown.close();
     return blob;
   }
