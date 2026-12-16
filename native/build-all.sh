@@ -10,7 +10,7 @@
 #   --site-only                    only the test site, from this code (the apps there stay as they are)
 #   --aab                          also the signed bundle for Google Play (out/partsong-N.aab)
 #
-# Needs: JDK 17, the Android SDK and NDK, Xcode with a booted simulator,
+# Needs: JDK 17, the Android SDK and NDK, Xcode with a booted simulator, uv,
 # the upload key (~/keys/partsong-upload.jks, its password beside it), the
 # vercel CLI, and the test site's folder (PARTSONG_TEST_SITE, which keeps the
 # models and libraries between builds; default ~/.cache/partsong-test-site).
@@ -42,6 +42,7 @@ KEYS=${PARTSONG_KEYS:-$HOME/keys}
 mkdir -p out
 
 if [ -n "$APPS" ]; then
+sh coreml/convert.sh # (the iPhone app's Core ML models, where they aren't made yet)
 echo "== Android =="
 rm -f app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk # (so a build that fails can't pass off the last one)
 # The stores' numbers, from the same place as the name (app/stamp.sh).

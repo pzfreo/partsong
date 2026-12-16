@@ -1,8 +1,8 @@
 {
   "bundle": {
     "resources": {
-      "../../../models/segnet_308.mlmodelc/": "models/segnet.mlmodelc/",
-      "../../../models/encoder_509.mlmodelc/": "models/encoder.mlmodelc/"
+      "../../../models/segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.mlmodelc/": "models/segnet.mlmodelc/",
+      "../../../models/encoder_pytorch_model_509-2293bba14bfea47d9d28411339362af15fce4c31.mlmodelc/": "models/encoder.mlmodelc/"
     }
   }
 }

@@ -20,7 +20,7 @@ Rust with the iOS targets, `cargo install tauri-cli`, Xcode, and CocoaPods.
     cd app/src-tauri
     cargo tauri icon ../../../icon-512.png   # once
     cargo tauri ios init                     # once: makes gen/apple
-    sh ../../coreml/convert.sh               # once, and when a model changes: the models for the Neural Engine (needs uv)
+    sh ../../coreml/convert.sh               # once, and when a model changes (tauri.ios.conf.json names them too): the models for the Neural Engine (needs uv)
     cargo tauri ios build --target aarch64-sim
     xcrun simctl install booted "gen/apple/build/arm64-sim/Partsong Native.app"
 

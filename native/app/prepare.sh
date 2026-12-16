@@ -64,6 +64,15 @@ if [ "$(uname)" = Darwin ]; then
     [ -f "$f" ] && sed -i '' -e 's/iOS: 15\.0/iOS: 16.4/' -e 's/IPHONEOS_DEPLOYMENT_TARGET = 15\.0;/IPHONEOS_DEPLOYMENT_TARGET = 16.4;/' "$f"
   done
 fi
+# iPhone: its Core ML models are made from the same ONNX ones (native/coreml): an
+# encoder from before a change of models would read wrong notes, and say nothing.
+python3 - <<'PY'
+import json
+onnx, coreml = (json.load(open(f"src-tauri/{f}"))["bundle"]["resources"] for f in ["tauri.conf.json", "tauri.ios.conf.json"])
+for which in ["segnet", "encoder"]:
+    a, b = (next(k for k, v in r.items() if v.startswith(f"models/{which}.")).rstrip("/").rsplit(".", 1)[0] for r in [onnx, coreml])
+    assert a == b, f"tauri.ios.conf.json has {b}, tauri.conf.json {a}: name the new one there, and run native/coreml/convert.sh"
+PY
 # And reading goes on while the app is out of sight: a service the app starts
 # for as long as it reads (android/ReadingService.kt; src/lib.rs, keep_reading).
 if [ -f $MANIFEST ]; then

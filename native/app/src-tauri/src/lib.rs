@@ -56,6 +56,8 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
     static LOADING: Mutex<()> = Mutex::new(());
     let _loading = LOADING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(reader) = READER.get() {
+        #[cfg(target_os = "ios")]
+        prepare_coreml(app);
         return Ok(reader);
     }
     let made = (|| {
@@ -82,13 +84,14 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
             {
                 reader.on_work = Some(Box::new(away::work));
                 let log = page_log.clone();
-                prepare_coreml(page_log);
-                let staff_log = log.clone();
+                let staff_log = page_log;
                 reader.encode_elsewhere = Some(Box::new(move |staff| encode_by_coreml(&staff_log, staff)));
                 reader.segment_page = Some(Box::new(move |tile, count, stop| segment_by_coreml(&log, tile, count, stop)));
             }
             Ok::<_, String>(reader)
     })()?;
+    #[cfg(target_os = "ios")]
+    prepare_coreml(app);
     Ok(READER.get_or_init(|| made))
 }
 
@@ -97,27 +100,43 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
 /// installed it prepares them: half a minute on an iPhone SE); till then, and
 /// if it fails, the processor's.
 #[cfg(target_os = "ios")]
-static STAFF_FINDER: OnceLock<coreml::StaffFinder> = OnceLock::new();
+static STAFF_FINDER: OnceLock<Mutex<coreml::StaffFinder>> = OnceLock::new();
 #[cfg(target_os = "ios")]
 static ENCODER: OnceLock<Mutex<coreml::Encoder>> = OnceLock::new();
 
 #[cfg(target_os = "ios")]
-fn prepare_coreml(app: AppHandle) {
+fn prepare_coreml(app: &AppHandle) {
+    // (asked at every read: one that failed is tried again, three times in all)
+    static PREPARING: Mutex<()> = Mutex::new(());
+    static TRIES: AtomicU64 = AtomicU64::new(0);
+    if STAFF_FINDER.get().is_some() && ENCODER.get().is_some() {
+        return;
+    }
+    let app = app.clone();
     std::thread::spawn(move || {
+        let Ok(_preparing) = PREPARING.try_lock() else { return };
+        let wanted = (STAFF_FINDER.get().is_none(), ENCODER.get().is_none());
+        if wanted == (false, false) || TRIES.fetch_add(1, Ordering::Relaxed) >= 3 {
+            return;
+        }
         let model = |name: &str| app.path().resolve(format!("models/{name}.mlmodelc"), BaseDirectory::Resource).map_err(|e| e.to_string());
         let on = coreml::CPU_AND_NEURAL_ENGINE;
         // (each is asked once here: the first answer is the slow one, and one that fails isn't used)
-        let t = std::time::Instant::now();
-        let finder = model("segnet").and_then(|p| coreml::StaffFinder::load(&p, on)).and_then(|f| f.classes(&vec![200.0; 3 * TILE]).map(|_| f));
-        to_log(&app, &format!("The staff finder on the Neural Engine: {} ({} ms)", finder.as_ref().err().map_or("ready", |e| e), t.elapsed().as_millis()));
-        if let Ok(f) = finder {
-            let _ = STAFF_FINDER.set(f);
+        if wanted.0 {
+            let t = std::time::Instant::now();
+            let finder = model("segnet").and_then(|p| coreml::StaffFinder::load(&p, on)).and_then(|f| f.classes(&vec![200.0; 3 * TILE]).map(|_| f));
+            to_log(&app, &format!("The staff finder on the Neural Engine: {} ({} ms)", finder.as_ref().err().map_or("ready", |e| e), t.elapsed().as_millis()));
+            if let Ok(f) = finder {
+                let _ = STAFF_FINDER.set(Mutex::new(f));
+            }
         }
-        let t = std::time::Instant::now();
-        let encoder = model("encoder").and_then(|p| coreml::Encoder::load(&p, on)).and_then(|e| e.encode(&vec![0.0; 256 * 1280]).map(|_| e));
-        to_log(&app, &format!("The encoder on the Neural Engine: {} ({} ms); the app holds {:.0} MB", encoder.as_ref().err().map_or("ready", |e| e), t.elapsed().as_millis(), footprint() as f64 / 1048576.0));
-        if let Ok(e) = encoder {
-            let _ = ENCODER.set(Mutex::new(e));
+        if wanted.1 {
+            let t = std::time::Instant::now();
+            let encoder = model("encoder").and_then(|p| coreml::Encoder::load(&p, on)).and_then(|e| e.encode(&vec![0.0; 256 * 1280]).map(|_| e));
+            to_log(&app, &format!("The encoder on the Neural Engine: {} ({} ms); the app holds {:.0} MB", encoder.as_ref().err().map_or("ready", |e| e), t.elapsed().as_millis(), footprint() as f64 / 1048576.0));
+            if let Ok(e) = encoder {
+                let _ = ENCODER.set(Mutex::new(e));
+            }
         }
     });
 }
@@ -126,7 +145,8 @@ fn prepare_coreml(app: AppHandle) {
 fn encode_by_coreml(app: &AppHandle, staff: &[f32]) -> Option<Vec<f32>> {
     let encoder = ENCODER.get()?.lock().unwrap_or_else(|e| e.into_inner());
     let context = encoder.encode(staff).map_err(|e| to_log(app, &format!("Core ML didn't encode a staff (the processor does): {e}"))).ok()?;
-    away::work();
+    drop(encoder);
+    away::works(36); // (as many as its layers are here)
     Some(context)
 }
 
@@ -138,7 +158,10 @@ fn segment_by_coreml(app: &AppHandle, tile: &dyn Fn(usize) -> Vec<f32>, count: u
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        match finder.classes(&tile(i)) {
+        let tile = tile(i);
+        // (a lock a tile: two pages can be asked for at once, as a double page's halves are)
+        let map = finder.lock().unwrap_or_else(|e| e.into_inner()).classes(&tile);
+        match map {
             Ok(map) => maps.extend(map),
             Err(e) => {
                 to_log(app, &format!("Core ML didn't answer (the processor goes on): {e}"));

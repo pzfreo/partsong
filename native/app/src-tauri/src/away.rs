@@ -170,7 +170,12 @@ pub fn failed() {
 /// once a second. A page out of sight took over half a minute, and the system
 /// ends a task it sees no progress from.
 pub fn work() {
-    BITS.fetch_add(1, Ordering::SeqCst);
+    works(1);
+}
+
+/// So many bits of it at once.
+pub fn works(bits: usize) {
+    BITS.fetch_add(bits, Ordering::SeqCst);
     {
         let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
         if shown.is_some_and(|t| t.elapsed().as_millis() < 1000) {

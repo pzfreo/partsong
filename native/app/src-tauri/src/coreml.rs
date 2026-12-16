@@ -25,7 +25,7 @@ const CONTEXT: [usize; 2] = [1280, 512];
 
 /// A model Core ML has ready.
 struct Net(Retained<AnyObject>);
-// (an MLModel may be asked from any thread)
+// (from any thread, but one at a time: lib.rs keeps each behind a lock)
 unsafe impl Send for Net {}
 unsafe impl Sync for Net {}
 
@@ -44,11 +44,17 @@ unsafe fn failed(what: &str, error: *mut AnyObject) -> String {
     format!("{what}: {}", said.map(|s| s.to_string()).unwrap_or_default())
 }
 
+/// What the system raises as an exception, as an error (it would end the app).
+/// (Inside the autorelease pool: the exception may be in it.)
+fn caught<T>(ask: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    objc2::exception::catch(std::panic::AssertUnwindSafe(ask)).unwrap_or_else(|e| Err(format!("an exception: {}", e.map_or("nil".to_string(), |e| e.to_string()))))
+}
+
 impl Net {
     /// From the compiled model (a .mlmodelc folder). The first time on a
     /// device, the system prepares it for the Neural Engine, and keeps that.
     fn load(path: &Path, units: isize) -> Result<Net, String> {
-        autoreleasepool(|_| unsafe {
+        autoreleasepool(|_| caught(|| unsafe {
             dlopen(c"/System/Library/Frameworks/CoreML.framework/CoreML".as_ptr(), 1);
             let path = NSString::from_str(&path.to_string_lossy());
             let url: Option<Retained<AnyObject>> = msg_send![class(c"NSURL")?, fileURLWithPath: &*path, isDirectory: true];
@@ -58,7 +64,7 @@ impl Net {
             let mut error: *mut AnyObject = std::ptr::null_mut();
             let model: Option<Retained<AnyObject>> = msg_send![class(c"MLModel")?, modelWithContentsOfURL: &*url, configuration: &*set, error: &mut error];
             model.map(Net).ok_or_else(|| failed("the model", error))
-        })
+        }))
     }
 
     /// One input (its shape, outermost first) to one output of `rows` x `cols`
@@ -70,7 +76,7 @@ impl Net {
             return Err(format!("{} values for {name}", values.len()));
         }
         let steps: Vec<usize> = (0..shape.len()).map(|i| shape[i + 1..].iter().product()).collect();
-        autoreleasepool(|_| unsafe {
+        autoreleasepool(|_| caught(|| unsafe {
             let mut error: *mut AnyObject = std::ptr::null_mut();
             let numbers = |of: &[usize]| -> Result<Retained<AnyObject>, String> {
                 let list: Retained<AnyObject> = msg_send![class(c"NSMutableArray")?, new];
@@ -113,7 +119,7 @@ impl Net {
             };
             let at: *mut c_void = msg_send![&*map, dataPointer];
             Ok(take(at, stride(1), stride(2)))
-        })
+        }))
     }
 }
 
@@ -139,9 +145,11 @@ impl Encoder {
     /// A staff's image (256 x 1280) to its context, as homr-rs's encoder gives it.
     pub fn encode(&self, staff: &[f32]) -> Result<Vec<f32>, String> {
         let [rows, cols] = CONTEXT;
-        self.0.ask(("staff", &[1, 1, 256, 1280], staff), "context", FLOAT32, CONTEXT, |at, down, along| {
+        let context: Vec<f32> = self.0.ask(("staff", &[1, 1, 256, 1280], staff), "context", FLOAT32, CONTEXT, |at, down, along| {
             let at = at as *const f32;
             (0..rows * cols).map(|i| unsafe { *at.add(i / cols * down + i % cols * along) }).collect()
-        })
+        })?;
+        // (16-bit numbers: anything past them would be read as wrong music)
+        if context.iter().all(|v| v.is_finite()) { Ok(context) } else { Err("a context that isn't all numbers".into()) }
     }
 }
