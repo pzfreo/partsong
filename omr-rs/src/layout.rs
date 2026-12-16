@@ -2,6 +2,7 @@
 //! (formerly omr/runner.py, which patched homr in Pyodide). Each function
 //! names the runner.py function it replaces.
 
+use homr_rs::braces::merge_staffs;
 use homr_rs::staff::Staff;
 use homr_rs::systems::find_periodic_core;
 use homr_rs::staff_image::Regions;
@@ -89,6 +90,44 @@ fn regions(boxes: &[(f64, f64, f64, f64)], staff: &Staff) -> Regions {
 
 fn is_note_or_rest(s: &Symbol) -> bool {
     s.rhythm.starts_with("note") || s.rhythm.starts_with("rest")
+}
+
+/// A brace seen on some systems and missed on another: a system without a grand
+/// staff, where every system on the page with one has as many staves and ends
+/// with it (its only one), gets its last two staves joined the same way. (The
+/// piano stopped at bar 15 and another part began: the Ave verum, 16 Dec 2026.)
+/// A system that has a grand staff is left alone: it may really differ. Read
+/// without a bass clef below, the two are split again (split_false_grand_staffs).
+fn join_missed_pairs(mut rows: Vec<Row>) -> Vec<Row> {
+    let found: Vec<Vec<bool>> = rows.iter().map(kinds).collect();
+    let mut braced: Vec<Vec<bool>> = Vec::new();
+    for (i, k) in found.iter().enumerate() {
+        if *k == [true] {
+            // The piano found apart from its voices, just above (join_split_rows
+            // puts them together); by itself, a line of piano shows nothing.
+            if i > 0 && !found[i - 1].contains(&true) {
+                braced.push([found[i - 1].as_slice(), k].concat());
+            }
+        } else if k.contains(&true) {
+            braced.push(k.clone());
+        }
+    }
+    let Some(shape) = braced.first().cloned() else { return rows };
+    let (last, above) = shape.split_last().unwrap();
+    if !*last || above.contains(&true) || braced.iter().any(|k| *k != shape) {
+        return rows;
+    }
+    for row in &mut rows {
+        let n = row.staffs.len();
+        if n != shape.len() + 1 || kinds(row).contains(&true) {
+            continue;
+        }
+        if let Ok(both) = merge_staffs(&row.staffs[n - 2].0, &row.staffs[n - 1].0) {
+            row.staffs.truncate(n - 2);
+            row.staffs.push((both, true));
+        }
+    }
+    rows
 }
 
 /// _split_false_grand_staffs: a grand staff without a bass clef read below
@@ -286,6 +325,7 @@ fn parse_staffs(rows: Vec<Row>, reader: &mut dyn Reader) -> Result<Vec<Vec<Symbo
 /// before reading the whole score.
 /// Also the parts it would give the page, in order: whether each is a grand staff.
 pub fn layout_systems(rows: Vec<Row>, user_ranges: &[(f64, f64)], reader: &dyn Reader) -> (Vec<Row>, Vec<bool>) {
+    let rows = join_missed_pairs(rows);
     let (rows, runs) = if !user_ranges.is_empty() {
         let rows = user_systems(rows, user_ranges, reader);
         let runs = runs_of_alike_rows(rows.clone());
@@ -342,7 +382,7 @@ fn run_keys(row: &Row) -> Vec<(bool, usize)> {
 /// _parse_staffs_by_layout: read runs of alike systems, giving a part that's
 /// missing from a run empty bars there.
 pub fn parse_staffs_by_layout(rows: Vec<Row>, user_ranges: &[(f64, f64)], reader: &mut dyn Reader) -> Result<Vec<Vec<Symbol>>, Stop> {
-    let rows = split_false_grand_staffs(rows, reader)?;
+    let rows = split_false_grand_staffs(join_missed_pairs(rows), reader)?;
     reader.decides()?;
     let (rows, runs) = if !user_ranges.is_empty() {
         let rows = user_systems(rows, user_ranges, reader);
