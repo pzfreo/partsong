@@ -1,93 +1,75 @@
-// Phones held flat over a page often save the photo sideways. Staff lines make
-// the ink profile of an upright page spiky down its rows; a sideways page is
-// spiky along its columns instead.
+// Phones held flat over a page often save the photo sideways: staff lines that
+// run top to bottom. Each small patch of the photo votes by itself, for lines
+// across or lines down, by what's darker than its own paper. (Judged over the
+// whole photo, the grain of a wooden table outweighed the staves, and a page a
+// few degrees askew had no sharp rows: of 292 upright pages 62 were turned onto
+// their side, and the reader found next to no music.)
 
-const SAMPLE = 800; // analysis size, long side
+const SAMPLE = 1400; // analysis size, long side
+const PATCH = 64;
+const TILT = 12; // lines may rise or fall this much across a patch (about 11 degrees)
+const FAINT = 0.07; // darker than the paper by less than this is paper
+const LINES = 0.03; // a patch whose profile changes less than this has no lines to vote with
 
-// region: [x, y, w, h] of the bitmap to look at (default all of it), long: the sample's long side.
-function inkMask(bitmap, region = [0, 0, bitmap.width, bitmap.height], long = SAMPLE) {
-  const scale = Math.min(1, long / Math.max(region[2], region[3]));
-  const w = Math.round(region[2] * scale);
-  const h = Math.round(region[3] * scale);
+function luminance(bitmap) {
+  const scale = Math.min(1, SAMPLE / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(bitmap, ...region, 0, 0, w, h);
+  ctx.drawImage(bitmap, 0, 0, w, h);
   const px = ctx.getImageData(0, 0, w, h).data;
   canvas.width = canvas.height = 0; // its memory back now, not when collected
   const lum = new Float32Array(w * h);
-  let mean = 0;
-  for (let i = 0; i < w * h; i++) {
-    lum[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-    mean += lum[i];
-  }
-  mean /= w * h;
-  const ink = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) ink[i] = lum[i] < mean * 0.6 ? 1 : 0;
-  return { ink, w, h };
+  for (let i = 0; i < w * h; i++) lum[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  return { lum, w, h };
 }
 
-// Energy of the profile's sharp changes, per unit of ink: high when the
-// profile is a comb of thin lines.
-function spikiness(profile) {
-  let e = 0;
-  let total = 0;
-  for (let i = 1; i < profile.length; i++) {
-    e += (profile[i] - profile[i - 1]) ** 2;
-    total += profile[i];
-  }
-  return total ? e / total : 0;
-}
-
-function profiles({ ink, w, h }) {
-  const rows = new Float32Array(h);
-  const cols = new Float32Array(w);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (ink[y * w + x]) {
-        rows[y]++;
-        cols[x]++;
+// True when the staff lines run top-to-bottom.
+export function isSideways(bitmap) {
+  const { lum, w, h } = luminance(bitmap);
+  const size = PATCH + 2 * TILT + 2;
+  const rows = new Float32Array(size);
+  const cols = new Float32Array(size);
+  // Energy of a profile's sharp changes: high when it's a comb of thin lines.
+  const comb = (p) => {
+    let e = 0;
+    for (let i = 1; i < size; i++) e += (p[i] - p[i - 1]) ** 2;
+    return e;
+  };
+  let across = 0;
+  let down = 0;
+  for (let top = 0; top + PATCH <= h; top += PATCH) {
+    for (let left = 0; left + PATCH <= w; left += PATCH) {
+      const sample = [];
+      for (let y = top; y < top + PATCH; y += 4) for (let x = left; x < left + PATCH; x += 4) sample.push(lum[y * w + x]);
+      const paper = sample.sort((a, b) => a - b)[Math.floor(sample.length * 0.8)];
+      if (paper < 40) continue; // nearly black: no paper
+      const ink = []; // x, y, how dark
+      for (let y = 0; y < PATCH; y++) {
+        for (let x = 0; x < PATCH; x++) {
+          const dark = 1 - lum[(top + y) * w + left + x] / paper;
+          if (dark > FAINT) ink.push(x, y, dark / PATCH);
+        }
       }
+      // The sharpest either way, at any slight tilt.
+      let r = 0;
+      let c = 0;
+      for (let tilt = -TILT; tilt <= TILT; tilt += 2) {
+        rows.fill(0);
+        cols.fill(0);
+        for (let i = 0; i < ink.length; i += 3) {
+          rows[Math.round(ink[i + 1] + (ink[i] / PATCH) * tilt) + TILT + 1] += ink[i + 2];
+          cols[Math.round(ink[i] + (ink[i + 1] / PATCH) * tilt) + TILT + 1] += ink[i + 2];
+        }
+        r = Math.max(r, comb(rows));
+        c = Math.max(c, comb(cols));
+      }
+      if (r > LINES && r > 1.5 * c) across++;
+      if (c > LINES && c > 1.5 * r) down++;
     }
   }
-  return { rows, cols };
-}
-
-// Where the page's ink is, as [x, y, w, h] of the sample (its outer 2% of the
-// ink left out, and a margin of 6% put back), or null if there's too little.
-function inkBox({ ink, w, h }) {
-  const xs = [];
-  const ys = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink[y * w + x]) (xs.push(x), ys.push(y));
-  if (xs.length < 50) return null;
-  xs.sort((a, b) => a - b);
-  ys.sort((a, b) => a - b);
-  const at = (a, f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
-  const [x0, x1, y0, y1] = [at(xs, 0.02), at(xs, 0.98), at(ys, 0.02), at(ys, 0.98)];
-  const [mx, my] = [(x1 - x0) * 0.06, (y1 - y0) * 0.06];
-  const left = Math.max(0, x0 - mx);
-  const top = Math.max(0, y0 - my);
-  const box = [left, top, Math.min(w, x1 + mx) - left, Math.min(h, y1 + my) - top];
-  // One line of ink (a door frame, a nearly blank sheet) is no page: a box that thin can't be looked at.
-  return box[2] < 4 || box[3] < 4 ? null : box;
-}
-
-// True when the staff lines run top-to-bottom. A page that fills only part of
-// the photo (a desk round it) is looked at again over just its ink, in more
-// detail: at the first sample its staff lines had faded, and upright pages
-// small in the frame were judged sideways (and sideways ones upright), so
-// they were turned the wrong way and the reader found no music.
-export function isSideways(bitmap) {
-  const first = inkMask(bitmap);
-  const box = inkBox(first);
-  let ink = first;
-  if (box && box[2] * box[3] <= 0.6 * first.w * first.h) {
-    const k = bitmap.width / first.w;
-    try {
-      ink = inkMask(bitmap, box.map((v) => v * k), 1400);
-    } catch {} // (the first look stands)
-  }
-  const { rows, cols } = profiles(ink);
-  return spikiness(cols) > 1.5 * spikiness(rows);
+  return down + 1 > 1.5 * (across + 1);
 }
 
 // EXIF orientation tag (1-8) of a JPEG, or 1 if absent.
