@@ -157,6 +157,8 @@ a.button { text-decoration: none; color: inherit; }
 .pages .remove { position: absolute; top: 4px; right: 4px; min-height: 28px; padding: 0 8px; font-size: 0.85rem; }
 .pages .rotate { position: absolute; top: 4px; left: 4px; min-height: 28px; padding: 0 8px; font-size: 1rem; }
 .pages .num { position: absolute; bottom: 4px; left: 4px; background: var(--surface); border-radius: 6px; padding: 0 6px; font-size: 0.8rem; }
+.pages .coming { aspect-ratio: 3 / 4; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 6px; text-align: center; font-size: 0.85rem; color: var(--muted); border: 1px dashed var(--edge); border-radius: 8px; }
+.pages .coming::before { content: ""; width: 22px; height: 22px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
 
 .turn-hint { margin: 10px 0 0; text-wrap: balance; }
 #pages:empty + .turn-hint { display: none; }

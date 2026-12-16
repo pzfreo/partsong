@@ -1732,7 +1732,7 @@ async function addPage(image, from, mine, drawing) {
   $("no-music-send").hidden = true; // the pages have changed
   // One tile more, not the grid again: for a long PDF that built every page's
   // picture again for each page added.
-  $("pages").append(pageTile(p, scan.pages.length - 1));
+  $("pages").insertBefore(pageTile(p, scan.pages.length - 1), $("pages").querySelector(".coming"));
   return true;
 }
 
@@ -1781,6 +1781,21 @@ async function addFiles(files, from = "photo") {
   const problems = [];
   mine.adding++;
   $("recognise").disabled = true;
+  // A place for each photo at once: getting one ready can take seconds, with
+  // nothing to show it was coming. (A PDF says which page it's on.)
+  let coming = files.filter((f) => f.type.startsWith("image/")).length;
+  const come = (n) => {
+    coming += n;
+    mine.coming += n;
+    if (mine === scan) showComing();
+  };
+  mine.coming = (mine.coming ?? 0) + coming;
+  showComing();
+  // After the ones already being added, so the pages keep their order.
+  const before = mine.added;
+  let done;
+  mine.added = new Promise((r) => (done = r));
+  await before;
   try {
     for (const f of files) {
       const name = f.name || "file";
@@ -1814,11 +1829,14 @@ async function addFiles(files, from = "photo") {
         // (A file the browser can't read fails at the first look at it, PDF or not.)
         problems.push(`Couldn't add ${name}: ${await unreadableReason(f).catch(() => "it couldn't be read")}.`);
       }
+      if (f.type.startsWith("image/")) come(-1);
       if (mine !== scan) return false; // another scan is open now: the rest aren't its pages
     }
     setPageStatus(problems.join("\n"));
     return !problems.length;
   } finally {
+    done();
+    come(-coming); // (stopped part-way)
     mine.adding--;
     if (mine === scan) $("recognise").disabled = scan.adding > 0 || !scan.pages.length;
   }
@@ -1909,9 +1927,17 @@ function pageTile(p, i) {
   };
   return li;
 }
+// The photos still being added: a place for each, after the pages there are.
+function showComing() {
+  for (const li of $("pages").querySelectorAll(".coming")) li.remove();
+  for (let i = 0; i < (scan.coming ?? 0); i++) {
+    $("pages").append(Object.assign(document.createElement("li"), { className: "coming", textContent: `Adding page ${scan.pages.length + i + 1}…` }));
+  }
+}
 function renderPages() {
   $("no-music-send").hidden = true; // the pages have changed
   $("pages").replaceChildren(...scan.pages.map(pageTile));
+  showComing();
   $("recognise").disabled = scan.adding > 0 || scan.pages.length === 0;
 }
 

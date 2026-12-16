@@ -84,16 +84,34 @@ async function request(data) {
   return RAW_BYTES ? block : { b64: base64(block) };
 }
 
-// A photo larger than a page is read at is made smaller by app.js (normalise)
-// and comes back as a PNG: on Android with the PNG maker below too. The
-// webview's own took a phone about 14 s, twice for each page.
+// Pictures made by the page (a photo made smaller or turned, a double page's
+// halves, photos to share) are made in a worker on Android: its webview leaves
+// the page's own till the page is idle, up to 14 s for each (in the emulator a
+// JPEG took 13.1 s on a busy page, and 0.1 s in a worker of the same page).
 if (!RAW_BYTES) {
   const real = OffscreenCanvas.prototype.convertToBlob;
+  const copy = window.createImageBitmap.bind(window);
+  let before = Promise.resolve(); // one at a time, for memory
+  let worker = null;
+  const inWorker = async (canvas, options) => {
+    const bitmap = await copy(canvas);
+    worker ??= new Worker(new URL("picture-worker.js", import.meta.url), { type: "module" });
+    return new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => (data.blob ? resolve(data.blob) : reject(new Error(data.error)));
+      worker.onerror = (e) => reject(new Error(e.message || "the worker failed"));
+      worker.postMessage({ bitmap, options }, [bitmap]);
+    });
+  };
   OffscreenCanvas.prototype.convertToBlob = async function (options) {
     const t = performance.now();
-    const quick = (options?.type ?? "image/png") === "image/png" && (await quickPng(this).catch(() => null));
-    const blob = quick || (await real.call(this, options));
-    if (blob.type === "image/png") note(opening.png, t);
+    const made = before.then(() => inWorker(this, options));
+    before = made.catch(() => {});
+    const blob = await made.catch(() => {
+      worker?.terminate();
+      worker = null;
+      return real.call(this, options);
+    });
+    note(opening.png, t);
     return blob;
   };
 }
@@ -198,7 +216,7 @@ async function quickPng(canvas) {
 }
 
 const openingLine = () =>
-  `Opening (s): PNGs ${opening.png.join(", ") || "none"}; decodes ${opening.bitmap.join(", ") || "none"}; longest stall ${Math.round(opening.stall)} ms; reader ready at ${opening.ready === null ? "?" : since(opening.ready)}`;
+  `Opening (s): pictures made ${opening.png.join(", ") || "none"}; decodes ${opening.bitmap.join(", ") || "none"}; longest stall ${Math.round(opening.stall)} ms; reader ready at ${opening.ready === null ? "?" : since(opening.ready)}`;
 
 // Sharing where the webview has none of its own (Android's): the phone's share
 // sheet through the app (share), for share.js's shareLink and shareFile.
