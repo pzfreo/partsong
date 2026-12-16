@@ -1060,10 +1060,11 @@ function findSystems(measures, lines, staffBoxes = [], { scoped = false } = {}) 
 // The part of the photo that is each bar, for tapping and highlighting: the
 // whole height of its system (a bar's notes may sit on one staff only), and
 // across from barline to barline. The reader doesn't say where those are, but a
-// bar's first note comes about a third of a staff's height after one; before a bar
+// bar's first note comes about half a staff's height after one; before a bar
 // that doesn't start with a note it's taken as halfway from the last note.
 // By the onsets, so one misplaced note can't stretch a bar over the next.
-// A misread bar out of order keeps its notes' box.
+// A misread bar out of order keeps its notes' box. Without the staves' outlines
+// (older readings) a line's ends are only its notes', so it isn't `barlines`.
 function barAreas(systems) {
   for (const sys of systems) {
     const staves = sys.staves.filter((st) => Number.isFinite(st.y0));
@@ -1072,20 +1073,20 @@ function barAreas(systems) {
     const left = Math.min(...staves.map((st) => st.x0 ?? Infinity));
     const right = Math.max(...staves.map((st) => st.x1 ?? -Infinity));
     const heights = staves.filter((st) => st.boxed).map((st) => st.y1 - st.y0).sort((a, b) => a - b);
-    const lead = heights.length ? heights[heights.length >> 1] / 3 : Infinity;
+    const lead = heights.length ? heights[heights.length >> 1] / 2 : Infinity;
     const bars = sys.bars.filter((b) => b.box && b.page === sys.page);
     const first = (b) => b.onsets?.[0]?.x ?? b.box.x0;
     const last = (b) => b.onsets?.at(-1)?.x ?? b.box.x1;
     const barline = (a, b) => {
       const gap = first(b) - last(a);
-      const starts = b.sung && b.onsets?.[0]?.t < b.start + 1e-6;
+      const starts = b.sung && b.onsets?.[0]?.t < b.start + 1e-6 && sys.bars[sys.bars.indexOf(a) + 1] === b; // (not with a bar without positions between them)
       return first(b) - Math.min(gap / 2, starts ? lead : Infinity);
     };
     bars.forEach((bar, i) => {
       const x0 = i ? barline(bars[i - 1], bar) : Math.min(first(bar), left);
       const x1 = bars[i + 1] ? barline(bar, bars[i + 1]) : Math.max(last(bar), right);
       const inOrder = x0 <= first(bar) && x1 >= last(bar);
-      bar.area = y0 == null || !inOrder ? { ...bar.box, ...(y0 != null && { y0, y1 }) } : { x0, x1, y0, y1, barlines: true };
+      bar.area = y0 == null || !inOrder ? { ...bar.box, ...(y0 != null && { y0, y1 }) } : { x0, x1, y0, y1, barlines: !!heights.length };
     });
     for (const bar of sys.bars) if (bar.box) bar.area ??= bar.box;
   }

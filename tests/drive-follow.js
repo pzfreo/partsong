@@ -26,6 +26,15 @@ r.bar1Highlighted = visible(0, "bar");
 // Along a line each bar's highlight starts where the one before it ends.
 const spans = [1, 2, 3, 4, 5, 6].map((n) => { $("from-bar").value = n; $("from-bar").onchange(); const b = d.querySelector(".photo-list .page .bar"); const x = +b.getAttribute("x"); return [x, x + +b.getAttribute("width")]; });
 r.barsDontOverlap = spans.every(([a, b], i) => b > a && (!i || Math.abs(a - spans[i - 1][1]) < 1));
+// (The picture's own barlines, from its pixels: huron_0.png is 2959 wide.)
+r.barsStartAtBarlines = [815, 1101, 1387, 1825, 2241].every((x, i) => Math.abs(spans[i + 1][0] - x) < 30);
+// A reading from before the staves' outlines: highlights keep their padding.
+// A bar without positions: the one before stops well short of the one after.
+const { buildScore, parsePage } = await import("/score.js");
+const areas = (xml) => buildScore([parsePage(xml)]).measures.map((m) => m.area);
+r.oldReadingPadded = areas(entry.pages[0].replace(/<!-- staff-box[^>]*-->/g, "")).every((a) => a && !a.barlines);
+const gone = areas(entry.pages[0].replace(/<measure number="2"[\s\S]*?<\/measure>/g, (m) => m.replace(/<!-- imgpos[^>]*-->/g, "")));
+r.unplacedBarNotSwallowed = !gone[1] && gone[0].x1 < gone[2].x0 + 1 && gone[0].x1 < 1101;
 $("from-bar").value = 23; $("from-bar").onchange();
 r.from23OnPage2 = visible(1, "bar") && !visible(0, "bar");
 $("tempo").value = 60; $("tempo").oninput();
