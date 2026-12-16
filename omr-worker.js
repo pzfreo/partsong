@@ -617,9 +617,11 @@ function noDecoders(started, e) {
   helpers = null;
   post({ type: "log", msg: `Decoder threads unavailable (${e.message}); one staff at a time` });
 }
+// (A thread the browser ends may say nothing. The longest staff takes a slow phone under 30 s.)
 const asked = (w, msg, transfer) => new Promise((resolve, reject) => {
-  w.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
-  w.onerror = (e) => { e.preventDefault(); reject(new Error(e.message || "a decoder thread stopped")); };
+  const timer = setTimeout(() => reject(new Error("a decoder thread didn't answer")), 60000);
+  w.onmessage = ({ data }) => { clearTimeout(timer); data.error ? reject(new Error(data.error)) : resolve(data); };
+  w.onerror = (e) => { clearTimeout(timer); e.preventDefault(); reject(new Error(e.message || "a decoder thread stopped")); };
   w.postMessage(msg, transfer);
 });
 async function decodeOn(w, context) {
@@ -962,6 +964,10 @@ async function recognise(page, systemsJson, packed, drawing) {
   // elsewhere). Not on an iPhone or iPad, nor in low memory: there's a second
   // copy of the decoder, and the pictures of the staves to come.
   let threads = !exactEncoder && onGpu.has(encoder) && !IOS && !smallerPages && !oneByOne && (navigator.deviceMemory ?? 8) >= 4 ? await decoders() : null;
+  if (!threads && helpers) { // the GPU was lost since the last page: their memory back first
+    helpers.forEach((w) => w.terminate());
+    helpers = undefined;
+  }
   let decoder = threads ? null : await rustDecoder();
   const opened = await openPage(page, systemsJson, packed, drawing);
   const { rs, mem, copyIn, message } = opened;
@@ -981,7 +987,8 @@ async function recognise(page, systemsJson, packed, drawing) {
     try {
       await readAhead(opened, encoder, threads, begin);
     } catch (e) {
-      staff = 0; // (nothing read ahead was kept)
+      if (e instanceof WebAssembly.RuntimeError) throw e; // the page reader's own, out of memory: the app reads on in low memory
+      staff = 0;
       await alone(e);
     }
   }
