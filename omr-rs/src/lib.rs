@@ -116,6 +116,52 @@ impl Reader for Page {
         let (x, y) = self.mapping.as_ref().unwrap().apply(p);
         (x / self.shrink, y / self.shrink)
     }
+    /// Looked for on the page's picture, past the line that starts the system:
+    /// ink all the way down the gap, at a slight lean at most, with paper
+    /// either side (a stem, a slur or a word doesn't reach across).
+    fn barlines_through(&self, upper: &Staff, lower: &Staff) -> usize {
+        let unit = homr_rs::braces::unit_size(upper);
+        let line = |s: &Staff, x: f64, n: usize| s.grid.iter().min_by(|p, q| (p.x - x).abs().total_cmp(&(q.x - x).abs())).and_then(|p| p.y.get(n)).copied();
+        let grey = |x: f64, y: f64| -> f64 {
+            let (x, y) = (x.round(), y.round());
+            if x < 0.0 || y < 0.0 || x >= self.gray.w as f64 || y >= self.gray.h as f64 {
+                return 255.0;
+            }
+            self.gray.data[y as usize * self.gray.w + x as usize] as f64
+        };
+        let (mut found, mut last) = (0, f64::NEG_INFINITY);
+        let mut x = upper.min_x.max(lower.min_x) + 4.0 * unit;
+        let end = upper.max_x.min(lower.max_x) + unit;
+        while x < end {
+            x += 1.0;
+            if x - last <= 2.0 * unit {
+                continue;
+            }
+            let (Some(top), Some(bottom)) = (line(upper, x, 4), line(lower, x, 0)) else { continue };
+            let (top, gap) = (top + 0.5 * unit, bottom - top - unit);
+            if gap < unit {
+                continue;
+            }
+            let steps = (gap / 2.0).ceil() as usize;
+            let lean = (gap * 0.08).ceil() as i64;
+            let through = (-lean..=lean).any(|dx| {
+                let dark = (0..=steps)
+                    .filter(|&i| {
+                        let f = i as f64 / steps as f64;
+                        let (x, y) = (x + f * dx as f64, top + f * gap);
+                        let ink = grey(x - 1.0, y).min(grey(x, y)).min(grey(x + 1.0, y));
+                        ink < 0.88 * (grey(x - 0.6 * unit, y) + grey(x + 0.6 * unit, y)) / 2.0
+                    })
+                    .count();
+                dark as f64 >= 0.93 * (steps + 1) as f64
+            });
+            if through {
+                found += 1;
+                last = x;
+            }
+        }
+        found
+    }
     /// A dry run that has noted unread staves goes no further: what the layout
     /// decides from them would be decided from nothing.
     fn decides(&mut self) -> Result<(), Stop> {

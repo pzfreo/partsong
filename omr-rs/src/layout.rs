@@ -51,6 +51,8 @@ pub fn ensure_same_number_of_staffs(rows: Vec<Row>) -> Vec<Row> {
 pub trait Reader {
     fn read(&mut self, staff: &Staff, grand: bool, regions: &Regions) -> Result<Vec<Symbol>, Stop>;
     fn to_input(&self, p: (f64, f64)) -> (f64, f64);
+    /// How many barlines run on from the upper staff through the gap to the lower one.
+    fn barlines_through(&self, upper: &Staff, lower: &Staff) -> usize;
     /// Called where the layout is about to decide from what it has read: a
     /// reader that is only noting which staves are wanted (lib.rs's wanted)
     /// stops here if any of them is still unread.
@@ -96,9 +98,13 @@ fn is_note_or_rest(s: &Symbol) -> bool {
 /// staff, where every system on the page with one has as many staves and ends
 /// with it (its only one), gets its last two staves joined the same way. (The
 /// piano stopped at bar 15 and another part began: the Ave verum, 16 Dec 2026.)
-/// A system that has a grand staff is left alone: it may really differ. Read
-/// without a bass clef below, the two are split again (split_false_grand_staffs).
-fn join_missed_pairs(mut rows: Vec<Row>) -> Vec<Row> {
+/// A system that has a grand staff is left alone: it may really differ. Only
+/// where barlines run through the gap between the two, and not through the one
+/// above: a piano's do, voices' stop at each staff (an unaccompanied chorus of as
+/// many staves as a duet and its piano had its tenor and bass made the piano) or
+/// run through them all. Read without a bass clef below, the two are split again
+/// (split_false_grand_staffs).
+fn join_missed_pairs(mut rows: Vec<Row>, reader: &dyn Reader) -> Vec<Row> {
     let found: Vec<Vec<bool>> = rows.iter().map(kinds).collect();
     let mut braced: Vec<Vec<bool>> = Vec::new();
     for (i, k) in found.iter().enumerate() {
@@ -122,7 +128,14 @@ fn join_missed_pairs(mut rows: Vec<Row>) -> Vec<Row> {
         if n != shape.len() + 1 || kinds(row).contains(&true) {
             continue;
         }
-        if let Ok(both) = merge_staffs(&row.staffs[n - 2].0, &row.staffs[n - 1].0) {
+        let (upper, lower) = (&row.staffs[n - 2].0, &row.staffs[n - 1].0);
+        // (joined, only the stretch they share is read)
+        let shared = upper.max_x.min(lower.max_x) - upper.min_x.max(lower.min_x);
+        let alike = shared >= 0.9 * (upper.max_x - upper.min_x).max(lower.max_x - lower.min_x);
+        if !alike || reader.barlines_through(upper, lower) < 2 || (n > 2 && reader.barlines_through(&row.staffs[n - 3].0, upper) >= 2) {
+            continue;
+        }
+        if let Ok(both) = merge_staffs(upper, lower) {
             row.staffs.truncate(n - 2);
             row.staffs.push((both, true));
         }
@@ -325,13 +338,12 @@ fn parse_staffs(rows: Vec<Row>, reader: &mut dyn Reader) -> Result<Vec<Vec<Symbo
 /// before reading the whole score.
 /// Also the parts it would give the page, in order: whether each is a grand staff.
 pub fn layout_systems(rows: Vec<Row>, user_ranges: &[(f64, f64)], reader: &dyn Reader) -> (Vec<Row>, Vec<bool>) {
-    let rows = join_missed_pairs(rows);
     let (rows, runs) = if !user_ranges.is_empty() {
-        let rows = user_systems(rows, user_ranges, reader);
+        let rows = join_missed_pairs(user_systems(rows, user_ranges, reader), reader);
         let runs = runs_of_alike_rows(rows.clone());
         (rows, runs)
     } else {
-        let rows = join_split_rows(rows);
+        let rows = join_split_rows(join_missed_pairs(rows, reader));
         let runs = layout_runs(rows.clone());
         (rows, runs)
     };
@@ -382,10 +394,17 @@ fn run_keys(row: &Row) -> Vec<(bool, usize)> {
 /// _parse_staffs_by_layout: read runs of alike systems, giving a part that's
 /// missing from a run empty bars there.
 pub fn parse_staffs_by_layout(rows: Vec<Row>, user_ranges: &[(f64, f64)], reader: &mut dyn Reader) -> Result<Vec<Vec<Symbol>>, Stop> {
-    let rows = split_false_grand_staffs(join_missed_pairs(rows), reader)?;
+    // The user's systems first: their boundaries hold, and show the page's shape.
+    let rows = if user_ranges.is_empty() {
+        rows
+    } else {
+        let rows = split_false_grand_staffs(rows, reader)?;
+        reader.decides()?;
+        user_systems(rows, user_ranges, reader)
+    };
+    let rows = split_false_grand_staffs(join_missed_pairs(rows, reader), reader)?;
     reader.decides()?;
     let (rows, runs) = if !user_ranges.is_empty() {
-        let rows = user_systems(rows, user_ranges, reader);
         let runs = runs_of_alike_rows(rows.clone());
         (rows, runs)
     } else {
