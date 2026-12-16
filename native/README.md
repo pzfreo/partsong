@@ -44,6 +44,9 @@ Rust's Android targets; JAVA_HOME, ANDROID_HOME and NDK_HOME set.
 The APK is unsigned: `zipalign -f -p 4`, then `apksigner sign` with a debug
 keystore, then `adb install -r` (or copy it to the phone and open it).
 
+On a GPU with 16-bit numbers the encoder and the staff finder run in those
+(`app/web/*16.*`, made by `gpu16/make.py`: run it again when a model changes).
+
 Android's own differences, handled in the app: the models are assets in the
 APK (read through Tauri's fs plugin); a page's PNG arrives as JSON; and
 `dist/older-webview.js` adds what pdf.js 6 needs to an older WebView (the

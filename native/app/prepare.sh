@@ -72,6 +72,9 @@ onnx, coreml = (json.load(open(f"src-tauri/{f}"))["bundle"]["resources"] for f i
 for which in ["segnet", "encoder"]:
     a, b = (next(k for k, v in r.items() if v.startswith(f"models/{which}.")).rstrip("/").rsplit(".", 1)[0] for r in [onnx, coreml])
     assert a == b, f"tauri.ios.conf.json has {b}, tauri.conf.json {a}: name the new one there, and run native/coreml/convert.sh"
+    # (and what gpu-worker.js makes its 16-bit models with)
+    c = json.load(open(f"web/{which}16.json"))["model"]
+    assert a.rsplit("/", 1)[1] + ".onnx" == c, f"web/{which}16.json is for {c}, tauri.conf.json has {a}: run native/gpu16/make.py"
 PY
 # And reading goes on while the app is out of sight: a service the app starts
 # for as long as it reads (android/ReadingService.kt; src/lib.rs, keep_reading).

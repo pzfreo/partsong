@@ -337,7 +337,7 @@ async function startGpuEncoder() {
     gpuWork.handOver += t.all;
   }));
   if (worthIt) await invoke("reader_gpu", { ready: true });
-  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}${encoder.fetched ? "" : " (model in pieces)"}, ready in ${Math.round(performance.now() - t0)} ms, a staff alone ${encoder.alone.join(", ")} ms${against}${worthIt ? "" : ": the processor reads the staves"}`;
+  const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}${encoder.fetched ? "" : " (model in pieces)"}, ready in ${Math.round(performance.now() - t0)} ms, ${encoder.bits}, a staff alone ${encoder.alone.join(", ")} ms${against}${worthIt ? "" : ": the processor reads the staves"}`;
   gpuWork.said = said + "; the staff finder not ready yet";
   const t1 = performance.now();
   const segnet = await second;
@@ -349,7 +349,7 @@ async function startGpuEncoder() {
     gpuWork.segmentAll += t.all;
   }));
   await invoke("reader_gpu", { ready: true, segnet: true });
-  return `${said}; the staff finder in ${Math.round(performance.now() - t1)} ms more`;
+  return `${said}; the staff finder in ${Math.round(performance.now() - t1)} ms more, ${segnet.bits}`;
 }
 // The app is told when the page is out of sight: a webview may stop its GPU
 // there, and the app's own models read on.

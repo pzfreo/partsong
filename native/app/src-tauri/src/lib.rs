@@ -474,7 +474,21 @@ fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], co
 /// A staff's image to its context on the page's GPU.
 fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
     let bytes = ask_page(app, &GPU, "reader-encode", image, 1)?;
+    if bytes.len() == CONTEXT_VALUES * 2 {
+        // (a GPU that works in 16-bit numbers; anything past them would be read as wrong music)
+        return bytes.chunks_exact(2).map(|v| Some(wide(u16::from_le_bytes([v[0], v[1]]))).filter(|v| v.is_finite())).collect();
+    }
     (bytes.len() == CONTEXT_VALUES * 4).then(|| bytes.chunks_exact(4).map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]])).collect())
+}
+
+/// A 16-bit number as a 32-bit one.
+fn wide(half: u16) -> f32 {
+    let (sign, power, part) = ((half as u32 >> 15) << 31, half as u32 >> 10 & 31, half as u32 & 1023);
+    match power {
+        0 => f32::from_bits(sign | (part as f32 * 2f32.powi(-24)).to_bits()),
+        31 => f32::from_bits(sign | 0x7f80_0000 | part << 13),
+        _ => f32::from_bits(sign | (power + 112) << 23 | part << 13),
+    }
 }
 
 /// Some tiles (their inputs, one after another) to their class maps on the page's GPU.
@@ -1301,6 +1315,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wide() {
+        for (half, v) in [(0, 0.0), (0x8000, -0.0), (1, 2f32.powi(-24)), (0x83ff, -1023.0 * 2f32.powi(-24)), (0x0400, 2f32.powi(-14)), (0x3c00, 1.0), (0xc100, -2.5), (0x3555, 0.33325195), (0x7bff, 65504.0), (0x7c00, f32::INFINITY), (0xfc00, f32::NEG_INFINITY)] {
+            assert_eq!(super::wide(half).to_bits(), v.to_bits(), "{half:#x}");
+        }
+        assert!(super::wide(0x7e00).is_nan());
+    }
+
     use super::rgba;
 
     fn photo(name: &str) -> Option<Vec<u8>> {

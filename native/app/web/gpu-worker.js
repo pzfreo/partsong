@@ -28,13 +28,85 @@ async function model(name, url) {
   }
 }
 // (the GPU or nothing: onnxruntime's own processor fallback is slower than the app's models)
-const session = (bytes) => ort.InferenceSession.create(bytes, { executionProviders: [provider], graphOptimizationLevel: "all" });
+const session = (bytes, more) => ort.InferenceSession.create(bytes, { executionProviders: [provider], graphOptimizationLevel: "all", ...more });
+
+// The test picture: where there is ink (native/gpu16/make.py draws the same).
+function picture(w, h, ink, paper) {
+  const out = new Float32Array(w * h).fill(paper);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const top = 82 + (((x >> 6) * 5) % 9) * 8;
+      const line = y >= 90 && y < 156 && (y - 90) % 16 < 2;
+      const head = x % 64 >= 20 && x % 64 < 38 && y >= top && y < top + 14;
+      const stem = x % 64 >= 36 && x % 64 < 38 && y >= top - 45 && y < top;
+      if (line || head || stem) out[y * w + x] = ink;
+    }
+  }
+  return out;
+}
+const testStaff = () => picture(STAFF[3], STAFF[2], -3, 1.19);
+function testTiles() {
+  const tile = picture(WIN, WIN, 20, 255);
+  const tiles = new Float32Array(8 * 3 * tile.length);
+  for (let i = 0; i < 24; i++) tiles.set(tile, i * tile.length);
+  return tiles;
+}
+
+// A model on the GPU: in 16-bit numbers where the GPU has them (a third less
+// time on a Mali phone), its weights made here from the 32-bit model's
+// (native/gpu16). Only if it then answers the test picture as the 32-bit model
+// does: a GPU that gets 16-bit sums wrong would read wrong notes and say nothing.
+const bits = {}; // name -> "16-bit", or "32-bit" and why
+async function onGpu(name, bytes, right) {
+  let small;
+  try {
+    if (provider !== "webgpu") throw new Error("a test");
+    if (!(await navigator.gpu.requestAdapter())?.features.has("shader-f16")) throw new Error("the GPU has no 16-bit");
+    if (!self.Float16Array) throw new Error("an older webview");
+    const file = async (ending) => {
+      const res = await fetch(new URL(`${name}16.${ending}`, import.meta.url));
+      if (!res.ok) throw new Error(`${name}16.${ending}: ${res.status}`);
+      return res;
+    };
+    const how = await (await file("json")).json();
+    if (how.bytes !== bytes.length) throw new Error("made from another model");
+    const weights = new Uint8Array(how.size);
+    for (const [from, count, to] of how.weights) new Float16Array(weights.buffer, to, count).set(new Float32Array(bytes.slice(from, from + count * 4).buffer));
+    small = await session(new Uint8Array(await (await file("onnx")).arrayBuffer()), { externalData: [{ path: "weights", data: weights }] });
+    const off = await right(small, how);
+    if (off) throw new Error(off);
+    bits[name] = "16-bit";
+    return small;
+  } catch (e) {
+    await small?.release().catch(() => {});
+    bits[name] = `32-bit (${String(e.message).slice(0, 80)})`;
+    return session(bytes);
+  }
+}
+// Whether the encoder's and the staff finder's answers are the known ones: "" or what's wrong.
+async function encoderRight(s, how) {
+  const { data } = await run(s, testStaff(), STAFF);
+  const got = new Float16Array(data.buffer, data.byteOffset, data.length);
+  if (got.length !== CONTEXT_VALUES) return "an answer of another size";
+  let wrong = 0;
+  let all = 0;
+  how.known.forEach((v, i) => ((wrong += (got[i * how.every] - v) ** 2), (all += v * v)));
+  const off = Math.sqrt(wrong / all); // (1% on a Mac's GPU)
+  return off < 0.04 ? "" : `16-bit answers ${(100 * off).toFixed(1)}% off`; // (NaN too)
+}
+async function segnetRight(s, how) {
+  const { data } = await run(s, testTiles(), [8, 3, WIN, WIN]);
+  if (data.length !== 8 * WIN * WIN) return "an answer of another size";
+  let wrong = 0;
+  for (let i = 0; i < how.known.length; i++) wrong += data[i * how.every] !== +how.known[i];
+  return wrong <= how.known.length / 100 ? "" : `${wrong} of ${how.known.length} 16-bit answers wrong`;
+}
 async function run(s, values, dims) {
   const out = (await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", values, dims) }, [s.outputNames[0]]))[s.outputNames[0]];
   return { dims: out.dims, data: out.location === "cpu" || !out.location ? out.data : await out.getData() };
 }
 
-// A staff's image to its context.
+// A staff's image to its context (in 16-bit numbers where the GPU's are).
 async function encode(values) {
   const { dims, data } = await run(sessions.encoder, values, STAFF);
   if (data.length !== CONTEXT_VALUES) throw new Error(`unexpected encoder output ${dims}`);
@@ -44,8 +116,10 @@ async function encode(values) {
 // (first on a tie, as numpy and the site's reader).
 async function segment(values, count) {
   const { dims, data } = await run(sessions.segnet, values, [count, 3, WIN, WIN]);
-  const classes = dims[1];
   const plane = WIN * WIN;
+  // (the 16-bit model has worked the classes out itself)
+  if (dims.length === 3 && data.length === count * plane) return Uint8Array.from(data);
+  const classes = dims[1];
   if (data.length !== count * classes * plane) throw new Error(`unexpected staff finder output ${dims}`);
   const maps = new Uint8Array(count * plane);
   for (let k = 0; k < count; k++) {
@@ -70,22 +144,22 @@ async function start({ pretend, urls }) {
     ort.env.wasm.wasmPaths = ORT_URL;
     ort.env.wasm.numThreads = 1;
     const m = await model("encoder", urls.encoder);
-    sessions.encoder = await session(m.bytes);
-    // What a staff takes with nothing else going on (a blank one; the first sets the GPU up), for the log.
+    sessions.encoder = await onGpu("encoder", m.bytes, encoderRight);
+    // What a staff takes with nothing else going on (the first sets the GPU up), for the log.
     const alone = [];
     for (let i = 0; i < (pretend ? 1 : 3); i++) {
       const t = performance.now();
-      await encode(new Float32Array(STAFF[2] * STAFF[3]));
+      await encode(testStaff());
       alone.push(Math.round(performance.now() - t));
     }
-    postMessage({ type: "ready", which: "encoder", alone, fetched: m.fetched });
+    postMessage({ type: "ready", which: "encoder", alone, fetched: m.fetched, bits: bits.encoder });
   } catch (e) {
     return postMessage({ type: "failed", which: "encoder", why: e.message });
   }
   try {
-    sessions.segnet = await session((await model("segnet", urls.segnet)).bytes);
-    if (!pretend) await segment(new Float32Array(8 * 3 * WIN * WIN), 8); // (sets the GPU up)
-    postMessage({ type: "ready", which: "segnet" });
+    sessions.segnet = await onGpu("segnet", (await model("segnet", urls.segnet)).bytes, segnetRight);
+    if (!pretend) await segment(testTiles(), 8); // (sets the GPU up)
+    postMessage({ type: "ready", which: "segnet", bits: bits.segnet });
   } catch (e) {
     postMessage({ type: "failed", which: "segnet", why: e.message });
   }
