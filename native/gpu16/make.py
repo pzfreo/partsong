@@ -51,15 +51,35 @@ def make(name, dims, ink, paper, every, classes):
     else:
         known = [round(float(v), 4) for v in answer.flatten()[::every]]
 
+    # Weights too small for 16-bit numbers to hold well (the staff finder's first,
+    # which meet a picture's 0 to 255; a GPU may take the smallest for nothing):
+    # made larger, and what they meet smaller by as much.
+    scale = {}
+    for n in list(g.node):
+        w = next((t for t in g.initializer if n.op_type == "Conv" and t.name == n.input[1]), None)
+        if w and np.abs(numpy_helper.to_array(w)).max() < 0.01:
+            scale[w.name] = 256
+            g.initializer.append(numpy_helper.from_array(np.float32(1 / 256), f"{w.name}.less"))
+            g.node.insert(list(g.node).index(n), helper.make_node("Mul", [n.input[0], f"{w.name}.less"], [f"{w.name}.met"]))
+            n.input[0] = f"{w.name}.met"
+            print(name, w.name, "times 256")
+
     weights, at, seen = [], 0, 0
     for t in g.initializer:
         if t.data_type != T.FLOAT:
             continue
-        raw = t.raw_data
+        raw, times = t.raw_data, scale.get(t.name, 1)
         assert raw and len(raw) == 4 * int(np.prod(t.dims or [1])), t.name
-        assert np.abs(np.frombuffer(raw, np.float32)).max() < 65504, t.name
+        v = np.abs(np.frombuffer(raw, np.float32)) * times
+        assert v.max() < 65504, t.name
+        tiny = ((v > 0) & (v < 2**-14)).mean()
+        if tiny > 0.1:
+            print(f"{name} {t.name}: {tiny:.0%} of its weights are below 16-bit's normal numbers, largest {v.max():.4g}")
+        if t.name.endswith(".less"):
+            t.CopyFrom(numpy_helper.from_array(np.float16(1 / 256), t.name))
+            continue
         seen = data.find(raw, seen) if data.find(raw, seen) >= 0 else data.index(raw)
-        weights.append([seen, len(raw) // 4, at])
+        weights.append([seen, len(raw) // 4, at] + [times] * (times != 1))
         t.ClearField("raw_data")
         t.data_type, t.data_location = T.FLOAT16, T.EXTERNAL
         for k, v in [("location", "weights"), ("offset", at), ("length", len(raw) // 2)]:
@@ -87,4 +107,4 @@ def make(name, dims, ink, paper, every, classes):
 
 
 make("encoder", (1, 1, 256, 1280), -3.0, 1.19, 641, False)
-make("segnet", (1, 3, 320, 320), 20.0, 255.0, 97, True)
+make("segnet", (1, 3, 320, 320), 20.0, 255.0, 7, True)

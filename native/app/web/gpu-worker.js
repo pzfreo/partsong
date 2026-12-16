@@ -57,6 +57,8 @@ function testTiles() {
 // (native/gpu16). Only if it then answers the test picture as the 32-bit model
 // does: a GPU that gets 16-bit sums wrong would read wrong notes and say nothing.
 const bits = {}; // name -> "16-bit", or "32-bit" and why
+// (onnxruntime's messages begin with where in its own source they come from)
+const why = (e) => String(e?.message ?? e).replace(/^.*ERROR_MESSAGE:\s*(\/\S+\s*)?/s, "");
 async function onGpu(name, bytes, right) {
   let small;
   try {
@@ -71,7 +73,11 @@ async function onGpu(name, bytes, right) {
     const how = await (await file("json")).json();
     if (how.bytes !== bytes.length) throw new Error("made from another model");
     const weights = new Uint8Array(how.size);
-    for (const [from, count, to] of how.weights) new Float16Array(weights.buffer, to, count).set(new Float32Array(bytes.slice(from, from + count * 4).buffer));
+    for (const [from, count, to, times] of how.weights) {
+      const wide = new Float32Array(bytes.slice(from, from + count * 4).buffer);
+      if (times) for (let i = 0; i < count; i++) wide[i] *= times;
+      new Float16Array(weights.buffer, to, count).set(wide);
+    }
     small = await session(new Uint8Array(await (await file("onnx")).arrayBuffer()), { externalData: [{ path: "weights", data: weights }] });
     const off = await right(small, how);
     if (off) throw new Error(off);
@@ -79,7 +85,7 @@ async function onGpu(name, bytes, right) {
     return small;
   } catch (e) {
     await small?.release().catch(() => {});
-    bits[name] = `32-bit (${String(e.message).slice(0, 80)})`;
+    bits[name] = `32-bit (${why(e).slice(0, 80)})`;
     return session(bytes);
   }
 }
@@ -97,9 +103,15 @@ async function encoderRight(s, how) {
 async function segnetRight(s, how) {
   const { data } = await run(s, testTiles(), [8, 3, WIN, WIN]);
   if (data.length !== 8 * WIN * WIN) return "an answer of another size";
-  let wrong = 0;
-  for (let i = 0; i < how.known.length; i++) wrong += data[i * how.every] !== +how.known[i];
-  return wrong <= how.known.length / 100 ? "" : `${wrong} of ${how.known.length} 16-bit answers wrong`;
+  // (each of the eight tiles by itself; a Mac's GPU has 4 wrong, and one that
+  // missed every notehead would have 140)
+  let worst = 0;
+  for (let k = 0; k < 8; k++) {
+    let wrong = 0;
+    for (let i = 0; i < how.known.length; i++) wrong += data[k * WIN * WIN + i * how.every] !== +how.known[i];
+    worst = Math.max(worst, wrong);
+  }
+  return worst <= how.known.length / 300 ? "" : `${worst} of ${how.known.length} 16-bit answers wrong`;
 }
 async function run(s, values, dims) {
   const out = (await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", values, dims) }, [s.outputNames[0]]))[s.outputNames[0]];
@@ -154,30 +166,35 @@ async function start({ pretend, urls }) {
     }
     postMessage({ type: "ready", which: "encoder", alone, fetched: m.fetched, bits: bits.encoder });
   } catch (e) {
-    return postMessage({ type: "failed", which: "encoder", why: e.message });
+    return postMessage({ type: "failed", which: "encoder", why: why(e) });
   }
   try {
     sessions.segnet = await onGpu("segnet", (await model("segnet", urls.segnet)).bytes, segnetRight);
     if (!pretend) await segment(testTiles(), 8); // (sets the GPU up)
     postMessage({ type: "ready", which: "segnet", bits: bits.segnet });
   } catch (e) {
-    postMessage({ type: "failed", which: "segnet", why: e.message });
+    postMessage({ type: "failed", which: "segnet", why: why(e) });
   }
 }
 
 // One thing at a time, in the order asked.
+// After one that failed (a GPU that was lost) the rest are answered at once:
+// the app's own models do them, and another run might never end.
 let last = Promise.resolve();
+const broken = {}; // "encode" or "segment" -> why
 onmessage = ({ data }) => {
   if (data.type === "model") return supplied.get(data.name)?.(data.bytes);
   last = last.then(async () => {
     if (data.type === "start") return start(data);
+    if (broken[data.type]) return postMessage({ type: "done", id: data.id, why: broken[data.type] });
     try {
       const t = performance.now();
       const values = new Float32Array(data.values);
       const bytes = data.type === "encode" ? await encode(values) : await segment(values, data.count);
       postMessage({ type: "done", id: data.id, bytes: bytes.buffer, ms: performance.now() - t }, [bytes.buffer]);
     } catch (e) {
-      postMessage({ type: "done", id: data.id, why: e.message });
+      broken[data.type] = why(e);
+      postMessage({ type: "done", id: data.id, why: broken[data.type] });
     }
   });
 };

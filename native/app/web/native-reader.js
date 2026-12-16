@@ -336,11 +336,12 @@ async function startGpuEncoder() {
     gpuWork.back += t.back;
     gpuWork.handOver += t.all;
   }));
-  if (worthIt) await invoke("reader_gpu", { ready: true });
   const said = `onnxruntime on ${pretend ? "the processor (a test)" : "WebGPU"}${encoder.fetched ? "" : " (model in pieces)"}, ready in ${Math.round(performance.now() - t0)} ms, ${encoder.bits}, a staff alone ${encoder.alone.join(", ")} ms${against}${worthIt ? "" : ": the processor reads the staves"}`;
   gpuWork.said = said + "; the staff finder not ready yet";
   const t1 = performance.now();
   const segnet = await second;
+  // (only now: the worker answers nothing till it has done with the staff finder)
+  if (worthIt) await invoke("reader_gpu", { ready: true });
   if (segnet.type !== "ready") return `${said}; the staff finder failed (${String(segnet.why).slice(0, 60)})`;
   await listen("reader-segment", passing("segment", { ready: false, segnet: true }, (payload, t) => {
     gpuWork.batches++;
