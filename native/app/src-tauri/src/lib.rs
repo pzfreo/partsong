@@ -435,7 +435,7 @@ fn page_hidden(hidden: bool) {
 /// or doesn't answer (one that has gone, or reloaded, never does), and `ready`
 /// is cleared: the app's own model reads on. A page out of sight is given 5 s
 /// (a webview may stop its GPU there), and is asked again once it is back.
-fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], count: usize) -> Option<Vec<u8>> {
+fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: impl FnOnce() -> Vec<u8>, count: usize) -> Option<Vec<u8>> {
     use base64::Engine;
     if !ready.load(Ordering::Relaxed) || HIDDEN_OFF.load(Ordering::Relaxed) {
         return None;
@@ -443,8 +443,7 @@ fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], co
     let id = NEXT_ASKED.fetch_add(1, Ordering::Relaxed);
     let (to, from) = std::sync::mpsc::channel();
     ASKED.lock().unwrap().push((id, to));
-    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let sent = app.emit(event, serde_json::json!({ "id": id, "count": count, "values": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+    let sent = app.emit(event, serde_json::json!({ "id": id, "count": count, "values": base64::engine::general_purpose::STANDARD.encode(values()) }));
     let asked = std::time::Instant::now();
     let mut answer = None; // (Some(None): the page said it failed)
     while sent.is_ok() && answer.is_none() && asked.elapsed().as_secs() < if HIDDEN.load(Ordering::Relaxed) { 5 } else { 30 } {
@@ -473,12 +472,16 @@ fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: &[f32], co
 
 /// A staff's image to its context on the page's GPU.
 fn encode_in_page(app: &AppHandle, image: &[f32]) -> Option<Vec<f32>> {
-    let bytes = ask_page(app, &GPU, "reader-encode", image, 1)?;
+    let bytes = ask_page(app, &GPU, "reader-encode", || image.iter().flat_map(|v| v.to_le_bytes()).collect(), 1)?;
     if bytes.len() == CONTEXT_VALUES * 2 {
         // (a GPU that works in 16-bit numbers; anything past them would be read as wrong music)
         return bytes.chunks_exact(2).map(|v| Some(wide(u16::from_le_bytes([v[0], v[1]]))).filter(|v| v.is_finite())).collect();
     }
     (bytes.len() == CONTEXT_VALUES * 4).then(|| bytes.chunks_exact(4).map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]])).collect())
+}
+
+fn grey(tiles: &[f32]) -> Vec<u8> {
+    tiles.chunks_exact(3 * TILE).flat_map(|t| t[..TILE].iter().map(|v| *v as u8)).collect()
 }
 
 /// A 16-bit number as a 32-bit one.
@@ -492,8 +495,10 @@ fn wide(half: u16) -> f32 {
 }
 
 /// Some tiles (their inputs, one after another) to their class maps on the page's GPU.
+/// Sent as a byte a pixel: a tile is grey, 0 to 255, the same in all three
+/// colours (homr-rs's tile_input; as they are, eight were 13 MB of text, and the GPU waited for them).
 fn segment_in_page(app: &AppHandle, tiles: &[f32], count: usize) -> Option<Vec<u8>> {
-    ask_page(app, &GPU_SEGNET, "reader-segment", tiles, count).filter(|maps| maps.len() == count * TILE)
+    ask_page(app, &GPU_SEGNET, "reader-segment", || grey(tiles), count).filter(|maps| maps.len() == count * TILE)
 }
 
 /// How long the app's own encoder takes over a staff on one core (ms), and how

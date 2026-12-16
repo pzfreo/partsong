@@ -124,6 +124,13 @@ async function encode(values) {
   if (data.length !== CONTEXT_VALUES) throw new Error(`unexpected encoder output ${dims}`);
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
 }
+// Tiles as the app sends them, a byte a pixel (they are grey), as the model takes them.
+function colours(grey, count) {
+  const plane = WIN * WIN;
+  const tiles = new Float32Array(count * 3 * plane);
+  for (let k = 0; k < count; k++) for (let c = 0; c < 3; c++) tiles.set(grey.subarray(k * plane, (k + 1) * plane), (k * 3 + c) * plane);
+  return tiles;
+}
 // A batch of tiles to each tile's class map: the argmax over the classes
 // (first on a tie, as numpy and the site's reader).
 async function segment(values, count) {
@@ -189,8 +196,7 @@ onmessage = ({ data }) => {
     if (broken[data.type]) return postMessage({ type: "done", id: data.id, why: broken[data.type] });
     try {
       const t = performance.now();
-      const values = new Float32Array(data.values);
-      const bytes = data.type === "encode" ? await encode(values) : await segment(values, data.count);
+      const bytes = data.type === "encode" ? await encode(new Float32Array(data.values)) : await segment(colours(new Uint8Array(data.values), data.count), data.count);
       postMessage({ type: "done", id: data.id, bytes: bytes.buffer, ms: performance.now() - t }, [bytes.buffer]);
     } catch (e) {
       broken[data.type] = why(e);
