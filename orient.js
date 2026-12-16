@@ -107,6 +107,13 @@ async function exifOrientation(blob) {
   return 1;
 }
 
+// The most a page is read at (normalise, in app.js): a taller photo is kept at
+// this size. The same music, about 40% smaller to keep (an 8160-high photo: 4.0
+// MB, now 2.4), and the Android app's reader can open it itself. A photo wider
+// than it's tall stays as taken: it may be two pages, cut from its full size
+// (cutPhoto), so that each half has all its detail.
+const MOST = 4200;
+
 const TAG_TURN = { 1: 0, 3: 180, 6: 90, 8: 270 }; // clockwise turn the tag applies
 
 // Makes a phone photo upright. Cameras store the sensor's landscape pixels
@@ -117,7 +124,7 @@ const TAG_TURN = { 1: 0, 3: 180, 6: 90, 8: 270 }; // clockwise turn the tag appl
 // Only a photo shown wider than it's tall: that's how those come out, and a
 // tall one is nearly always right already. The singer is asked to check each
 // page, and can turn it.
-// Returns the original blob if it's already upright.
+// Returns the original blob if it's already upright, and no taller than a page is read at.
 export async function uprightPhoto(blob) {
   const shown = await createImageBitmap(blob, { imageOrientation: "from-image" });
   let sideways = false;
@@ -125,6 +132,11 @@ export async function uprightPhoto(blob) {
     sideways = shown.width > shown.height && isSideways(shown);
   } catch {} // (no memory to look: kept as it is, rather than lost)
   if (!sideways) {
+    if (shown.height > shown.width && shown.height > MOST) {
+      try {
+        return await bitmapToBlob(shown, 0);
+      } catch {} // (no memory for it: as it was taken)
+    }
     shown.close();
     return blob;
   }
@@ -139,9 +151,12 @@ export async function rotateBlob(blob, degrees) {
 
 async function bitmapToBlob(bmp, degrees, type = "image/jpeg") {
   const swap = degrees % 180 !== 0;
-  const canvas = new OffscreenCanvas(swap ? bmp.height : bmp.width, swap ? bmp.width : bmp.height);
+  const [w, h] = swap ? [bmp.height, bmp.width] : [bmp.width, bmp.height];
+  const scale = h > w ? Math.min(1, MOST / h) : 1;
+  const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale));
   const ctx = canvas.getContext("2d");
   ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(canvas.width / w, canvas.height / h);
   ctx.rotate((degrees * Math.PI) / 180);
   ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
   bmp.close();
