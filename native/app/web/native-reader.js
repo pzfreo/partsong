@@ -84,6 +84,20 @@ async function request(data) {
   return RAW_BYTES ? block : { b64: base64(block) };
 }
 
+// A photo larger than a page is read at is made smaller by app.js (normalise)
+// and comes back as a PNG: on Android with the PNG maker below too. The
+// webview's own took a phone about 14 s, twice for each page.
+if (!RAW_BYTES) {
+  const real = OffscreenCanvas.prototype.convertToBlob;
+  OffscreenCanvas.prototype.convertToBlob = async function (options) {
+    const t = performance.now();
+    const quick = (options?.type ?? "image/png") === "image/png" && (await quickPng(this).catch(() => null));
+    const blob = quick || (await real.call(this, options));
+    if (blob.type === "image/png") note(opening.png, t);
+    return blob;
+  };
+}
+
 // What the page's own work on pictures took since the last request (the
 // reader's log says it with each request): decoding and PNG encoding.
 const spent = { decode: 0, encode: 0, answered: performance.now() };
