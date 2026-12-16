@@ -321,7 +321,7 @@ impl Page {
     }
 
     /// For a host that can read several staves at once (a native app's
-    /// threads): the inputs of the staves the layout would ask for next, found
+    /// threads, or a browser's GPU and processor): the inputs of the staves the layout would ask for next, found
     /// by running it with every unread staff empty. Their readings go to
     /// wanted_results, in the same order. Empty: step() needs nothing more that
     /// can be told ahead. The result is the same as reading one staff at a
@@ -382,6 +382,9 @@ thread_local! {
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
     static MSG: RefCell<String> = const { RefCell::new(String::new()) };
     static BUF: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+    /// Reading ahead: the staves page_wanted found, and what's been read on them.
+    static WANTED: RefCell<Vec<(Vec<f32>, (usize, usize))>> = const { RefCell::new(Vec::new()) };
+    static READINGS: RefCell<Vec<(Vec<i32>, Vec<f32>)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn set_msg(s: String) {
@@ -571,6 +574,43 @@ pub extern "C" fn page_step() -> i32 {
             }
         }
     })
+}
+
+/// Page::wanted: how many staves can be read ahead (0: none that can be told).
+/// Each one's input comes from wanted_input, its reading goes to wanted_result,
+/// in order; with the last one's in, the page has them all.
+#[no_mangle]
+pub extern "C" fn page_wanted() -> usize {
+    let inputs = PAGE.with(|p| p.borrow_mut().as_mut().unwrap().wanted());
+    let n = inputs.len();
+    READINGS.with(|r| r.borrow_mut().clear());
+    WANTED.with(|w| *w.borrow_mut() = inputs);
+    n
+}
+
+/// Staff i's input, as page_step leaves one (buf_ptr): its number of values.
+/// Given once: it isn't kept.
+#[no_mangle]
+pub extern "C" fn wanted_input(i: usize) -> usize {
+    let data = WANTED.with(|w| std::mem::take(&mut w.borrow_mut()[i].0));
+    let n = data.len();
+    BUF.with(|b| *b.borrow_mut() = data);
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn wanted_result(tokens: *const i32, n_tokens: usize, attention: *const f32, n_attention: usize) {
+    let t = std::slice::from_raw_parts(tokens, n_tokens).to_vec();
+    let a = std::slice::from_raw_parts(attention, n_attention).to_vec();
+    let all = READINGS.with(|r| {
+        let mut r = r.borrow_mut();
+        r.push((t, a));
+        (r.len() == WANTED.with(|w| w.borrow().len())).then(|| std::mem::take(&mut *r))
+    });
+    if let Some(readings) = all {
+        WANTED.with(|w| w.borrow_mut().clear());
+        PAGE.with(|p| p.borrow_mut().as_mut().unwrap().wanted_results(&readings));
+    }
 }
 
 #[no_mangle]
