@@ -27,10 +27,20 @@ for (const [name, draw] of [["vertical line", (g) => g.fillRect(2000, 0, 6, 3000
 const blobOf = async (bmp) => { const c = new OffscreenCanvas(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); return c.convertToBlob({ type: "image/jpeg" }); };
 const onto = async (bmp, w, h) => { const c = new OffscreenCanvas(w, h); const g = c.getContext("2d"); g.fillStyle = "#777"; g.fillRect(0, 0, w, h); const k = Math.min(w / bmp.width, h / bmp.height); g.drawImage(bmp, 0, 0, bmp.width * k, bmp.height * k); return createImageBitmap(c); };
 const side = await turned(await load("mozart-askew.jpg"));
+// The page on a wide stretch of its own wooden table, the grain up and down: more table than page
+// (its grain outvoted the staves until only patches as bright as the page had a vote).
+const onWood = async (page) => {
+  const table = await load("mozart-askew.jpg"); const h = 2576; const w = Math.round(h * 16 / 9); const strip = 240;
+  const c = new OffscreenCanvas(w, h); const g = c.getContext("2d");
+  for (let x = 0; x < w; x += table.width) for (let y = 0; y < h; y += strip) g.drawImage(table, 0, 2040, table.width, strip, x, y, table.width, strip);
+  const k = 0.8 * h / page.height; g.drawImage(page, (w - page.width * k) / 2, 0.1 * h, page.width * k, page.height * k);
+  return createImageBitmap(c);
+};
 for (const [name, blob, want] of [
   ["upright, tall", await (await fetch("/testdata/mozart-wood-grain.jpg")).blob(), false],
   ["sideways, wide", await blobOf(side), true],
   ["sideways, in a tall photo", await blobOf(await onto(side, 2000, 2600)), false],
+  ["upright, on a wide wooden table", await blobOf(await onWood(await load("huron_0.png"))), false],
   ["upright, in a wide photo", await blobOf(await onto(await load("mozart-askew.jpg"), 3400, 2576)), false],
 ]) {
   const out = await uprightPhoto(blob);

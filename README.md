@@ -208,9 +208,10 @@ Everything runs on the phone. There is no server.
 - **PDF import** (`pdf-pages.js`): "Add images or PDF" renders each page with
   [pdf.js](https://mozilla.github.io/pdf.js/) at ~300 dpi and treats it like a photo.
 - **Photo orientation** (`orient.js`): phones held flat over a page often save
-  it sideways. Sideways pages are detected from the staff lines and turned the
-  way a portrait photo would have been (using the stored pixels' EXIF tag);
-  each thumbnail also has a ↻ button.
+  it sideways. A photo wider than it's tall whose staff lines clearly run up and
+  down is turned the way a portrait photo would have been (using the stored
+  pixels' EXIF tag). A tall photo is never turned. Singers are asked to check
+  each page, and each thumbnail has a ↻ button.
 - **Navigation**: screens and the settings panel are history entries, so the
   phone's back button steps back through the app instead of closing it.
 - **Interrupted reading**: a scan is saved to the library as each page is read.

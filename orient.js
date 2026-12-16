@@ -3,13 +3,17 @@
 // across or lines down, by what's darker than its own paper. (Judged over the
 // whole photo, the grain of a wooden table outweighed the staves, and a page a
 // few degrees askew had no sharp rows: of 292 upright pages 62 were turned onto
-// their side, and the reader found next to no music.)
+// their side, and the reader found next to no music.) Only patches about as
+// bright as the page vote: in a wide photo there can be more table than page.
+// A pale striped cloth can still be taken for staves.
 
 const SAMPLE = 1400; // analysis size, long side
 const PATCH = 64;
 const TILT = 12; // lines may rise or fall this much across a patch (about 11 degrees)
 const FAINT = 0.07; // darker than the paper by less than this is paper
 const LINES = 0.03; // a patch whose profile changes less than this has no lines to vote with
+const PAGE = 0.8; // a patch darker than this much of the brightest ones isn't the page
+const ENOUGH = 8; // patches with lines down, at the least, to call a page sideways
 
 function luminance(bitmap) {
   const scale = Math.min(1, SAMPLE / Math.max(bitmap.width, bitmap.height));
@@ -37,13 +41,14 @@ export function isSideways(bitmap) {
     for (let i = 1; i < size; i++) e += (p[i] - p[i - 1]) ** 2;
     return e;
   };
-  let across = 0;
-  let down = 0;
+  const papers = [];
+  const votes = []; // how bright its paper is, and 1 for lines down, -1 for lines across
   for (let top = 0; top + PATCH <= h; top += PATCH) {
     for (let left = 0; left + PATCH <= w; left += PATCH) {
       const sample = [];
       for (let y = top; y < top + PATCH; y += 4) for (let x = left; x < left + PATCH; x += 4) sample.push(lum[y * w + x]);
       const paper = sample.sort((a, b) => a - b)[Math.floor(sample.length * 0.8)];
+      papers.push(paper);
       if (paper < 40) continue; // nearly black: no paper
       const ink = []; // x, y, how dark
       for (let y = 0; y < PATCH; y++) {
@@ -65,11 +70,15 @@ export function isSideways(bitmap) {
         r = Math.max(r, comb(rows));
         c = Math.max(c, comb(cols));
       }
-      if (r > LINES && r > 1.5 * c) across++;
-      if (c > LINES && c > 1.5 * r) down++;
+      if (r > LINES && r > 1.5 * c) votes.push([paper, -1]);
+      if (c > LINES && c > 1.5 * r) votes.push([paper, 1]);
     }
   }
-  return down + 1 > 1.5 * (across + 1);
+  const bright = papers.sort((a, b) => a - b)[Math.floor(papers.length * 0.95)];
+  const onPage = votes.filter(([paper]) => paper >= PAGE * bright);
+  const down = onPage.filter(([, way]) => way > 0).length;
+  // Clearly: turning a page that was right is worse than leaving one that wasn't.
+  return down >= ENOUGH && down > 2 * (onPage.length - down);
 }
 
 // EXIF orientation tag (1-8) of a JPEG, or 1 if absent.
@@ -111,7 +120,11 @@ const TAG_TURN = { 1: 0, 3: 180, 6: 90, 8: 270 }; // clockwise turn the tag appl
 // Returns the original blob if it's already upright.
 export async function uprightPhoto(blob) {
   const shown = await createImageBitmap(blob, { imageOrientation: "from-image" });
-  if (shown.width <= shown.height || !isSideways(shown)) {
+  let sideways = false;
+  try {
+    sideways = shown.width > shown.height && isSideways(shown);
+  } catch {} // (no memory to look: kept as it is, rather than lost)
+  if (!sideways) {
     shown.close();
     return blob;
   }
