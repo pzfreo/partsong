@@ -96,11 +96,13 @@ if (!RAW_BYTES) {
   const inWorker = async (canvas, options) => {
     const bitmap = await copy(canvas);
     worker ??= new Worker(new URL("picture-worker.js", import.meta.url), { type: "module" });
+    let timer; // (a worker the webview ends may say nothing, and every picture after waits behind this one)
     return new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("the worker didn't answer")), 20000);
       worker.onmessage = ({ data }) => (data.blob ? resolve(data.blob) : reject(new Error(data.error)));
       worker.onerror = (e) => reject(new Error(e.message || "the worker failed"));
       worker.postMessage({ bitmap, options }, [bitmap]);
-    });
+    }).finally(() => clearTimeout(timer));
   };
   OffscreenCanvas.prototype.convertToBlob = async function (options) {
     const t = performance.now();

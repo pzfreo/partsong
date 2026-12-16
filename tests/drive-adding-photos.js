@@ -21,7 +21,11 @@ await until(() => !$("pages").querySelector(".coming")); await sleep(200); r.all
 r.widths = []; for (const img of $("pages").querySelectorAll("img")) { await img.decode(); r.widths.push(img.naturalWidth); }
 add("gallery", new File(["not a picture"], "bad.jpg", { type: "image/jpeg" })); await until(() => !$("pages").querySelector(".coming")); await sleep(200);
 r.afterBad = tiles(); r.said = $("status").textContent;
+// What couldn't be added is still said when a batch behind it is done.
+add("gallery", new File(["not a picture"], "bad2.jpg", { type: "image/jpeg" })); add("camera", a); await until(() => !$("pages").querySelector(".coming") && !$("recognise").disabled); await sleep(200);
+r.stillSaid = $("status").textContent; r.four = tiles().length;
 const is = (x, ...y) => JSON.stringify(x) === JSON.stringify(y);
 r.ok = is(r.atOnce, "Adding page 1…", "Adding page 2…") && r.readWaits && r.another.length === 3 && is(r.firstIn, "page 1", "Adding page 2…", "Adding page 3…")
-  && is(r.all, "page 1", "page 2", "page 3") && r.readReady && is(r.widths, 300, 310, 320) && is(r.afterBad, "page 1", "page 2", "page 3") && /Couldn't add bad.jpg/.test(r.said);
+  && is(r.all, "page 1", "page 2", "page 3") && r.readReady && is(r.widths, 300, 310, 320) && is(r.afterBad, "page 1", "page 2", "page 3") && /Couldn't add bad.jpg/.test(r.said)
+  && /Couldn't add bad2.jpg/.test(r.stillSaid) && !/bad.jpg/.test(r.stillSaid) && r.four === 4;
 window.result = r;

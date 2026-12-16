@@ -1732,7 +1732,8 @@ async function addPage(image, from, mine, drawing) {
   $("no-music-send").hidden = true; // the pages have changed
   // One tile more, not the grid again: for a long PDF that built every page's
   // picture again for each page added.
-  $("pages").insertBefore(pageTile(p, scan.pages.length - 1), $("pages").querySelector(".coming"));
+  $("pages").append(pageTile(p, scan.pages.length - 1));
+  showComing();
   return true;
 }
 
@@ -1778,7 +1779,7 @@ async function unreadableReason(file) {
 // saved (and, restarted, carried on with) only the pages added so far.
 async function addFiles(files, from = "photo") {
   const mine = scan;
-  const problems = [];
+  const problems = mine.adding ? mine.problems : (mine.problems = []); // (with those of the photos still being added)
   mine.adding++;
   $("recognise").disabled = true;
   // A place for each photo at once: getting one ready can take seconds, with
@@ -1796,7 +1797,9 @@ async function addFiles(files, from = "photo") {
   let done;
   mine.added = new Promise((r) => (done = r));
   await before;
+  const had = problems.length;
   try {
+    if (mine !== scan) return false;
     for (const f of files) {
       const name = f.name || "file";
       try {
@@ -1833,7 +1836,7 @@ async function addFiles(files, from = "photo") {
       if (mine !== scan) return false; // another scan is open now: the rest aren't its pages
     }
     setPageStatus(problems.join("\n"));
-    return !problems.length;
+    return problems.length === had;
   } finally {
     done();
     come(-coming); // (stopped part-way)
@@ -1949,7 +1952,10 @@ async function normalise(blob, page) {
   const bmp = await createImageBitmap(blob, { imageOrientation: "from-image" });
   const scale = Math.min(1, 4200 / Math.max(bmp.width, bmp.height));
   const canvas = new OffscreenCanvas(Math.round(bmp.width * scale), Math.round(bmp.height * scale));
-  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; // (a transparent picture's page: the reader took it for black)
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   bmp.close();
   if (page) page.mp = Math.max(1, Math.round((canvas.width * canvas.height) / 1e6));
   if (page) page.shape = canvas.width > canvas.height ? "landscape" : "portrait";

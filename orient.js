@@ -110,8 +110,9 @@ async function exifOrientation(blob) {
 // The most a page is read at (normalise, in app.js): a taller photo is kept at
 // this size. The same music, about 40% smaller to keep (an 8160-high photo: 4.0
 // MB, now 2.4), and the Android app's reader can open it itself. A photo wider
-// than it's tall stays as taken: it may be two pages, cut from its full size
-// (cutPhoto), so that each half has all its detail.
+// than it's tall stays as taken, and so does a tall one with its staves on
+// their side: it may be two pages, cut from its full size (cutPhoto), so that
+// each half has all its detail.
 const MOST = 4200;
 
 const TAG_TURN = { 1: 0, 3: 180, 6: 90, 8: 270 }; // clockwise turn the tag applies
@@ -134,7 +135,7 @@ export async function uprightPhoto(blob) {
   if (!sideways) {
     if (shown.height > shown.width && shown.height > MOST) {
       try {
-        return await bitmapToBlob(shown, 0);
+        if (!isSideways(shown)) return await bitmapToBlob(shown, 0, MOST);
       } catch {} // (no memory for it: as it was taken)
     }
     shown.close();
@@ -142,19 +143,22 @@ export async function uprightPhoto(blob) {
   }
   // Turn needed from the displayed image = 90° minus what the tag already did.
   const turn = (360 + 90 - (TAG_TURN[await exifOrientation(blob)] ?? 0)) % 360;
-  return bitmapToBlob(shown, turn === 90 || turn === 270 ? turn : 90);
+  return bitmapToBlob(shown, turn === 90 || turn === 270 ? turn : 90, MOST);
 }
 
 export async function rotateBlob(blob, degrees) {
   return bitmapToBlob(await createImageBitmap(blob, { imageOrientation: "from-image" }), degrees);
 }
 
-async function bitmapToBlob(bmp, degrees, type = "image/jpeg") {
+// most: the tallest it may be.
+async function bitmapToBlob(bmp, degrees, most = Infinity, type = "image/jpeg") {
   const swap = degrees % 180 !== 0;
   const [w, h] = swap ? [bmp.height, bmp.width] : [bmp.width, bmp.height];
-  const scale = h > w ? Math.min(1, MOST / h) : 1;
+  const scale = h > w ? Math.min(1, most / h) : 1;
   const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale));
   const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; // (a JPEG has no transparency: a picture that does came out black)
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(canvas.width / w, canvas.height / h);
   ctx.rotate((degrees * Math.PI) / 180);

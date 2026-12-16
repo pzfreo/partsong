@@ -80,7 +80,7 @@ $("report-close").click(); await sleep(200);
 
 // Adding another page hides the offer (the scan has changed).
 pick($("gallery"));
-await waitFor(() => $("pages").children.length === 2, 10000, "second page");
+await waitFor(() => $("pages").querySelectorAll("li:not(.coming)").length === 2, 10000, "second page");
 r.hiddenAfterChange = $("no-music-send").hidden;
 // Read again (both pages have no music): asked again; No thanks puts it away.
 await read();

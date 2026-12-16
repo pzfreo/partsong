@@ -8,7 +8,7 @@ const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (D
 const $ = (id) => document.getElementById(id);
 const file = async (name, type) => new File([await (await fetch("/testdata/" + name)).blob()], name, { type });
 const add = (files) => { const dt = new DataTransfer(); for (const f of files) dt.items.add(f); $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change")); };
-const tiles = () => document.querySelectorAll("#pages li").length;
+const tiles = () => document.querySelectorAll("#pages li:not(.coming)").length;
 let found = "";
 const log = console.log;
 console.log = (...a) => { if (/Systems \(staves in each\)/.test(a.join(" "))) found = a.join(" "); log(...a); };
