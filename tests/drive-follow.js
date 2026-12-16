@@ -23,6 +23,9 @@ const r = {};
 await waitFor(() => visible(0, "bar"), 10000, "bar 1 highlight");
 r.pages = d.querySelectorAll(".photo-list .page").length;
 r.bar1Highlighted = visible(0, "bar");
+// Along a line each bar's highlight starts where the one before it ends.
+const spans = [1, 2, 3, 4, 5, 6].map((n) => { $("from-bar").value = n; $("from-bar").onchange(); const b = d.querySelector(".photo-list .page .bar"); const x = +b.getAttribute("x"); return [x, x + +b.getAttribute("width")]; });
+r.barsDontOverlap = spans.every(([a, b], i) => b > a && (!i || Math.abs(a - spans[i - 1][1]) < 1));
 $("from-bar").value = 23; $("from-bar").onchange();
 r.from23OnPage2 = visible(1, "bar") && !visible(0, "bar");
 $("tempo").value = 60; $("tempo").oninput();

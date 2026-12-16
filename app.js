@@ -3721,7 +3721,7 @@ function renderFollow() {
 }
 
 function padded(box, view) {
-  const px = view.w * 0.015;
+  const px = box.barlines ? 0 : view.w * 0.015;
   const py = view.h * 0.025;
   return { x: box.x0 - px, y: box.y0 - py, w: box.x1 - box.x0 + 2 * px, h: box.y1 - box.y0 + 2 * py };
 }
