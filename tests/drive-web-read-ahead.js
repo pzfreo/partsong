@@ -1,7 +1,7 @@
-// The website reads staves ahead: the encoder on the GPU takes the next staff
-// while the decoder writes out this one (readAhead in omr-worker.js). The same
-// MusicXML as one staff at a time, with onnxruntime's encoder and the exact one,
-// and the next staff really is ready sooner. Needs a browser with a GPU.
+// The website reads staves ahead: the encoder on the GPU, and the decoder in two
+// threads of its own (readAhead in omr-worker.js, decoder-worker.js). The same
+// MusicXML as one staff at a time. The exact encoder (a test switch) still reads
+// one at a time. Needs a browser with a GPU.
 // Run against http://localhost:8765/index.html.
 const PAGES = ["mozart-missed-brace.jpg", "huron_0.png", "duet-then-choir.png", "mozart-askew.jpg"];
 const reader = async (init) => {
@@ -34,7 +34,7 @@ for (const exact of [false, true]) {
   for (const f of PAGES) {
     const [one, ahead] = got[f];
     const same = !!one.xml && one.xml === ahead.xml && one.staves === ahead.staves;
-    const did = /[1-9]\d* staves read ahead/.test(ahead.time) && !/read ahead/.test(one.time);
+    const did = /[1-9]\d* staves on \d decoder/.test(ahead.time) === !exact && !/decoder thread/.test(one.time);
     ok &&= same && did;
     out[`${exact ? "exact" : "usual"} ${f}`] = { same, did, error: one.error ?? ahead.error, one: one.time, ahead: ahead.time };
   }

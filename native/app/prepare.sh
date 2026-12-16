@@ -13,7 +13,7 @@ cp $SITE/omr/partsong_pdf.wasm dist/omr/ # copyist, for PDFs' drawings: still We
 # (onnxruntime too: the encoder on the webview's GPU, native-reader.js)
 cp -r $SITE/lib/* dist/lib/
 # No service worker (the app's files are in the app), and the reader isn't a worker.
-rm -f dist/sw.js dist/omr-worker.js
+rm -f dist/sw.js dist/omr-worker.js dist/decoder-worker.js
 cp web/* dist/
 # pdf.js's worker starts with what an older WebView lacks.
 PDFJS=dist/lib/pdfjs-dist@6.4.299/build

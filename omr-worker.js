@@ -385,17 +385,20 @@ async function decoderModule() {
       post({ type: "log", msg: `Threaded encoder unavailable (${e.message})` });
     }
   }
+  return oneThread();
+}
+async function oneThread() {
   if (!strictSimd && WebAssembly.validate(RELAXED_SIMD)) {
     try {
       const mod = await compileWasm("omr/partsong_omr_fused.wasm");
       const rs = hooked((await WebAssembly.instantiate(mod, {})).exports);
-      if (rs.decoder_fused_simd_supported() === 1) return { rs, build: "relaxed SIMD" };
+      if (rs.decoder_fused_simd_supported() === 1) return { rs, mod, build: "relaxed SIMD" };
     } catch (e) {
       post({ type: "log", msg: `Relaxed SIMD decoder unavailable (${e.message})` });
     }
   }
   const rs = hooked((await WebAssembly.instantiate(wasmModule, {})).exports);
-  return { rs, build: "SIMD" };
+  return { rs, mod: wasmModule, build: "SIMD" };
 }
 // The exact encoder's thread count: from the app (tuned once on this device).
 let encoderThreads;
@@ -572,59 +575,106 @@ function decode({ rs, model, context, out }, ctx) {
 
 // The exact path: encoder and decoder both in homr-rs, the context never
 // leaving its memory.
-async function encodeDecode(decoder, input) {
-  const { rs, model, encoder, image, out, gpu } = decoder;
+async function encodeDecode({ rs, model, encoder, image, context, out, gpu }, input) {
   const t0 = performance.now();
-  if (gpu) {
-    await gpuEncode(decoder, input);
-    runTimes.encoderMs = (runTimes.encoderMs ?? 0) + performance.now() - t0;
-    return decodeFrom(decoder, t0);
-  }
   if (input.length !== IMAGE_VALUES) throw new Error(`unexpected staff image size ${input.length}`);
   new Float32Array(rs.memory.buffer, image, IMAGE_VALUES).set(input);
-  return steps(rs, out, rs.encoder_decode(encoder, model, image, out, MAX_SEQ_LEN), t0);
+  if (!gpu) return steps(rs, out, rs.encoder_decode(encoder, model, image, out, MAX_SEQ_LEN), t0);
+  const r = await gpu.encode(image, context);
+  if (r.backend !== "gpu") runTimes.gpuFallbacks = (runTimes.gpuFallbacks ?? 0) + 1;
+  runTimes.encoderMs = (runTimes.encoderMs ?? 0) + performance.now() - t0;
+  return steps(rs, out, rs.decoder_run(model, context, out, MAX_SEQ_LEN, 0), t0);
 }
 
-// The staves the page is sure to want, read ahead with the encoder on the GPU:
-// while the decoder writes out one staff on this thread, the GPU is already on
-// the next (they took turns, and the GPU waited: on an Android phone 0.9 s of
-// each staff's 2.3). The same music as one staff at a time (Page::wanted).
-async function readAhead({ rs, mem, copyIn }, decoder, encoder, begin) {
-  const exact = exactEncoder;
-  // Two of each, taken in turn: the next staff's mustn't overwrite this one's.
-  const own = exact && (decoder.ahead ??= [decoder, { ...decoder, image: decoder.rs.decoder_alloc(IMAGE_VALUES * 4), context: decoder.rs.decoder_alloc(CONTEXT_POSITIONS * DECODER_DIM * 4) }]);
-  let waited = 0, staves = 0;
+// The decoder in threads of its own (decoder-worker.js), for a page read with
+// the encoder on the GPU. By itself an Android phone takes 13 ms a step; on this
+// thread, in turn with the GPU's work, it took 28 to 40. Two at once get through
+// 1.6 times what one does (three: twice, for 100 MB more). null where they can't
+// be started: then the decoder runs on this thread, a staff at a time.
+let helpers;
+async function decoders() {
+  if (helpers !== undefined) return helpers;
+  const t0 = performance.now();
+  const started = [];
+  try {
+    const { mod, build } = await oneThread();
+    let memory = 0;
+    for (let i = 0; i < (navigator.hardwareConcurrency >= 6 ? 2 : 1); i++) {
+      const model = (await modelBytes(MODELS[2])).buffer;
+      const w = new Worker("decoder-worker.js", { type: "module" }); // (asked at once: an error before that would stop the read)
+      started.push(w);
+      memory += (await asked(w, { module: mod, model, contextBytes: CONTEXT_POSITIONS * DECODER_DIM * 4, maxSteps: MAX_SEQ_LEN }, [model])).memory;
+    }
+    post({ type: "log", msg: `Loaded ${MODELS[2]} in ${started.length} decoder thread(s) (${build}, ${Math.round(memory / 1048576)} MB) in ${Math.round(performance.now() - t0)} ms` });
+    return (helpers = started);
+  } catch (e) {
+    noDecoders(started, e);
+    return null;
+  }
+}
+function noDecoders(started, e) {
+  started.forEach((w) => w.terminate());
+  helpers = null;
+  post({ type: "log", msg: `Decoder threads unavailable (${e.message}); one staff at a time` });
+}
+const asked = (w, msg, transfer) => new Promise((resolve, reject) => {
+  w.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
+  w.onerror = (e) => { e.preventDefault(); reject(new Error(e.message || "a decoder thread stopped")); };
+  w.postMessage(msg, transfer);
+});
+async function decodeOn(w, context) {
+  const data = context.data.slice(); // (onnxruntime's own memory isn't given away)
+  const r = await asked(w, { context: data }, [data.buffer]);
+  return symbols(r.steps, 0, r.n, r.ms);
+}
+
+// The staves the page is sure to want, read ahead (Page::wanted): the encoder
+// takes them in turn on the GPU, each decoder the next one ready. The same
+// music as one staff at a time.
+async function readAhead({ rs, mem, copyIn }, encoder, threads, begin) {
+  const t0 = performance.now();
+  let staves = 0;
   for (let n; (n = rs.page_wanted()) > 0; ) {
-    const start = (i) => {
-      const size = rs.wanted_input(i); // (first: the memory can move)
-      const input = new Float32Array(mem(), rs.buf_ptr(), size).slice();
-      const encoded = exact ? gpuEncode(own[i % 2], input) : encode(encoder, input);
-      encoded.catch(() => {}); // (said when its turn comes)
-      return encoded;
+    const results = [];
+    let taken = 0, failed = false;
+    let turn = Promise.resolve(); // the encoder takes one staff at a time
+    const take = () => {
+      if (taken >= n || failed) return null;
+      const i = taken++;
+      const encoded = turn.then(() => {
+        const size = rs.wanted_input(i); // (first: the memory can move)
+        return encode(encoder, new Float32Array(mem(), rs.buf_ptr(), size).slice());
+      });
+      turn = encoded.catch(() => {});
+      return { i, encoded };
     };
-    let next = start(0);
-    try {
-      for (let i = 0; i < n; i++) {
-        const t = performance.now();
-        const context = await next;
-        waited += performance.now() - t;
-        next = i + 1 < n ? start(i + 1) : null;
-        // The browser sends the GPU its work only between tasks, and the decoder holds this thread.
-        if (next) await new Promise((r) => setTimeout(r));
-        begin();
-        const r = exact ? decodeFrom(own[i % 2], performance.now()) : decode(decoder, context);
-        const tp = copyIn(r.tokens);
-        const ap = copyIn(r.attention);
-        rs.wanted_result(tp, r.tokens.length, ap, r.attention.length);
-        rs.dealloc(tp, r.tokens.byteLength);
-        rs.dealloc(ap, r.attention.byteLength);
-        staves++;
+    const done = await Promise.allSettled(threads.map(async (w) => {
+      try {
+        for (let staff = take(); staff; ) {
+          const context = await staff.encoded;
+          const next = take(); // on the GPU while this one is written out
+          begin();
+          results[staff.i] = await decodeOn(w, context);
+          staff = next;
+        }
+      } catch (e) {
+        failed = true;
+        throw e;
       }
-    } finally {
-      await next?.catch(() => {}); // after a failure too: the encoder takes one staff at a time
+    }));
+    await turn;
+    const bad = done.find((d) => d.reason);
+    if (bad) throw bad.reason;
+    for (const r of results) {
+      const tp = copyIn(r.tokens);
+      const ap = copyIn(r.attention);
+      rs.wanted_result(tp, r.tokens.length, ap, r.attention.length);
+      rs.dealloc(tp, r.tokens.byteLength);
+      rs.dealloc(ap, r.attention.byteLength);
+      staves++;
     }
   }
-  runTimes.ahead = { staves, waited };
+  runTimes.ahead = { staves, ms: performance.now() - t0, threads: threads.length };
 }
 
 // A staff's picture through onnxruntime's encoder.
@@ -634,19 +684,10 @@ async function encode(encoder, input) {
   return context.location === "cpu" || !context.location ? context : new ort.Tensor("float32", await context.getData(), context.dims);
 }
 
-const decodeFrom = ({ rs, model, context, out }, t0) => steps(rs, out, rs.decoder_run(model, context, out, MAX_SEQ_LEN, 0), t0);
-
-// ... and through homr-rs's on the GPU, into its context.
-async function gpuEncode({ rs, image, context, gpu }, input) {
-  if (input.length !== IMAGE_VALUES) throw new Error(`unexpected staff image size ${input.length}`);
-  new Float32Array(rs.memory.buffer, image, IMAGE_VALUES).set(input);
-  const r = await gpu.encode(image, context);
-  if (r.backend !== "gpu") runTimes.gpuFallbacks = (runTimes.gpuFallbacks ?? 0) + 1;
-}
-
-function steps(rs, out, n, t0) {
+const steps = (rs, out, n, t0) => symbols(rs.memory.buffer, out, n, performance.now() - t0);
+function symbols(buffer, at, n, ms) {
   if (!n) throw new Error("the music reader's decoder failed");
-  const words = new DataView(rs.memory.buffer, out, n * 32);
+  const words = new DataView(buffer, at, n * 32);
   if (words.getUint32((n - 1) * 32, true) === EOS_TOKEN) n--;
   const tokens = new Int32Array(n * 6);
   const attention = new Float32Array(n * 2);
@@ -656,7 +697,7 @@ function steps(rs, out, n, t0) {
   }
   const t = (runTimes.decoder ??= { calls: 0, ms: 0 });
   t.calls += n + 1;
-  t.ms += performance.now() - t0;
+  t.ms += ms;
   return { tokens, attention };
 }
 
@@ -916,8 +957,12 @@ async function recognise(page, systemsJson, packed, drawing) {
     sessions[id] = null;
     await Promise.resolve().then(() => old.release()).catch(() => {}); // a failed release mustn't fail the read
   }
-  const decoder = await rustDecoder();
   const encoder = exactEncoder ? null : await session(MODELS[1]);
+  // The decoder in its own threads where the GPU has the encoder (as ever
+  // elsewhere). Not on an iPhone or iPad, nor in low memory: there's a second
+  // copy of the decoder, and the pictures of the staves to come.
+  let threads = !exactEncoder && onGpu.has(encoder) && !IOS && !smallerPages && !oneByOne && (navigator.deviceMemory ?? 8) >= 4 ? await decoders() : null;
+  let decoder = threads ? null : await rustDecoder();
   const opened = await openPage(page, systemsJson, packed, drawing);
   const { rs, mem, copyIn, message } = opened;
 
@@ -926,9 +971,20 @@ async function recognise(page, systemsJson, packed, drawing) {
     if (staff === 0) post({ type: "log", msg: "Found the staffs" });
     post({ type: "log", msg: `Running TrOmr inference on staff image ${staff++}` });
   };
-  // Only where the GPU would otherwise wait. Not on an iPhone or iPad, nor in
-  // low memory: the pictures of the staves to come take about 20 MB more.
-  if (!IOS && !smallerPages && !oneByOne && (exactEncoder ? decoder.gpu : onGpu.has(encoder))) await readAhead(opened, decoder, encoder, begin);
+  // A decoder thread gone wrong: the page carries on without them.
+  const alone = async (e) => {
+    noDecoders(threads, e);
+    threads = null;
+    decoder = await rustDecoder();
+  };
+  if (threads) {
+    try {
+      await readAhead(opened, encoder, threads, begin);
+    } catch (e) {
+      staff = 0; // (nothing read ahead was kept)
+      await alone(e);
+    }
+  }
   for (;;) {
     const state = rs.page_step();
     if (state === 0) {
@@ -943,7 +999,11 @@ async function recognise(page, systemsJson, packed, drawing) {
     const input = new Float32Array(mem(), rs.buf_ptr(), h * w).slice();
     let r;
     if (exactEncoder) r = await encodeDecode(decoder, input);
-    else r = decode(decoder, await encode(encoder, input));
+    else {
+      const context = await encode(encoder, input);
+      if (threads) r = await decodeOn(threads[0], context).catch(alone); // one that couldn't be told ahead
+      r ??= decode(decoder, context);
+    }
     const tp = copyIn(r.tokens);
     const ap = copyIn(r.attention);
     rs.staff_result(tp, r.tokens.length, ap, r.attention.length);
@@ -1029,9 +1089,10 @@ self.onmessage = async ({ data }) => {
       if (runTimes.decoder) parts.push(`${exactEncoder ? exactLabel : "decoder"} ${Math.round(runTimes.decoder.ms)} ms/${runTimes.decoder.calls} calls`);
       if (runTimes.encoderMs) parts.push(`of which GPU encoder ${Math.round(runTimes.encoderMs)} ms`);
       if (runTimes.gpuFallbacks) parts.push(`${runTimes.gpuFallbacks} staffs on the CPU encoder after GPU checks`);
-      // (Read ahead, the encoder's own time overlaps the decoder's: the wait is what it cost.)
-      if (runTimes.ahead) parts.push(`${runTimes.ahead.staves} staves read ahead, waited ${Math.round(runTimes.ahead.waited)} ms for the GPU`);
-      const inModels = runTimes.ahead ? runTimes.ahead.waited + (runTimes[sessionIds.get(MODELS[0])]?.ms ?? 0) + (runTimes.decoder?.ms ?? 0) : runTimes.reduce((sum, t) => sum + (t?.ms ?? 0), 0) + (runTimes.decoder?.ms ?? 0);
+      const ahead = runTimes.ahead;
+      if (ahead) parts.push(`${ahead.staves} staves on ${ahead.threads} decoder thread(s) in ${Math.round(ahead.ms)} ms`);
+      // (Read ahead, the encoder and the decoders overlap: what it took is what they took together.)
+      const inModels = ahead ? ahead.ms + (runTimes[sessionIds.get(MODELS[0])]?.ms ?? 0) : runTimes.reduce((sum, t) => sum + (t?.ms ?? 0), 0) + (runTimes.decoder?.ms ?? 0);
       post({ type: "log", msg: `Page in ${ms} ms: ${parts.join(", ")}; reader ${Math.round(ms - inModels)} ms` });
       post({ type: "result", id: data.id, xml, ms });
     }

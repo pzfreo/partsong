@@ -20,6 +20,7 @@ const SHELL_FILES = [
   "audio.js",
   "styles.css",
   "omr-worker.js",
+  "decoder-worker.js",
   "omr/partsong_omr.wasm",
   "omr/partsong_omr_fused.wasm",
   "omr/partsong_omr_threads.wasm",
