@@ -64,6 +64,27 @@ if [ "$(uname)" = Darwin ]; then
     [ -f "$f" ] && sed -i '' -e 's/iOS: 15\.0/iOS: 16.4/' -e 's/IPHONEOS_DEPLOYMENT_TARGET = 15\.0;/IPHONEOS_DEPLOYMENT_TARGET = 16.4;/' "$f"
   done
 fi
+# iPhone: the privacy manifest the App Store asks for, at the top of the app (a
+# tauri resource would go in assets/, where Apple doesn't look).
+if [ -d src-tauri/gen/apple/partsong-native_iOS ]; then
+  cp src-tauri/PrivacyInfo.xcprivacy src-tauri/gen/apple/partsong-native_iOS/
+  python3 - src-tauri/gen/apple/partsong-native.xcodeproj/project.pbxproj <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+if "PrivacyInfo.xcprivacy" not in s:
+    ref, build, name = "50415254534F4E4750524956", "50415254534F4E4742554C44", "PrivacyInfo.xcprivacy"
+    def after(pattern, line):
+        global s
+        s, n = re.subn(pattern, lambda m: m.group(0) + line, s)
+        assert n == 1, f"{p}: {n} of {pattern}"
+    after(r"/\* Begin PBXBuildFile section \*/\n", f"\t\t{build} /* {name} in Resources */ = {{isa = PBXBuildFile; fileRef = {ref} /* {name} */; }};\n")
+    after(r"/\* Begin PBXFileReference section \*/\n", f'\t\t{ref} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = text.xml; name = {name}; path = "partsong-native_iOS/{name}"; sourceTree = "<group>"; }};\n')
+    after(r"\n\t+\w{24} /\* LaunchScreen\.storyboard \*/,\n", f"\t\t\t\t{ref} /* {name} */,\n")
+    after(r"\n\t+\w{24} /\* LaunchScreen\.storyboard in Resources \*/,\n", f"\t\t\t\t{build} /* {name} in Resources */,\n")
+    open(p, "w").write(s)
+PY
+fi
 # iPhone: its Core ML models are made from the same ONNX ones (native/coreml): an
 # encoder from before a change of models would read wrong notes, and say nothing.
 python3 - <<'PY'
