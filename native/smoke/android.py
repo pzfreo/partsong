@@ -71,7 +71,7 @@ try:
     adb("shell", "am", "start", "-n", "app.partsong/.MainActivity")
     shown = f"v{NAME}" if NAME.isdigit() else NAME  # (a release, built from main, is shown as the site's is: v477)
     try:
-        find(rf"^{re.escape(shown)}$", 60)  # (the header's version: this build, not an older one left installed)
+        find(rf"^{re.escape(shown)}( · Android app)?$", 60)  # (the header's version: this build, not an older one left installed)
     except SystemExit:
         raise SystemExit(f"android: FAILED (the app doesn't show {shown}: not build {NAME}, or it didn't start)")
     tap(r"^Try a sample$")

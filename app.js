@@ -83,6 +83,8 @@ const SHOWN_VERSION = shownVersion(VERSION);
 const deviceKind = /iPhone|iPod/.test(ua) ? "iPhone" : iDevice ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Macintosh/.test(ua) ? "Mac" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "other";
 // Counts by device carry the version too, to see whether a fix worked.
 const deviceTag = `${deviceKind} ${SHOWN_VERSION}`;
+// Shown with the version: the site, or which app.
+const VERSION_AND_PLACE = `${SHOWN_VERSION} · ${NATIVE ? `${deviceKind} app` : "web"}`;
 
 // where: the file and line it was thrown from, for uncaught errors ("app.js:2848").
 // detail: the error's kind, for one with no stack (Safari's DOMExceptions,
@@ -245,7 +247,7 @@ window.addEventListener("popstate", (e) => {
 // ---------- bug reports (emailed to bugs@partsong.app) ----------
 
 const REPORT_TO = "bugs@partsong.app";
-$("header-version").textContent = SHOWN_VERSION;
+$("header-version").textContent = VERSION_AND_PLACE;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const duration = (secs) => (secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`);
@@ -253,7 +255,7 @@ const duration = (secs) => (secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} 
 function diagnostics() {
   const screen = ["home", "scan", "practice"].find((s) => !$(s).hidden) || "?";
   const lines = [
-    `Partsong ${SHOWN_VERSION} · ${location.host}`,
+    `Partsong ${VERSION_AND_PLACE} · ${location.host}`,
     `Device: ${navigator.userAgent}`,
     `Screen: ${innerWidth}×${innerHeight} @${devicePixelRatio}x` +
       (navigator.deviceMemory ? ` · ${navigator.deviceMemory} GB RAM` : "") +
@@ -352,7 +354,7 @@ $("report").onclick = (e) => {
 // About: version, privacy, licence (AGPL: the source link is the offer of
 // source to network users) and third-party credits.
 function openAbout() {
-  $("about-version").textContent = SHOWN_VERSION;
+  $("about-version").textContent = VERSION_AND_PLACE;
   $("about").hidden = false;
   history.pushState({ ...history.state, about: true }, "");
 }
