@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 // The reader's first page fails as Safari's does when WebAssembly runs out of memory.
 const inits = [];
 let failures = 0;
+let said = "RuntimeError: Unreachable code should not be executed (evaluating 'rs.page_step()')";
 let panics = 0; // a panic in the reader: it traps as "unreachable" too, but isn't memory
 const Real = Worker;
 window.Worker = class extends Real {
@@ -20,7 +21,7 @@ window.Worker = class extends Real {
     if (m?.type === "init") inits.push(`exact ${m.exact}, noGpu ${m.noGpu}`);
     if (m?.type === "recognise" && failures > 0) {
       failures--;
-      setTimeout(() => this.onmessage({ data: { type: "error", id: m.id, msg: "RuntimeError: Unreachable code should not be executed (evaluating 'rs.page_step()')" } }));
+      setTimeout(() => this.onmessage({ data: { type: "error", id: m.id, msg: said } }));
       return;
     }
     if (m?.type === "recognise" && panics > 0) {
@@ -62,6 +63,7 @@ await waitFor(() => !$("scan").hidden && $("pages").children.length === 0, 10000
 addPage();
 await waitFor(() => !$("recognise").disabled, 20000, "page added 1");
 failures = 1;
+const safari = said; said = "Can't create a session. failed to allocate a buffer of size 52861122."; // onnxruntime's, on a 2 GB Android
 $("recognise").click();
 await waitFor(() => { if (!$("systems-check").hidden && !$("check-done").hidden) $("check-done").click(); return !$("practice").hidden; }, 300000, "practice");
 r.once = {
@@ -71,6 +73,7 @@ r.once = {
 };
 
 // Out of memory twice: the second time, already in low memory, a plain message.
+said = safari;
 events.length = 0; inits.length = 0; statuses.length = 0;
 $("back").click(); await sleep(500);
 $("new-scan").click();

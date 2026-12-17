@@ -2059,8 +2059,11 @@ $("recognise").onclick = () => {
 // The reader's errors for a page with no music (homr-rs: "No staffs found",
 // "No noteheads or clefs found"; earlier "No noteheads found").
 const NO_MUSIC = /No (staffs|noteheads|noteheads or clefs) found\s*$/;
-// The reader (WebAssembly) running out of memory, as each browser says it.
-const OUT_OF_MEMORY = /out of memory|unreachable/i;
+// The reader (WebAssembly) running out of memory, as each browser says it, and
+// onnxruntime with no room for a model ("Can't create a session. failed to
+// allocate a buffer of size 52861122.": a 2 GB Android, three times on one score;
+// or "std::bad_alloc").
+const OUT_OF_MEMORY = /out of memory|unreachable|failed to allocate a buffer|bad_alloc/i;
 
 // ---------- two phases: the systems on every page, then the staves ----------
 // Finding each page's systems is quick; reading every staff is the slow part.
