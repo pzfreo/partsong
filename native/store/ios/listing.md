@@ -43,7 +43,7 @@ The first version of Partsong for iPhone and iPad.
 - Privacy policy URL: https://partsong.app/privacy.html
 - Copyright: 2026 Betwixt Limited
 - Encryption: the app says it uses only exempt encryption (Info.plist), so there's nothing to upload
-- Screenshots: `iphone/` (1320x2868) and `ipad/` (2064x2752), in number order
+- Screenshots: `iphone-6.3/` (1206x2622: App Store Connect now asks for 6.1"/6.3" iPhones, made from `iphone/` 1320x2868) and `ipad/` (2064x2752), in number order, without alpha
 
 ## App privacy
 As `native/app/src-tauri/PrivacyInfo.xcprivacy` and https://partsong.app/privacy.html. None of it is used for tracking.
