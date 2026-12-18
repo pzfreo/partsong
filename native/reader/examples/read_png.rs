@@ -15,7 +15,7 @@ fn main() {
         fs::read(f.unwrap()).unwrap()
     };
     let t = std::time::Instant::now();
-    let mut reader = Reader::new(&model("segnet_308"), &model("encoder_pytorch_model_617"), &model("decoder_pytorch_model_617"), threads).unwrap();
+    let mut reader = Reader::new(&model("segnet_308"), &model("encoder_pytorch_model_617"), &model("decoder_pytorch_model_617"), &model("staff_pieces_h1"), &model("staff_relations_pdmx2"), threads).unwrap();
     reader.read_ahead = std::env::var_os("ONE_BY_ONE").is_none();
     println!("models loaded in {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
     for path in &args[3..] {

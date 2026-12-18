@@ -268,7 +268,7 @@ pub fn systems(d: &Drawing, ink: &dyn Fn(i64, i64) -> bool, to: &dyn Fn(f64, f64
     while i < order.len() {
         let s = &d.staves[order[i]];
         if out.is_empty() || i == 0 || d.staves[order[i - 1]].system != s.system {
-            out.push(MultiStaff { staffs: vec![], grand: vec![] });
+            out.push(MultiStaff { staffs: vec![], grand: vec![], certain: false });
         }
         let next = order.get(i + 1).map(|&k| &d.staves[k]).filter(|n| n.system == s.system);
         let m = out.last_mut().unwrap();

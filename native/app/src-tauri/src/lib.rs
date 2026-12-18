@@ -67,7 +67,7 @@ fn reader(app: &AppHandle) -> Result<&'static Reader, String> {
                 .ok()
                 .and_then(|t| t.parse().ok())
                 .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
-            let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, threads)?;
+            let mut reader = Reader::new(&model("segnet")?, &model("encoder")?, &model("decoder")?, &model("pieces")?, &model("relations")?, threads)?;
             let app = app.clone();
             let page = app.clone();
             #[cfg(target_os = "ios")]

@@ -222,10 +222,10 @@ fn erf_cpu(v: f32) -> f32 {
   }
   return bitcast<f32>(bitcast<u32>(result) | (bitcast<u32>(v)&0x80000000u));
 }
+// As 617's encoder graph (onnxruntime runs it unfused): x * ((erf(x / sqrt 2) + 1) * 0.5).
 fn gelu_cpu(x: f32) -> f32 {
-  let half = times(0.5,x);
-  let z = times(x,bitcast<f32>(0x3f3504f3u));
+  let z = divide(x,bitcast<f32>(0x3fb504f3u));
   let e = plus(erf_cpu(z),1.0);
-  return times(half,e);
+  return times(x,times(e,0.5));
 }
 `;

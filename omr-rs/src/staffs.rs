@@ -1,13 +1,16 @@
-//! homr's page analysis (homr_rs::page::analyse_page), with one Partsong rule
-//! between finding the staffs and pairing them into systems.
+//! homr's page analysis (homr_rs::page::analyse_page, then repair_systems, as homr
+//! 1.0's main does), with one Partsong rule between finding the staffs and
+//! grouping them into systems with homr's staff relation models.
 
-use homr_rs::braces::{multi_staffs, MultiStaff};
+use homr_rs::braces::MultiStaff;
 use homr_rs::geom::{RBox, NO_FRAGMENT};
 use homr_rs::page::PageMasks;
+use homr_rs::relations::{group_staffs_steps, PageLayers, RelationModels};
 use homr_rs::staff::{detect_staff, Fragments, Staff, StaffPoint};
 use homr_rs::symbols::{page_symbols, Masks};
+use homr_rs::systems::repair_systems;
 
-pub fn analyse_page(m: &PageMasks) -> Result<Vec<MultiStaff>, String> {
+pub fn analyse_page(m: &PageMasks, models: &RelationModels) -> Result<Vec<MultiStaff>, String> {
     let s = page_symbols(&Masks { h: m.h, w: m.w, notehead: m.notehead, staff: m.staff, clefs_keys: m.clefs_keys, stem_rests: m.stem_rests })?;
     let boxes: Vec<RBox> = s.fragments.iter().enumerate().map(|(i, f)| f.to_rbox(i)).collect();
     let contours: Vec<Vec<[i32; 2]>> = s.fragments.iter().map(|f| f.contour.clone()).collect();
@@ -17,7 +20,8 @@ pub fn analyse_page(m: &PageMasks) -> Result<Vec<MultiStaff>, String> {
     if staffs.is_empty() {
         return Err("No staffs found".into());
     }
-    multi_staffs(&extend_to_clefs(staffs, &clefs), m.symbols, m.staff, m.h, m.w)
+    let page = PageLayers { h: m.h, w: m.w, preprocessed: m.preprocessed, staff: m.staff, symbols: m.symbols, stems_rest: m.stem_rests, clefs_keys: m.clefs_keys };
+    repair_systems(group_staffs_steps(&page, extend_to_clefs(staffs, &clefs), models)?.systems)
 }
 
 /// A staff whose lines fade out before its clef (a faint photocopy) starts

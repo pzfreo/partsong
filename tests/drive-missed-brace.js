@@ -1,11 +1,12 @@
 // A piano's brace seen on some of a page's systems and missed on another: every
-// system still gets four voices and one piano (join_missed_pairs in
-// omr-rs/src/layout.rs). A phone photo of Mozart's Ave verum, page 1: the piano
+// system still gets four voices and one piano (homr 1.0's staff relation models;
+// before v562, join_missed_pairs in omr-rs/src/layout.rs). A phone photo of Mozart's Ave verum, page 1: the piano
 // stopped at bar 15 and a sixth part began (16 Dec 2026). The finding of the
 // systems, then the page read: the piano has notes in all 23 bars.
 // And a page where the same rule would be wrong (engraved for this): a duet with
 // piano, then an unaccompanied choir of as many staves. The tenor and bass stay
-// two parts: no barline runs between them.
+// two parts: no barline runs between them (homr's models take them for a piano;
+// split_unjoined_grand_staffs splits them).
 // Run against http://localhost:8765/index.html.
 // Two solos and their piano, then soprano, alto, tenor and bass (the wrong rule gave [1,1,2]).
 const DUET = "4,4 parts [1,1,2,1,1]";

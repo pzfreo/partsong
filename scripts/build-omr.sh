@@ -32,9 +32,6 @@ done
 # homr-rs's host side of the worker pool, from the same revision.
 homr=$(dirname "$(cargo metadata --format-version 1 | python3 -c 'import json,sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"]=="homr-rs"))')")
 cp "$homr/tools/encoder_pool.mjs" "$homr/tools/encoder_worker.mjs" "$homr/tools/encoder_gpu.mjs" "$homr/tools/encoder_gpu_math.mjs" "$homr/tools/encoder_gpu_kernels.mjs" ../omr/
-# Partsong's own change to the pool (a thread that fails to start fails the
-# pool, not the page): stops the build if it no longer applies.
-patch -s ../omr/encoder_pool.mjs < ../scripts/encoder_pool.patch
 # copyist's reading of a PDF's drawing (pdf-drawing.js), from pdf-rs.
 (cd ../pdf-rs && RUSTFLAGS="-C target-feature=+simd128 $REMAP" cargo +$STABLE build --release --target wasm32-unknown-unknown)
 cp ../pdf-rs/target/wasm32-unknown-unknown/release/partsong_pdf.wasm ../omr/partsong_pdf.wasm

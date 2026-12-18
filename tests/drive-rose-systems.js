@@ -1,21 +1,22 @@
 // The systems found on the "Of a Rose" photos (testdata/rose-photos/p01-p11.jpg)
-// stay as v211 found them: staves per system, and the parts they give. A
-// change to how staves are grouped (e.g. homr's repair_systems, tried and
-// dropped) must not split these pages differently. Page 2's grouping is wrong
-// in v211 too (it should be 6,6); fixing it means updating EXPECTED here.
+// with homr 1.0's staff relation models (v562): staves per system, and the parts
+// they give. Every page is two systems of four voices and a piano; page 2 also
+// has a one-staff system (as in homr itself), its parts still right. v211 to
+// v561 grouped pages 1, 2, 4, 5, 8, 9, 10 and 11 differently, five of them wrongly.
+// A change to how staves are grouped must not split these pages differently.
 // Run against http://localhost:8765/index.html.
 const EXPECTED = {
-  "p01.jpg": "6,6 parts [2,1,1,1,1,2]",
-  "p02.jpg": "1,1,4,3,1,2,1 parts [1,1,2,1]",
+  "p01.jpg": "6,6 parts [1,1,1,1,2]",
+  "p02.jpg": "6,6,1 parts [1,1,1,1,2]",
   "p03.jpg": "6,6 parts [1,1,1,1,2]",
-  "p04.jpg": "4,2,4,2 parts [2,2,1,1]",
-  "p05.jpg": "6,4,2 parts [1,1,1,1,2]",
+  "p04.jpg": "6,6 parts [1,1,1,1,2]",
+  "p05.jpg": "6,6 parts [1,1,1,1,2]",
   "p06.jpg": "6,6 parts [1,1,1,1,2]",
   "p07.jpg": "6,6 parts [1,1,1,1,2]",
-  "p08.jpg": "4,2,4,2 parts [1,1,1,1,2]",
-  "p09.jpg": "6,6 parts [2,1,1,2]",
-  "p10.jpg": "6,6 parts [1,1,1,1,2,2]",
-  "p11.jpg": "4,2,6 parts [1,1,2,2]"
+  "p08.jpg": "6,6 parts [1,1,1,1,2]",
+  "p09.jpg": "6,6 parts [1,1,1,1,2]",
+  "p10.jpg": "6,6 parts [1,1,1,1,2]",
+  "p11.jpg": "6,6 parts [1,1,1,1,2]"
 };
 const w = new Worker("/omr-worker.js", { type: "module" });
 let id = 0; const waiting = new Map();

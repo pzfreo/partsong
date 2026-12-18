@@ -19,6 +19,7 @@ pub mod staffs;
 use homr_rs::braces::MultiStaff;
 use homr_rs::musicxml::{generate_xml_with, XmlOptions};
 use homr_rs::page::PageMasks;
+use homr_rs::relations::RelationModels;
 use staffs::analyse_page;
 use homr_rs::preprocess::{autocrop, bgr_to_gray, clahe, masks, merge_tiles, postprocess, resize_image, tile_input, tile_origins, Bgr, WIN};
 use homr_rs::score::{symbol_center, PageMapping};
@@ -80,7 +81,7 @@ impl Reader for Page {
         if let Some(s) = self.read.get(&k) {
             return Ok(s.clone());
         }
-        let asked: Asked = (k, regions.centers.iter().map(|c| (c.0.to_bits(), c.1.to_bits())).collect(), grand);
+        let asked: Asked = (k, regions.extents.iter().flat_map(|c| [(c.0.to_bits(), c.1.to_bits()), (c.2.to_bits(), c.3.to_bits())]).collect(), grand);
         // read ahead, asked for in the same way: as if read now
         if let Some(s) = self.ahead.remove(&asked) {
             self.read.insert(k, s.clone());
@@ -162,14 +163,6 @@ impl Reader for Page {
         }
         found
     }
-    /// A dry run that has noted unread staves goes no further: what the layout
-    /// decides from them would be decided from nothing.
-    fn decides(&mut self) -> Result<(), Stop> {
-        match &self.gather {
-            Some(g) if !g.is_empty() => Err(Stop::Need),
-            _ => Ok(()),
-        }
-    }
 }
 
 /// runner.py's build_image_position patch: the voice homr's model gave the
@@ -250,16 +243,15 @@ impl Page {
         tile_input(&self.gray, y, x)
     }
 
-    /// The segmentation (each tile's class map) to the page's staffs.
-    pub fn segment(&mut self, classes: &[Vec<u8>]) -> Result<(), String> {
+    /// The segmentation (each tile's class map) to the page's staffs, grouped
+    /// into systems by homr's staff relation models.
+    pub fn segment(&mut self, classes: &[Vec<u8>], models: &RelationModels) -> Result<(), String> {
         let (h, w) = (self.gray.h, self.gray.w);
         let merged = merge_tiles(classes, h, w);
         let m = postprocess(masks(&merged, h, w), &mut self.gray);
         self.mapping = Some(PageMapping { cropped: self.cropped, preprocessed: (h, w), crop: (self.crop.0 as f64, self.crop.1 as f64) });
-        let pm = PageMasks { h, w, notehead: &m.notehead, symbols: &m.symbols, staff: &m.staff, clefs_keys: &m.clefs_keys, stem_rests: &m.stems_rest };
-        // Not homr's repair_systems: Partsong's own layout rules group the
-        // systems (repair_systems split Of a Rose's pages 2, 4, 8 and 10 wrongly).
-        self.multi = analyse_page(&pm)?;
+        let pm = PageMasks { h, w, preprocessed: &self.gray.data, notehead: &m.notehead, symbols: &m.symbols, staff: &m.staff, clefs_keys: &m.clefs_keys, stem_rests: &m.stems_rest };
+        self.multi = analyse_page(&pm, models)?;
         Ok(())
     }
 
@@ -385,6 +377,27 @@ thread_local! {
     /// Reading ahead: the staves page_wanted found, and what's been read on them.
     static WANTED: RefCell<Vec<(Vec<f32>, (usize, usize))>> = const { RefCell::new(Vec::new()) };
     static READINGS: RefCell<Vec<(Vec<i32>, Vec<f32>)>> = const { RefCell::new(Vec::new()) };
+    /// homr's staff relation models (relations_load), kept for every page.
+    static RELATIONS: RefCell<Option<RelationModels>> = const { RefCell::new(None) };
+}
+
+/// homr's two staff relation models (staff_pieces, staff_relations), each as
+/// ONNX bytes from alloc (let go here), once before the first page_segment.
+/// 0: loaded; -1: not (why in msg).
+#[no_mangle]
+pub unsafe extern "C" fn relations_load(pieces: *mut u8, n_pieces: usize, relations: *mut u8, n_relations: usize) -> i32 {
+    let pieces = Vec::from_raw_parts(pieces, n_pieces, n_pieces);
+    let relations = Vec::from_raw_parts(relations, n_relations, n_relations);
+    match RelationModels::from_onnx(&pieces, &relations) {
+        Ok(models) => {
+            RELATIONS.with(|r| *r.borrow_mut() = Some(models));
+            0
+        }
+        Err(e) => {
+            set_msg(e);
+            -1
+        }
+    }
 }
 
 fn set_msg(s: String) {
@@ -523,7 +536,11 @@ pub unsafe extern "C" fn page_segment(classes: *const u8) -> i32 {
         let page = p.as_mut().unwrap();
         let all = std::slice::from_raw_parts(classes, page.tiles() * WIN * WIN);
         let maps: Vec<Vec<u8>> = all.chunks_exact(WIN * WIN).map(|c| c.to_vec()).collect();
-        match page.segment(&maps) {
+        let done = RELATIONS.with(|r| match r.borrow().as_ref() {
+            Some(models) => page.segment(&maps, models),
+            None => Err("homr's staff relation models aren't loaded".into()),
+        });
+        match done {
             Ok(()) => 0,
             Err(e) => {
                 set_msg(e);

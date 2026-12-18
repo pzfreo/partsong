@@ -5,6 +5,7 @@
 use homr_rs::decoder::Decoder;
 use homr_rs::encoder::Encoder;
 use homr_rs::preprocess::{Bgr, WIN};
+use homr_rs::relations::RelationModels;
 use homr_rs::segnet::Segnet;
 use partsong_omr::drawn::Drawing;
 use partsong_omr::Page;
@@ -19,6 +20,8 @@ const EOS_TOKEN: usize = 2;
 
 pub struct Reader {
     segnet: Segnet,
+    /// homr's staff relation models, which group the staffs into systems
+    relations: RelationModels,
     encoder: Encoder,
     decoder: Decoder,
     pub threads: usize,
@@ -156,9 +159,11 @@ fn stopped() -> Failed {
 
 impl Reader {
     /// From the three models' .onnx bytes (segnet, encoder, decoder).
-    pub fn new(segnet: &[u8], encoder: &[u8], decoder: &[u8], threads: usize) -> Result<Reader, String> {
+    /// pieces, relations: homr's staff_pieces and staff_relations models.
+    pub fn new(segnet: &[u8], encoder: &[u8], decoder: &[u8], pieces: &[u8], relations: &[u8], threads: usize) -> Result<Reader, String> {
         Ok(Reader {
             segnet: Segnet::from_onnx(segnet)?,
+            relations: RelationModels::from_onnx(pieces, relations)?,
             encoder: Encoder::from_onnx(encoder)?,
             decoder: Decoder::from_onnx(decoder)?,
             threads: threads.max(1),
@@ -208,7 +213,7 @@ impl Reader {
         let saw = seen(&maps);
         log(format!("Seen on the page: staff lines {:.1}%, noteheads {:.1}%", saw.staff, saw.heads));
         let tiles: Vec<Vec<u8>> = maps.chunks_exact(WIN * WIN).map(|c| c.to_vec()).collect();
-        page.segment(&tiles).map_err(|e| Failed::new(e, Some(saw)))?;
+        page.segment(&tiles, &self.relations).map_err(|e| Failed::new(e, Some(saw)))?;
         Ok(Opened { page, classes: Some(Classes { maps, width }), seen: Some(saw), times })
     }
 

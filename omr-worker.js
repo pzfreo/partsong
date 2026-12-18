@@ -10,10 +10,13 @@ const MODELS = [
   "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.onnx",
   "encoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.onnx",
   "decoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.onnx",
+  // homr's staff relation models: which staffs make a system or a grand staff (run in omr-rs)
+  "staff_pieces_h1-165e413e0edb2d8d2486e2bface8f345e6641ec9.onnx",
+  "staff_relations_pdmx2-cc40992a36690003f7ed2bebe197016f19242fa6.onnx",
 ];
 // Uncompressed total, for progress: servers may gzip, so content-length
 // doesn't match the bytes received.
-const MODELS_TOTAL_BYTES = 157496792;
+const MODELS_TOTAL_BYTES = 160448736;
 // The big convolutional models gain from the GPU; the decoder runs in homr-rs.
 const GPU_MODELS = new Set([MODELS[0], MODELS[1]]);
 
@@ -64,6 +67,8 @@ const MODEL_SIZES = {
   [MODELS[0]]: 57311361,
   [MODELS[1]]: 52827838,
   [MODELS[2]]: 47357593,
+  [MODELS[3]]: 1378747,
+  [MODELS[4]]: 1573197,
 };
 const modelUrl = (name) => new URL("models/" + name, location.href).href;
 const pieceKey = (name, i) => `${modelUrl(name)}?piece=${i}`;
@@ -810,7 +815,21 @@ let oneByOne = false; // test switch (init): no staves read ahead, to compare
 // drawing: a PDF page's drawing (pdf-drawing.js): its staves are taken from
 // that, without segnet; if it doesn't fit the page, segnet finds them.
 async function openPage(page, systemsJson, packed, drawing) {
-  const rs = (pageReader ??= hooked((await WebAssembly.instantiate(wasmModule, {})).exports));
+  if (!pageReader) {
+    const rs = hooked((await WebAssembly.instantiate(wasmModule, {})).exports);
+    // (where each went, not the arrays: the next alloc may grow the memory and
+    // leave an earlier view detached; the reader takes both over: no dealloc)
+    const at = [];
+    const into = (n) => (at.push([rs.alloc(n), n]), new Uint8Array(rs.memory.buffer, at.at(-1)[0], n));
+    await modelBytes(MODELS[3], false, into);
+    await modelBytes(MODELS[4], false, into);
+    const [[pp, pn], [rp, rn]] = at.slice(-2);
+    if (rs.relations_load(pp, pn, rp, rn) !== 0) {
+      throw new Error(`the music reader couldn't load homr's staff relation models: ${new TextDecoder().decode(new Uint8Array(rs.memory.buffer, rs.msg_ptr(), rs.msg_len()))}`);
+    }
+    pageReader = rs;
+  }
+  const rs = pageReader;
   rs.page_close();
   const mem = () => rs.memory.buffer;
   const copyIn = (typed) => {

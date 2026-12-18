@@ -1,7 +1,7 @@
 //! Partsong's reader natively on one page, its staffs found by segnet and from
 //! the PDF's drawing (drawn.rs), each read with homr's models; writes each
 //! reading's MusicXML and says how long finding the staffs took.
-//!   drawn_check <page.ppm> <drawing.f64 (or -)> <segnet.onnx> <encoder.onnx> <decoder.onnx> <out prefix>
+//!   drawn_check <page.ppm> <drawing.f64 (or -)> <segnet.onnx> <encoder.onnx> <decoder.onnx> <out prefix> <staff_pieces.onnx> <staff_relations.onnx>
 use homr_rs::decoder::Decoder;
 use homr_rs::encoder::Encoder;
 use homr_rs::preprocess::{Bgr, WIN};
@@ -50,7 +50,8 @@ fn main() {
     let mut page = Page::open(read_ppm(&a[1]), vec![], 1.0);
     let classes: Vec<Vec<u8>> = (0..page.tiles()).map(|i| net.classes(&page.tile(i)).unwrap()).collect();
     assert!(classes.iter().all(|c| c.len() == WIN * WIN));
-    let r = page.segment(&classes).map(|_| page);
+    let models = homr_rs::relations::RelationModels::from_onnx(&fs::read(&a[7]).unwrap(), &fs::read(&a[8]).unwrap()).unwrap();
+    let r = page.segment(&classes, &models).map(|_| page);
     runs.push(("segnet", r, t.elapsed().as_millis()));
     }
     if let Some(d) = &drawing {
