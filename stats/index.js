@@ -13,7 +13,9 @@ export default {
     if (url.pathname !== "/") return new Response("Not found", { status: 404, headers: PRIVATE });
     const days = [7, 14, 28].includes(+url.searchParams.get("days")) ? +url.searchParams.get("days") : 7;
     try {
-      const [hits, problems, reports] = await Promise.all([goatHits(env, ctx, days), problemLog(env), problemReports(env, days)]);
+      // GoatCounter failing doesn't hide the reports and the problem log: the page says what it answered.
+      const goatOrNot = goatHits(env, ctx, days).catch((e) => ({ ...period(days), hits: [], failed: e.message }));
+      const [hits, problems, reports] = await Promise.all([goatOrNot, problemLog(env), problemReports(env, days)]);
       return new Response(page(days, hits, problems, reports), { headers: { "Content-Type": "text/html; charset=utf-8", ...PRIVATE } });
     } catch (e) {
       return new Response("Couldn't fetch the stats: " + e.message, { status: 502, headers: PRIVATE });
@@ -43,6 +45,12 @@ async function goat(env, u) {
     const r = await fetch(GOAT + u, { headers: { Authorization: "Bearer " + env.GOATCOUNTER_KEY } });
     if (r.status === 401 || r.status === 403) throw new Error("GoatCounter refused the key");
     why = String(r.status);
+    if (!r.ok) {
+      // What came back, so a failure on Cloudflare's side can be told from GoatCounter's.
+      const body = (await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 120);
+      why += ` from ${r.headers.get("server") || "?"}, ray ${r.headers.get("cf-ray") || "none"}, URL ${(GOAT + u).length} chars${body ? `: ${body}` : ""}`;
+      console.log("GoatCounter", why);
+    }
     if (r.ok) {
       const d = await r.json().catch((e) => { why += ": " + e.message; });
       if (d) return d;
@@ -56,22 +64,39 @@ async function week(env, ctx, start, end, secs) {
   const key = new Request(`https://stats.cache/week/${start}/${end}`);
   const hit = await caches.default.match(key);
   if (hit) return hit.json();
-  const hits = [];
-  const seen = [];
-  for (let page = 0; page < 15; page++) {
-    const d = await goat(env, `stats/hits?start=${start}&end=${end}&limit=100&daily=true${seen.length ? "&exclude_paths=" + seen.join(",") : ""}`);
-    for (const h of d.hits) {
-      seen.push(h.path_id);
-      hits.push({ path: h.path, days: Object.fromEntries(h.stats.map((x) => [x.day, x.daily])) });
-    }
-    if (!d.more || !d.hits.length) break;
-  }
+  const hits = await span(env, start, end);
   ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(hits), { headers: { "Cache-Control": `max-age=${secs}` } })));
   return hits;
 }
 
+// Paging lists the paths already fetched in the URL. Since about 17 Dec 2026 a URL of
+// 9,117 characters gets no answer (520 on Cloudflare, "fetch failed" in Node), so a
+// span whose list grows past MAX_EXCLUDED ids (about 6,100 characters) is fetched as two halves.
+const MAX_EXCLUDED = 600;
+async function span(env, start, end) {
+  const hits = [];
+  const seen = [];
+  for (let page = 0; page < 15; page++) {
+    const days = (Date.parse(end) - Date.parse(start)) / 864e5;
+    if (seen.length > MAX_EXCLUDED && days > 1) {
+      const mid = new Date(Date.parse(start) + Math.floor(days / 2) * 864e5).toISOString().slice(0, 10);
+      return [...(await span(env, start, mid)), ...(await span(env, mid, end))];
+    }
+    const d = await goat(env, `stats/hits?start=${start}&end=${end}&limit=100&daily=true${seen.length ? "&exclude_paths=" + seen.join(",") : ""}`);
+    for (const h of d.hits) {
+      seen.push(h.path_id);
+      // Only the span's own days: GoatCounter returns its end day too (empty, or nearly).
+      hits.push({ path: h.path, days: Object.fromEntries(h.stats.filter((x) => x.day >= start && x.day < end).map((x) => [x.day, x.daily])) });
+    }
+    if (!d.more || !d.hits.length) break;
+  }
+  return hits;
+}
+
+const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const period = (days) => ({ start: day(1 - days), end: day(1) });
+
 async function goatHits(env, ctx, days) {
-  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const byPath = new Map();
   // Today, the period's full days before it, and the same number of days before
   // those (for the comparison in the Coming back and Sharing tiles).
@@ -85,7 +110,7 @@ async function goatHits(env, ctx, days) {
       byPath.set(h.path, row);
     }
   }
-  return { start: day(1 - days), end: day(1), hits: [...byPath.values()] };
+  return { ...period(days), hits: [...byPath.values()] };
 }
 
 async function problemLog(env) {
@@ -112,7 +137,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 // Laid out by four questions: is it growing, does reading work, do people come
 // back, does it spread. Then problems, and the rest folded away under More.
 // Nothing with no counts in the period is shown (a version, a device, a step).
-function page(days, { start, hits: raw }, problems, reports = []) {
+function page(days, { start, hits: raw, failed: goatFailed }, problems, reports = []) {
   // The apps' counts begin "app: " and an app's opening is a visit to /app.
   // Everywhere but the tables by platform, the site and the apps are counted together.
   const merged = new Map();
@@ -404,7 +429,7 @@ function page(days, { start, hits: raw }, problems, reports = []) {
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:1000px;margin:0 auto;padding:16px}
 h1{font-size:20px;margin:4px 0 2px;color:var(--accent)}h2{font-size:16px;margin:28px 0 8px}h3{font-size:14px;margin:16px 0 8px}h3 .u,.tile .u{color:var(--muted);font-weight:400;font-size:13px}
-.sub,.note{color:var(--muted);font-size:13px}nav a{margin-right:12px;color:var(--accent)}nav a.on{font-weight:700;text-decoration:none}
+.sub,.note{color:var(--muted);font-size:13px}.failed{color:var(--bad);border:1px solid var(--bad);border-radius:8px;padding:8px 12px}nav a{margin-right:12px;color:var(--accent)}nav a.on{font-weight:700;text-decoration:none}
 section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}th,td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
 th{font-size:12px;color:var(--muted);font-weight:600}.n{text-align:right;font-variant-numeric:tabular-nums}.nw{white-space:nowrap}
@@ -415,7 +440,7 @@ th .u{font-weight:400}tfoot th{color:var(--text)}tfoot th,tfoot td{border-top:2p
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.tile{border:1px solid var(--border);border-radius:8px;padding:10px}
 .tile .v{font-size:24px;font-weight:700}.tile .l{color:var(--muted);font-size:13px}.tile .was{color:var(--muted);font-size:12px;margin-top:4px;font-variant-numeric:tabular-nums}summary{cursor:pointer;color:var(--accent);margin-top:8px}
 </style></head><body><main>
-<h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · reports and the problem log live · the site and the apps together</div>
+<h1>Partsong stats</h1><div class="sub">${esc(dayList[0])} to ${esc(dayList.at(-1))} (UTC) · GoatCounter, refreshed every ${CACHE_SECS / 60} minutes · reports and the problem log live · the site and the apps together</div>${goatFailed ? `<p class="failed">GoatCounter's counts couldn't be fetched, so the numbers from them are missing. ${esc(goatFailed)}</p>` : ""}
 <nav>${[7, 14, 28].map((n) => `<a href="?days=${n}" class="${n === days ? "on" : ""}">${n} days</a>`).join("")}</nav>
 <h2>How it's going</h2><section>${headline}</section>
 <h2>Day by day</h2><section>${daily}</section>
