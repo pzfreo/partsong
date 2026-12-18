@@ -92,7 +92,8 @@ def encoder(staff):
             add = users[erf.output[0]][0]
             mul = users[add.output[0]][0]
             half = users[mul.output[0]][0]
-            assert (add.op_type, mul.op_type, half.op_type) == ("Add", "Mul", "Mul") and i[0] in mul.input
+            # times x then a half (509), or a half then times x (617)
+            assert (add.op_type, mul.op_type, half.op_type) == ("Add", "Mul", "Mul") and (i[0] in mul.input or i[0] in half.input)
             done |= {s.output[0] for s in (erf, add, mul, half)}
             v[half.output[0]], last[half.output[0]] = mb.gelu(x=v[i[0]], mode="EXACT"), last[i[0]]
         elif n.op_type == "Conv":
@@ -110,10 +111,18 @@ def encoder(staff):
         elif n.op_type == "MatMul":
             assert last[i[0]]
             v[o], last[o] = mb.conv(x=v[i[0]], weight=np.ascontiguousarray(W[i[1]].T)[:, :, None, None], pad_type="valid"), True
+        elif n.op_type == "Gemm":  # 617: the matrix product and its bias in one step
+            assert last[i[0]] and a.get("transA", 0) == 0 and a.get("transB", 0) == 0 and a.get("alpha", 1.0) == 1.0 and a.get("beta", 1.0) == 1.0
+            v[o], last[o] = mb.conv(x=v[i[0]], weight=np.ascontiguousarray(W[i[1]].T)[:, :, None, None], bias=W[i[2]], pad_type="valid"), True
         elif n.op_type in ("Add", "Mul"):
             last[o] = any(last[k] for k in i if k in v)
             made, other = sorted(i, key=lambda k: k not in v)
             v[o] = {"Add": mb.add, "Mul": mb.mul}[n.op_type](x=v[made], y=v[other] if other in v else constant(W[other], last[o]))
+        elif n.op_type == "Reshape" and o != RESULT:
+            # 617 flattens to rows of channels around each matrix product and back:
+            # nothing to do with the channels kept first and the products as 1 x 1 convolutions
+            assert last[i[0]] and int(W[i[1]][-1]) in (-1, 96, 192, 384, 512)
+            v[o], last[o] = v[i[0]], last[i[0]]
         elif n.op_type == "Reshape":
             assert last[i[0]]
             v[o] = mb.transpose(x=mb.reshape(x=v[i[0]], shape=[1, 512, 1280]), perm=[0, 2, 1], name="context")
