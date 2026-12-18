@@ -64,6 +64,7 @@ if [ -n "$AAB" ]; then
 fi
 
 echo "== iPhone (simulator) =="
+sh app/ios-icons.sh # (opaque: App Store Connect refuses the generated ones)
 rm -rf app/src-tauri/gen/apple/build/arm64-sim/Partsong.app
 (cd app/src-tauri && cargo tauri ios build --target aarch64-sim --config "$CODE" 2>&1 | grep -E "^error|error\[|Finished 1" -A2)
 [ -d app/src-tauri/gen/apple/build/arm64-sim/Partsong.app ] || { echo "the iPhone build failed"; exit 1; }
