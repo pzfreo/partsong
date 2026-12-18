@@ -82,6 +82,11 @@ if [ -n "$SITE" ]; then
   [ -d "$T/models" ] || { echo "no test site folder at $T (it keeps the models and libraries; set PARTSONG_TEST_SITE)"; exit 1; }
   # (as .github/workflows/pages.yml assembles the site)
   (cd .. && cp *.html llms.txt *.js styles.css stores.json manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml "$T"/)
+  # the reader, and the models fetch-models.sh names (the folder keeps them; a model that changes is copied in)
+  cp -r ../omr "$T"/
+  for m in $(sed -n '/^MODELS=(/,/^)/p' ../scripts/fetch-models.sh | grep -v '[()]'); do
+    [ -f "$T/models/$m.onnx" ] || cp "../models/$m.onnx" "$T/models/" || { echo "no models/$m.onnx (scripts/fetch-models.sh)"; exit 1; }
+  done
   cp ../manifest.webmanifest "$T"/ && node ../scripts/stores.mjs "$T" # (where to get the apps: nothing until stores.json has a listing)
   node ../scripts/stamp-version.mjs "$T" "$NAME" > /dev/null
   # One Android app there, under this build's number (a new name each time:
