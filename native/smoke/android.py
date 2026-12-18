@@ -76,8 +76,10 @@ try:
         raise SystemExit(f"android: FAILED (the app doesn't show {shown}: not build {NAME}, or it didn't start)")
     tap(r"^Try a sample$")
     tap(r"^Read music$", 60)
-    find(r"lines of music in all", 120)
-    tap(r"^Next: read the notes")
+    # (the check of the systems is shown only when they differ: the sample's don't)
+    words = find(r"lines of music in all|^Share\b", 420)[0]
+    if "lines of music" in words:
+        tap(r"^Next: read the notes")
     find(r"^Share\b", 300)  # the practice screen's tabs
     print("android: read the sample")
     if any(re.search(r"^Which part do you sing", t[0]) for t in screen()):

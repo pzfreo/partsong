@@ -53,7 +53,10 @@ const gaps = () => [...svg.querySelectorAll("line.fix-split, line.fix-gap")].map
 const redLines = () => [...document.querySelectorAll("#check-list svg")].reduce((n, x) => n + x.querySelectorAll("line.fix-split").length + 1, 0);
 r.systemsBefore = [$("check-systems").textContent, redLines()];
 r.gapsBefore = gaps().map((g) => (g.split ? "|" : ".")).join("");
-for (const g of gaps()) if (g.split === inside(g.y)) tap(g.y);
+// (homr 1.0 groups this page right: the test then splits the first system itself, as a singer could, to have a change)
+const todo = gaps().filter((g) => g.split === inside(g.y));
+if (todo.length) for (const g of todo) tap(g.y);
+else { const g = gaps().find((x) => !x.split); r.splitByTest = g.y; tap(g.y); }
 r.gapsAfter = gaps().map((g) => (g.split ? "|" : ".")).join("");
 r.systemsAfter = [$("check-systems").textContent, redLines()];
 await shot(false);
@@ -73,7 +76,7 @@ r.checkedKept = entry.systemsChecked === true;
 r.doubtShown = !$("parts-doubt").hidden;
 r.lines = s.lines.map((l) => l.label);
 r.fixStepHidden = $("doubt-fix-step").hidden;
-r.ok = r.firstShown === 1 && r.keepWhileFinding && !r.keepAfterFinding && r.lockedWhileFinding && /^Finding systems: page 2 of 6/.test(r.waitText) && r.doneText === "Green lines look right?" && r.stopGone && r.staffsReadBeforeCheck === 0 && r.staffsReadWhileChecking === 0 && r.pagesShown.split(" | ").length === 6 && r.page1 === "6,3,4" && r.pagesRead === 6 && r.hints === "0" && r.checkHidden && r.checkedKept && r.fixStepHidden
+r.ok = r.firstShown === 1 && r.keepWhileFinding && !r.keepAfterFinding && r.lockedWhileFinding && /^Finding systems: page 2 of 6/.test(r.waitText) && r.doneText === "Green lines look right?" && r.stopGone && r.staffsReadBeforeCheck === 0 && r.staffsReadWhileChecking === 0 && r.pagesShown.split(" | ").length === 6 && r.page1 === (r.splitByTest ? "1,5,3,4" : "6,3,4") && r.pagesRead === 6 && r.hints === "0" && r.checkHidden && r.checkedKept && r.fixStepHidden
   && r.systemsBefore[0] === `${r.systemsBefore[1]} lines of music in all.` && r.systemsAfter[0] === `${r.systemsAfter[1]} lines of music in all.` && r.systemsAfter[1] !== r.systemsBefore[1]
   && /^\d+ so far\.$/.test(r.systemsWhileFinding);
 window.result = r;

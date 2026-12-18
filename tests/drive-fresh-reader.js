@@ -10,7 +10,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const events = [];
 window.goatcounter = { count: (e) => events.push(e.path) };
 const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch {} await sleep(200); } throw new Error("timeout waiting for " + label + " | " + $("status").textContent); };
-const EXPECT = { notes: "ebc887d3ca41e327", bars: "38", lines: 10 };
+// (what homr 1.0, v571, reads from these photos: the same with or without the check)
+const EXPECT = { notes: "7e259e02928a6cec", bars: "38", lines: 12 };
 const $ = (id) => document.getElementById(id);
 const order = [];
 const log = console.log;
@@ -23,8 +24,8 @@ for (const f of ["cam_0_exif1.jpg", "cam_1_exif1.jpg"]) dt.items.add(new File([a
 $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 60000, "pages added");
 $("recognise").click();
-await waitFor(() => !$("check-done").hidden, 600000, "systems found");
-$("check-done").click();
+await waitFor(() => !$("check-done").hidden || !$("read-step").hidden, 600000, "systems found"); // (shown only when they differ)
+if (!$("check-done").hidden) $("check-done").click();
 await waitFor(() => !$("practice").hidden || /Couldn't/.test($("status").textContent), 900000, "read");
 const lines = [...document.querySelectorAll("#lines .line-name, #lines label")].length;
 // What was read: a digest of the saved pages' MusicXML.

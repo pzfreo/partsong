@@ -1643,7 +1643,7 @@ async function watchReadsOn() {
     if (!$("read-step").hidden) {
       $("read-hint").hidden = on;
       readAway(true);
-    }
+    } else if (findingUnchecked) $("read-hint").hidden = on; // (finding systems, no check open)
     await new Promise((r) => setTimeout(r, 1000));
   }
   iosReadsOn = false;
@@ -2128,12 +2128,31 @@ async function splitPage(s, i, x) {
 }
 const splitNote = (s) => (s.splitNotes?.length ? ` ${s.splitNotes.join(" ")}` : "");
 
+let findingUnchecked = false; // finding systems, with no check open (the keep-open hint is on the reading screen)
 async function checkSystems(s, stopped) {
   let todo = s.pages.map((_, i) => i).filter((i) => !s.pages[i].xml);
-  // Each page is shown to check as soon as its systems are found, so you
-  // check page 1 while the rest are found; Read music waits for the last.
+  // Once the check is open, each page is shown on it as soon as its systems are
+  // found, so you check while the rest are found; Read music waits for the last.
   let check = null;
   let finderRan = false;
+  // Keep it open: said here until the check opens (its bar says it then), as
+  // the check may not open at all.
+  $("read-hint").hidden = readsOnHidden();
+  findingUnchecked = true;
+  // The check opens only once a page's systems differ (in staves, or in which
+  // are a piano's) from the first page's first system: every system alike, over
+  // two or more, is read without it (the test photos: grouped right, 10 of 10
+  // scores). Read again, systems you fixed, and a photo split in two are always shown.
+  const always = s.rereading || Object.keys(s.settings.systemHints ?? {}).length > 0;
+  let shape = null;
+  let systems = 0;
+  const alike = (i) => {
+    const page = s.pages[i];
+    if (!page.layout.length) return true;
+    shape ??= { staves: page.layout[0].length, parts: page.parts?.join(",") };
+    systems += page.layout.length;
+    return page.layout.every((sys) => sys.length === shape.staves) && page.parts?.join(",") === shape.parts;
+  };
   if (NATIVE) window.PartsongNativeReader.progress?.(s.pages.filter((p) => p.xml || p.layout).length, s.pages.length, "finding");
   const ahead = NATIVE && window.PartsongNativeReader.ahead ? readAhead(s, true) : null;
   try {
@@ -2172,17 +2191,29 @@ async function checkSystems(s, stopped) {
         }
       }
       if (s.pages[i].layout) {
-        if (!check) {
+        if (!check && (always || s.splitNotes?.length || !alike(i))) {
           pageLabel = "";
           setPageStatus("");
+          findingUnchecked = false;
+          $("read-hint").hidden = true; // (the check's bar says it)
           check = openCheck(s);
           if (s.splitNotes?.length) $("check-intro").textContent = CHECK_INTRO + splitNote(s);
+          for (let j = 0; j < i; j++) if (!s.pages[j].xml && s.pages[j].layout) check.add(j);
         }
-        check.add(i);
+        check?.add(i);
       }
     }
     pageLabel = "";
     todo = s.pages.map((_, i) => i).filter((i) => !s.pages[i].xml);
+    // One system alone says nothing about the others: shown.
+    if (!check && systems === 1) {
+      setPageStatus("");
+      findingUnchecked = false;
+      $("read-hint").hidden = true;
+      check = openCheck(s);
+      for (const i of todo) if (s.pages[i].layout) check.add(i);
+    }
+    if (!check && systems) track("systems-check-skipped");
     const found = `Systems (staves in each): ${todo.map((i) => `p${i + 1} ${(s.pages[i].layout ?? []).map((sys) => sys.length).join(",") || "none"} parts ${s.pages[i].parts?.join("") ?? "-"}`).join("; ")}`;
     console.log("[omr]", found);
     remember(readerLog, found, 40);
@@ -2208,13 +2239,16 @@ async function checkSystems(s, stopped) {
     }
   } finally {
     pageLabel = "";
+    findingUnchecked = false;
+    $("read-hint").hidden = true;
     $("systems-check").hidden = true;
     $("recognise").hidden = false;
     $("check-list").replaceChildren(); // its full-size page pictures aren't kept
   }
-  s.settings.systemsChecked = true;
+  // ("skipped": no one looked, so the systems can still be fixed after reading)
+  s.settings.systemsChecked = check || !systems ? true : "skipped";
   // Reading again: the saved score stays as it was until the new reading is saved.
-  await saveProgress(s, { systemHints: s.settings.systemHints, systemsChecked: true });
+  await saveProgress(s, { systemHints: s.settings.systemHints, systemsChecked: s.settings.systemsChecked });
 }
 
 // The check screen: pages are added as their systems are found; done()
@@ -3983,7 +4017,7 @@ function renderPartChoice() {
   updateChips();
   const doubt = partsDoubtful() && !showAllParts;
   // Systems you checked before reading aren't sent back to be checked again.
-  const canFix = !!current.images?.length && !current.systemsChecked;
+  const canFix = !!current.images?.length && (!current.systemsChecked || current.systemsChecked === "skipped");
   $("parts-doubt").hidden = !doubt;
   $("parts-list").hidden = doubt;
   $("parts-show").hidden = !doubt;

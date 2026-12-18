@@ -16,6 +16,6 @@ for (const f of ["cam_0_exif1.jpg", "cam_1_exif1.jpg"]) dt.items.add(new File([a
 $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 60000, "pages added");
 $("recognise").click();
-await waitFor(() => !$("check-done").hidden, 600000, "systems found");
+await waitFor(() => !$("check-done").hidden || !$("read-step").hidden, 600000, "systems found"); // (shown only when they differ)
 const entry = await waitFor(async () => (await idb((s) => s.getAll())).find((e) => e.found?.every(Boolean)), 30000, "systems saved");
 window.result = { low: new URLSearchParams(location.search).has("lowmem"), systems: entry.found.map((f) => f.systems), ok: true };

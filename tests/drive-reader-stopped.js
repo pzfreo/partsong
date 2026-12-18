@@ -31,8 +31,8 @@ dt.items.add(new File([await (await fetch("/testdata/cam_0_exif1.jpg")).blob()],
 $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 60000, "pages added");
 $("recognise").click();
-await waitFor(() => !$("check-done").hidden, 600000, "systems found");
-$("check-done").click();
+await waitFor(() => !$("check-done").hidden || !$("read-step").hidden, 600000, "systems found"); // (the check: only when the systems differ)
+if (!$("check-done").hidden) $("check-done").click();
 await waitFor(() => sent.some((r) => r.kind === "read-failed"), 120000, "failure reported");
 const r = sent.find((x) => x.kind === "read-failed");
 const line = r.reader.split("\n").find((l) => / Reader stopped: /.test(l)) ?? null;

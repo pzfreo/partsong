@@ -18,7 +18,7 @@ window.PartsongNativeReader = class {
     const say = (d) => setTimeout(() => !this.over && this.onmessage?.({ data: d }));
     if (data.type === "init") say({ type: "ready" });
     if (data.type === "layout") {
-      const answer = () => say({ type: "result", id: data.id, systems: [[[0, 100, 1000, 200]]], classes: new Uint8Array(1) });
+      const answer = () => say({ type: "result", id: data.id, systems: [[[0, 100, 1000, 200]], [[0, 300, 1000, 400], [0, 500, 1000, 600]]], classes: new Uint8Array(1) });
       window.layouts.push({ ahead: data.ahead && !!data.read, answer });
       if (!window.hold) answer();
     }

@@ -20,10 +20,10 @@ const dt = new DataTransfer(); dt.items.add(new File([blob], "huron_1.png", { ty
 $("gallery").files = dt.files; $("gallery").dispatchEvent(new Event("change"));
 await waitFor(() => !$("recognise").disabled, 30000, "page added");
 $("recognise").click();
-await waitFor(() => !$("check-done").hidden || /Couldn't/.test($("status").textContent), 600000, "systems found");
+await waitFor(() => !$("check-done").hidden || !$("read-step").hidden || /Couldn't/.test($("status").textContent), 600000, "systems found");
 const failed = /Couldn't/.test($("status").textContent) ? $("status").textContent : null;
 if (!failed) {
-  $("check-done").click();
+  if (!$("check-done").hidden) $("check-done").click(); // (shown only when the systems differ)
   await waitFor(() => !$("practice").hidden || /Couldn't/.test($("status").textContent), 900000, "read");
 }
 localStorage.removeItem("partsong-memory-max");

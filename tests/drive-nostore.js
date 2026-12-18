@@ -38,7 +38,7 @@ const addPages = async (files) => {
 const read = async () => {
   $("recognise").click();
   await sleep(300);
-  await waitFor(() => !$("check-done").hidden || failed(), 900000, "systems found");
+  await waitFor(() => !$("check-done").hidden || !$("read-step").hidden || failed(), 900000, "systems found"); // (the check: only when the systems differ)
   if (!$("check-done").hidden) $("check-done").click();
   await waitFor(() => !$("practice").hidden || failed(), 900000, "read");
   return !$("practice").hidden;
