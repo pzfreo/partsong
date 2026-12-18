@@ -34,7 +34,7 @@ Partsong won't read every score perfectly. If something goes wrong, Report a pro
 The first version of Partsong for iPhone and iPad.
 
 ## The other fields
-- Bundle ID: app.partsong. SKU: partsong-ios
+- Bundle ID: app.partsong.ios (app.partsong is held by a free team since a test build on 15 Dec 2026). SKU: partsong-ios
 - Primary category: Music. Secondary: Education
 - Price: free, no in-app purchases
 - Support URL: https://partsong.app/help.html

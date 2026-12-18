@@ -1,4 +1,5 @@
 {
+  "identifier": "app.partsong.ios",
   "bundle": {
     "resources": {
       "../../../models/segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.mlmodelc/": "models/segnet.mlmodelc/",
