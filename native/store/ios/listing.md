@@ -4,7 +4,7 @@ For App Store Connect, once Apple has approved the developer account. Character
 limits are Apple's; the counts are checked by `python3 native/store/ios/check-listing.py`.
 
 ## Name (30)
-Partsong: Learn Your Part
+Partsong: learn a choir part
 
 ## Subtitle (30)
 Choir sheet music, played back
@@ -34,6 +34,7 @@ Partsong won't read every score perfectly. If something goes wrong, Report a pro
 The first version of Partsong for iPhone and iPad.
 
 ## The other fields
+- Version: 1.574.0 (the build's; App Store Connect's record started as 1.0). Record made 18 Dec 2026
 - Bundle ID: app.partsong.ios (app.partsong is held by a free team since a test build on 15 Dec 2026). SKU: partsong-ios
 - Primary category: Music. Secondary: Education
 - Price: free, no in-app purchases
