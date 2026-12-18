@@ -56,6 +56,8 @@ pub struct Page {
     cropped: (usize, usize),
     mapping: Option<PageMapping>,
     multi: Vec<MultiStaff>,
+    /// The systems came from a program-made PDF's drawing: kept as they are.
+    drawn: bool,
     user_ranges: Vec<(f64, f64)>,
     read: HashMap<Key, Vec<Symbol>>,
     pending: Option<Pending>,
@@ -121,6 +123,10 @@ impl Reader for Page {
     /// ink all the way down the gap, at a slight lean at most, with paper
     /// either side (a stem, a slur or a word doesn't reach across).
     fn barlines_through(&self, upper: &Staff, lower: &Staff) -> usize {
+        // a drawing's grand staffs are its braces: not looked for again
+        if self.drawn {
+            return usize::MAX;
+        }
         let unit = homr_rs::braces::unit_size(upper);
         let line = |s: &Staff, x: f64, n: usize| s.grid.iter().min_by(|p, q| (p.x - x).abs().total_cmp(&(q.x - x).abs())).and_then(|p| p.y.get(n)).copied();
         let grey = |x: f64, y: f64| -> f64 {
@@ -209,6 +215,7 @@ impl Page {
         page.mapping = Some(PageMapping { cropped: page.cropped, preprocessed: (h, w), crop: (crop.0 as f64, crop.1 as f64) });
         drop(m);
         page.multi = multi;
+        page.drawn = true;
         Ok(page)
     }
 
@@ -221,6 +228,7 @@ impl Page {
             origins,
             mapping: None,
             multi: vec![],
+            drawn: false,
             user_ranges,
             read: HashMap::new(),
             pending: None,

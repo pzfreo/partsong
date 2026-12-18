@@ -1,7 +1,8 @@
 // Check and fix systems: on a page the reader grouped wrongly, tap the gaps
 // between staves to add or remove splits until they match the systems below;
 // Read again reads that page (only) with those systems, kept with the score. Uses ?fixpdf= (default: There was a
-// tree, page 1, whose piano the reader leaves out of the choir's systems).
+// tree, page 1, whose piano the reader left out of the choir's systems until v562; homr 1.0's grouping gets
+// it right, and then the test splits the first system in two, as a singer could, so there is a change to read).
 // Run against http://localhost:8765/index.html.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch {} await sleep(300); } throw new Error("timeout waiting for " + label); };
@@ -42,11 +43,13 @@ const redLines = () => [...document.querySelectorAll("#photo-list .page svg")].r
 r.systemsBefore = [$("fix-systems").textContent, redLines()];
 r.barsShown = [$("fix-bars").textContent, sc.buildScore(entry.pages.map(sc.parsePage)).measures.length];
 r.gapsBefore = gaps().map((g) => (g.split ? "|" : ".")).join("");
-for (const g of gaps()) if (g.split === inside(g.y)) tap(g.y);
+const todo = gaps().filter((g) => g.split === inside(g.y));
+if (todo.length) for (const g of todo) tap(g.y);
+else { const g = gaps().find((x) => !x.split); r.splitByTest = g.y; tap(g.y); }
 await sleep(200);
 r.gapsAfter = gaps().map((g) => (g.split ? "|" : ".")).join("");
 r.systemsAfter = [$("fix-systems").textContent, redLines()];
-r.wanted = gaps().map((g) => (inside(g.y) ? "." : "|")).join("");
+r.wanted = gaps().map((g) => (inside(g.y) && g.y !== r.splitByTest ? "." : "|")).join("");
 await shot(false);
 $("fix-done").click();
 await waitFor(() => !$("scan").hidden, 5000, "reading");
