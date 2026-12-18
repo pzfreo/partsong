@@ -4762,8 +4762,11 @@ $("read-again").onclick = () => {
   // drawing: its pages are kept, and the read is done at once.
   const byCopyist = pages.length && pages.every((x) => COPYIST_XML.test(x ?? ""));
   loadScan(images, byCopyist ? pages : [], id, created, title);
-  // Its systems are shown to check again, with any you fixed before.
-  scan.settings = { ...settings, systemsChecked: false };
+  // Read afresh: systems fixed before are let go ({}, so the saved score's are
+  // replaced too), as they were fixed for what the reader found then (Of a
+  // Rose, fixed in November: homr 1.0 lost a piano to them). The systems are
+  // shown to check again.
+  scan.settings = { ...settings, systemHints: {}, systemsChecked: false };
   scan.rereading = true;
   readScan();
 };

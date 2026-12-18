@@ -118,19 +118,17 @@ fn split_unjoined_grand_staffs(rows: Vec<Row>, reader: &dyn Reader) -> Vec<Row> 
 
 /// _user_systems: the systems the user marked (Fix systems), as ranges of y
 /// on the input image.
+/// Every staff homr's page analysis kept is kept (it decides which are pieces):
+/// the ranges only group them. (Dropping staves under 0.6 of the usual width,
+/// as before homr 1.0, lost a piano found only part way across: Of a Rose
+/// p05, read again with systems fixed, 6,4 where it's 6,6 unfixed.)
 fn user_systems(rows: Vec<Row>, ranges: &[(f64, f64)], reader: &dyn Reader) -> Vec<Row> {
     let middle = |s: &Staff| reader.to_input(((s.min_x + s.max_x) / 2.0, (s.min_y + s.max_y) / 2.0)).1;
-    let mut widths: Vec<f64> = rows.iter().flat_map(|r| r.staffs.iter().map(|s| s.0.max_x - s.0.min_x)).collect();
-    widths.sort_by(|a, b| a.total_cmp(b));
-    let width = widths[widths.len() / 2];
     let mut chosen: Vec<Vec<(Staff, bool)>> = vec![vec![]; ranges.len()];
     let mut rest = Vec::new();
     for row in rows {
         let mut left = Vec::new();
         for st in row.staffs {
-            if st.0.max_x - st.0.min_x < 0.6 * width {
-                continue;
-            }
             let y = middle(&st.0);
             match ranges.iter().position(|&(top, bottom)| top <= y && y <= bottom) {
                 Some(k) => chosen[k].push(st),
