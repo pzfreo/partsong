@@ -61,7 +61,7 @@ Shared scores aren't listed: they're encrypted on the phone and only the link op
 ## Notes for App Review
 Partsong needs no account or sign-in.
 
-To try it without any sheet music: open the app and tap Try a sample score. It opens a three-page choir score. Tap Read music, check the pages when asked, then tap Play. Tap Part 1 to choose another part.
+To try it without any sheet music: open the app and tap Try a sample score. It opens a three-page choir score. Tap Read music, wait for it to read the notes, then tap Play. Tap Part 1 to choose another part.
 
 To try it with a photo: tap Scan music, then Take photo, and photograph a page of printed choir music. The camera is used only for this.
 
