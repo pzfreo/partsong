@@ -64,17 +64,32 @@ async function week(env, ctx, start, end, secs) {
   const key = new Request(`https://stats.cache/week/${start}/${end}`);
   const hit = await caches.default.match(key);
   if (hit) return hit.json();
+  const hits = await span(env, start, end);
+  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(hits), { headers: { "Cache-Control": `max-age=${secs}` } })));
+  return hits;
+}
+
+// Paging lists the paths already fetched in the URL. Since about 17 Dec 2026 a URL of
+// 9,117 characters gets no answer (520 on Cloudflare, "fetch failed" in Node), so a
+// span whose list grows past MAX_EXCLUDED ids (about 6,100 characters) is fetched as two halves.
+const MAX_EXCLUDED = 600;
+async function span(env, start, end) {
   const hits = [];
   const seen = [];
   for (let page = 0; page < 15; page++) {
+    const days = (Date.parse(end) - Date.parse(start)) / 864e5;
+    if (seen.length > MAX_EXCLUDED && days > 1) {
+      const mid = new Date(Date.parse(start) + Math.floor(days / 2) * 864e5).toISOString().slice(0, 10);
+      return [...(await span(env, start, mid)), ...(await span(env, mid, end))];
+    }
     const d = await goat(env, `stats/hits?start=${start}&end=${end}&limit=100&daily=true${seen.length ? "&exclude_paths=" + seen.join(",") : ""}`);
     for (const h of d.hits) {
       seen.push(h.path_id);
-      hits.push({ path: h.path, days: Object.fromEntries(h.stats.map((x) => [x.day, x.daily])) });
+      // Only the span's own days: GoatCounter returns its end day too (empty, or nearly).
+      hits.push({ path: h.path, days: Object.fromEntries(h.stats.filter((x) => x.day >= start && x.day < end).map((x) => [x.day, x.daily])) });
     }
     if (!d.more || !d.hits.length) break;
   }
-  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(hits), { headers: { "Cache-Control": `max-age=${secs}` } })));
   return hits;
 }
 
