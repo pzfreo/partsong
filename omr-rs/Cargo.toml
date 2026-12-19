@@ -9,7 +9,7 @@ license = "AGPL-3.0-only"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-homr-rs = { git = "https://github.com/pzfreo/homr-rs", rev = "97e2b0ece352d7937270ea1d4d6ea9aa1ed162a8" }
+homr-rs = { git = "https://github.com/pzfreo/homr-rs", rev = "51353c01804b18a1c0cbf2dfb00f5935e9086fe4" }
 
 [features]
 # homr-rs's multithreaded exact encoder (shared memory; nightly build-std).
