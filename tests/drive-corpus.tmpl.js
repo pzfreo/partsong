@@ -34,8 +34,10 @@ try {
       bars = ms.filter((m) => m.getAttribute("implicit") !== "yes" || m === ms[0]).length;
       for (const m of ms) { const p = m.querySelector(":scope > print"); if (p?.getAttribute("new-system") === "yes" || p?.getAttribute("new-page") === "yes") systems++; if (p?.getAttribute("new-page") === "yes") pages++; }
     }
-    // Staves the edition hides (print-object="no") aren't on the page.
-    if (part.querySelector('staff-details[print-object="no"]')) return;
+    // Staves the edition hides throughout (print-object="no", never shown
+    // later) aren't on the page; one hidden only while it rests at the start
+    // (Finale's Hallelujah soprano) is (app.js, withoutHiddenParts).
+    if (part.querySelector('staff-details[print-object="no"]') && ![...part.querySelectorAll("staff-details")].some((d) => d.getAttribute("print-object") !== "no")) return;
     // One answer line per staff and voice (two voices can share a staff).
     const byVoice = new Map();
     for (const m of ms) for (const n of m.querySelectorAll(":scope > note")) {
