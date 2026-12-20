@@ -278,6 +278,10 @@ function diagnostics() {
         ` · view ${$("read-view").hidden ? "pages" : "as read"}`,
       `Parts: ${score.lines.map((l) => l.label).join(", ")}`,
     );
+    // The sound's buffer, and how often it ran dry where the browser says (Chrome's playbackStats).
+    const ctx = player?.ctx, stats = ctx?.playbackStats;
+    if (ctx) lines.push(`Sound: ${ctx.sampleRate} Hz · latency ${Math.round((ctx.baseLatency ?? 0) * 1000)} + ${Math.round((ctx.outputLatency ?? 0) * 1000)} ms · ` +
+      (stats ? `ran dry ${stats.underrunEvents} times (${Math.round(stats.underrunDuration * 1000)} ms) in ${Math.round(stats.totalDuration)} s` : "dropouts not told"));
   }
   if (screen === "scan") lines.push(`Scan: ${scan.pages.length} pages · status: ${$("status").textContent.replace(/\n/g, " | ")}`);
   if (recentErrors.length) lines.push("", "Recent errors:", ...recentErrors);

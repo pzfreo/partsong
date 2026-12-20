@@ -30,7 +30,12 @@ export class Player {
     try {
       if (navigator.audioSession) navigator.audioSession.type = "playback";
     } catch {}
-    this.ctx = new AudioContext();
+    // "playback": the larger output buffer meant for music, not the default
+    // "interactive" one (as small as the phone allows, for games): an older
+    // Android phone ran it dry, a click every half second or so (Galaxy A33,
+    // 20 Dec). Every note is queued ahead, so the delay costs nothing; the
+    // display allows for it (heardTime, outputLatency).
+    this.ctx = new AudioContext({ latencyHint: "playback" });
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.8;
     const comp = this.ctx.createDynamicsCompressor();
