@@ -25,6 +25,7 @@
   - [ ] What Partsong does in one line, the short video and screenshots.
   - [ ] On a phone: "Get the free app" for that phone's store, with "or try it in your browser" underneath.
   - [ ] On a computer: "Open Partsong" and a QR code to get it on your phone.
+  - [ ] iPads get the iPhone version (the App Store listing includes iPad). iPad Safari presents itself as a Mac, so tell an iPad by its touch screen, as app.js's deviceKind does.
 - [ ] The landing page passes on what belongs to the app:
   - [ ] opened as an installed web app (standalone) → `/app`
   - [ ] `#import=`, `#receive` and `#reports=` → `/app`, with the same `#…`

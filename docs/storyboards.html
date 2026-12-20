@@ -309,7 +309,7 @@ const edges = [
   ['An older Android app (1.574 and before)', 'Links stay at /#s=, so they still open it.'],
   ['A library too big for one link', 'Over 200 MB, the move offers the backup file instead, opened in the app with Open PDF.'],
   ['The singer never comes back to the browser and misses the Paste card', 'Tapping the link again works for shares. If the counts show many lost, the app can look at the clipboard by itself on first opening.'],
-  ['iPad', 'An open question: whether the App Store listing includes iPad. If it doesn\'t, iPads keep the web app.'],
+  ['iPad', 'The App Store listing includes iPad, so iPads follow the iPhone stories. iPad Safari presents itself as a Mac, so the landing page must spot an iPad by its touch screen, as app.js\'s device check already does, or iPads would be offered the computer version.'],
 ];
 
 const surfaced = [
@@ -328,9 +328,9 @@ document.getElementById('main').innerHTML = groups.map(g => `<section id="${g.id
   + `<section id="surfaced"><h2>What this adds to the plan</h2><p class="lede">Walking through the stories turned up four things the to-do list didn't have.</p><article><ul class="edge">${surfaced.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`;
 
 const rows = [['Search or AI', 'search'], ['Shared link', 'share'], ['Already using', 'returning']];
-const cols = ['Computer', 'Android', 'iPhone'];
-const inCol = (s, c) => s.plat === c || (s.plat === 'Phone' && c !== 'Computer') || (s.plat === 'App' && c !== 'Computer');
-document.getElementById('matrix').innerHTML = `<div class="ch"></div>${cols.map(c => `<div class="ch">${c}</div>`).join('')}` + rows.map(([label, g]) => `<div class="rh">${label}</div>${cols.map(c => `<div data-c="${c}">${stories.filter(s => s.g === g && inCol(s, c)).map(s => `<a href="#${s.id.toLowerCase()}"><i class="dot ${S[c === 'iPhone' && s.st === 'and' ? 'ios' : s.st][0]}"></i><b>${s.id}</b><span>${s.title}</span></a>`).join('') || '<span style="color:#d8d6ff">–</span>'}</div>`).join('')}`).join('');
+const cols = ['Computer', 'Android', 'iPhone and iPad'];
+const inCol = (s, c) => s.plat === c || (s.plat === 'iPhone' && c === 'iPhone and iPad') || (s.plat === 'Phone' && c !== 'Computer') || (s.plat === 'App' && c !== 'Computer');
+document.getElementById('matrix').innerHTML = `<div class="ch"></div>${cols.map(c => `<div class="ch">${c}</div>`).join('')}` + rows.map(([label, g]) => `<div class="rh">${label}</div>${cols.map(c => `<div data-c="${c}">${stories.filter(s => s.g === g && inCol(s, c)).map(s => `<a href="#${s.id.toLowerCase()}"><i class="dot ${S[c === 'iPhone and iPad' && s.st === 'and' ? 'ios' : s.st][0]}"></i><b>${s.id}</b><span>${s.title}</span></a>`).join('') || '<span style="color:#d8d6ff">–</span>'}</div>`).join('')}`).join('');
 
 addEventListener('claude:export', e => e.detail.setRows('#main', stories.map(s => ({ Story: s.id, Title: s.title, Platform: s.plat, Status: S[s.st][1], Who: s.who, Wants: s.want, Steps: s.frames.map(f => f[1]).join(' → '), Meanwhile: s.interim || '', Needs: s.needs.join('; '), Counted: s.counts.join('; ') }))));
 }
