@@ -713,7 +713,9 @@ function offerCard(el, kind, n, where) {
   el.innerHTML = `<h3></h3><p></p><div class="actions"></div>`;
   el.querySelector("h3").textContent = words[0];
   el.querySelector("p").textContent = words[1];
-  const go = Object.assign(document.createElement(kind === "installed" ? "button" : "a"), { className: "button primary", textContent: words[2] });
+  const go = Object.assign(document.createElement(kind === "installed" ? "button" : "a"), { className: kind === "installed" ? "button primary" : "store-badge" });
+  if (kind === "installed") go.textContent = words[2];
+  else go.innerHTML = `<img src="store-google-play.png" alt="${words[2]} on Google Play" width="155" height="60">`; // (the store's own badge)
   const no = Object.assign(document.createElement("button"), { textContent: words[3] });
   el.querySelector(".actions").append(go, no);
   if (kind === "installed") go.onclick = () => handOver(el);

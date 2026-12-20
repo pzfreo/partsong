@@ -609,14 +609,17 @@ body.big .follow { margin-top: 0; }
 .app-first { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 8px; }
 .app-first .wide { width: 100%; justify-content: center; }
 .app-first .hear-sample { gap: 8px; background: var(--mine); border-color: var(--gold-ink); font-weight: 700; }
-.store-cta { display: flex; flex-direction: column; align-items: center; gap: 0; background: var(--gold); color: var(--gold-text); border-color: var(--gold); font-weight: 700; text-decoration: none; padding: 10px 14px; }
-.store-cta small { font-weight: 600; font-size: 0.8rem; }
+/* The store's own badge (its picture has the clear space in it). */
+.store-badge { display: inline-flex; line-height: 0; margin: -10px; }
+.store-badge img { display: block; }
+.app-first .store-badge { align-self: center; margin: -6px auto; }
 .app-first .link { align-self: center; padding: 8px; }
 #home.app-first-on > .actions, #home.app-first-on .open-musicxml, #home.app-first-on #library-empty, #home.app-first-on > h2, #home.app-first-on #library-nothing, #home.app-first-on .get-app, #home.app-first-on #backup-row { display: none; }
 .app-offer { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--gold-ink); border-radius: 12px; background: var(--mine); color: var(--text); }
 .app-offer h3 { margin: 0 0 4px; font-size: 1.05rem; }
 .app-offer p { margin: 0 0 10px; }
 .app-offer .actions { margin: 0; flex-wrap: wrap; }
-.app-offer a.button { text-decoration: none; display: inline-flex; align-items: center; }
-.app-offer a.button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.app-offer .actions { align-items: center; }
+#home:has(#app-offer-home:not([hidden])) .get-app { display: none; } /* (the card has the badge) */
+.app-offer .store-badge { margin: -10px -4px -10px -10px; }
 .app-offer progress { width: 100%; }
