@@ -616,6 +616,7 @@ body.big .follow { margin-top: 0; }
 /* The store's own badge (its picture has the clear space in it). */
 .store-badge { display: inline-flex; line-height: 0; margin: -10px; }
 .store-badge img { display: block; }
+.store-badge img[src$=".svg"] { margin: 10px; } /* (the App Store's badge has no clear space of its own, as Play's has) */
 .app-first .store-badge { align-self: center; margin: -6px auto; }
 .app-first .link { align-self: center; padding: 8px; }
 #home.app-first-on > .actions, #home.app-first-on .open-musicxml, #home.app-first-on #library-empty, #home.app-first-on > h2, #home.app-first-on #library-nothing, #home.app-first-on .get-app, #home.app-first-on #backup-row { display: none; }

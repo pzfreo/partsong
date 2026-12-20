@@ -42,6 +42,17 @@ jobs:
           mkdir -p _site/samples && cp samples/tallis-if-ye-love-me.pdf samples/tallis-if-ye-love-me.partsong.pdf _site/samples/
           # For the Android app to open partsong.app links itself (App Links): its signing keys.
           mkdir -p _site/.well-known && cp .well-known/assetlinks.json _site/.well-known/
+      # For the iPhone app to open partsong.app links itself (Universal Links): the
+      # app's id, its team's first (the repository's variable APPLE_TEAM_ID, kept
+      # out of the code; it's public here, as it must be). A shared score's link,
+      # and a library brought across, are the front page's #s=...
+      - name: Add the iPhone app's claim on the site's links
+        env:
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$TEAM" ] || { echo "no APPLE_TEAM_ID: no apple-app-site-association"; exit 0; }
+          printf '{"applinks":{"details":[{"appIDs":["%s.app.partsong.ios"],"components":[{"/":"/","#":"s=*","comment":"a shared score, or a library brought across"}]}]}}\n' "$TEAM" > _site/.well-known/apple-app-site-association
+          node -e 'JSON.parse(require("fs").readFileSync("_site/.well-known/apple-app-site-association","utf8"))'
       # The version is the number of commits on main: it only ever goes up
       # (v121, v122, ...), and `git rev-list --reverse HEAD | sed -n 121p`
       # gives the commit a version came from.

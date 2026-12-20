@@ -19,6 +19,19 @@
 			</array>
 		</dict>
 	</array>
+	<!-- partsong://open#s=…: the site hands a library over from Safari (app.js,
+	     handOver), as Android's intent does; src/lib.rs, opened. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.partsong.open</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>partsong</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 	<!-- Reading on while the app is out of sight (src/away.rs): the name of

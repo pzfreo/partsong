@@ -166,3 +166,22 @@ at = s.index("        </activity>")
 open(p, "w").write(s[:at] + filters + s[at:])
 PY
 fi
+# iPhone: a tapped https://partsong.app/#s=... link (a shared score, or a
+# library brought across) opens the app (Universal Links): the app claims the
+# site here, and the site agrees in its .well-known/apple-app-site-association
+# (written when the site is deployed, .github/workflows/pages.yml). The
+# system's word reaches src/lib.rs, opened.
+ENT=src-tauri/gen/apple/partsong-native_iOS/partsong-native_iOS.entitlements
+if [ -f $ENT ] && ! grep -q associated-domains $ENT; then
+  python3 - $ENT <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+add = "\t<key>com.apple.developer.associated-domains</key>\n\t<array>\n\t\t<string>applinks:partsong.app</string>\n\t</array>\n"
+if "<dict/>" in s: s = s.replace("<dict/>", "<dict>\n" + add + "</dict>")
+else:
+    assert s.count("</dict>") == 1, p
+    s = s.replace("</dict>", add + "</dict>")
+open(p, "w").write(s)
+PY
+fi

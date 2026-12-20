@@ -631,35 +631,42 @@ for (const link of document.querySelectorAll(".get-app [data-for]")) {
   const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
   link.hidden = !!phone && link.dataset.for !== phone;
 }
-// ---------- on an Android phone's browser: the app ----------
-// With Partsong on Google Play, a newcomer in Chrome on an Android phone (no
-// scores, not the home-screen web app) gets sound first: a sample with their
-// part louder, then the app as the main button and the browser underneath
+// ---------- on a phone's (or iPad's) browser: the app ----------
+// With Partsong in the phone's store, a newcomer in the browser (no scores,
+// not the home-screen web app) gets sound first: a sample with their part
+// louder, then the app as the main button and the browser underneath
 // (firstScreen). Anyone using Partsong in the browser there is offered the app
 // once: after a good read, with a shared score, or on the home screen
-// (renderAppOffer). "Not now" ends it. Taking it opens Play; back in the
+// (renderAppOffer). "Not now" ends it. Taking it opens the store; back in the
 // browser, their scores go to the app by a sealed link (backupLink), handed to
-// it by an Android intent (handOver). Nothing is moved: the browser keeps its
-// copy. The iPhone gets this once the App Store has the app.
-const ANDROID_WEB = !NATIVE && deviceKind === "Android";
+// it (handOver): on Android by an intent, on an iPhone or iPad by the app's own
+// partsong: address (Info.ios.plist). Nothing is moved: the browser keeps its
+// copy. Android has this with the Play listing (stores.json play), the iPhone
+// and iPad with the App Store's (appStoreId).
+const PHONE = NATIVE ? "" : deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
+const STORE = PHONE === "Android" && STORES.play ? { url: STORES.play, badge: "store-google-play.png", w: 155, h: 60, name: "Google Play", alt: "Get it on Google Play" }
+  : PHONE === "iPhone" && STORES.appStore ? { url: `https://apps.apple.com/app/id${STORES.appStore}`, badge: "store-app-store.svg", w: 135, h: 45, name: "the App Store", alt: "Download on the App Store" }
+  : null;
+const PHONE_WEB = !!STORE; // (a phone's browser, with its app in the store)
 const USE_WEB_KEY = "partsong.useWeb", OFFER_KEY = "partsong.appOffer"; // offer: "" | taken | declined | handed
 const saved = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 let offerAfterRead = false, offerAfterShare = false;
 function firstScreen(n) {
-  const on = ANDROID_WEB && !!STORES.play && n === 0 && !installed() && !saved(USE_WEB_KEY);
+  const on = PHONE_WEB && n === 0 && !installed() && !saved(USE_WEB_KEY);
   $("home").classList.toggle("app-first-on", on);
   $("app-first").hidden = !on;
   if (on && !firstScreen.counted) {
     firstScreen.counted = true;
-    track("first-screen: app first (Android)");
+    track(`first-screen: app first (${PHONE})`);
   }
 }
-$("app-first-store").href = STORES.play || "#";
-$("app-first-store").onclick = () => track("first-screen: store (Android)");
+$("app-first-store").href = STORE?.url || "#";
+if (STORE) Object.assign($("app-first-store").querySelector("img"), { src: STORE.badge, alt: STORE.alt, width: STORE.w * 1.5, height: STORE.h * 1.5 });
+$("app-first-store").onclick = () => track(`first-screen: store (${PHONE})`);
 $("app-first-web").onclick = () => {
   save(USE_WEB_KEY, "1");
-  track("first-screen: the browser (Android)");
+  track(`first-screen: the browser (${PHONE})`);
   firstScreen(0);
 };
 // The sample, already read (made from samples/tallis-if-ye-love-me.pdf by
@@ -697,7 +704,7 @@ function renderAppOffer(where, n = 0) {
   const el = $(`app-offer-${where}`);
   if (el.dataset.busy) return; // (getting the scores ready, or Ready: left as it is)
   el.hidden = true;
-  if (!ANDROID_WEB || !STORES.play) return;
+  if (!PHONE_WEB) return;
   const state = saved(OFFER_KEY);
   if (where === "home") {
     if (!n || state === "declined" || state === "handed") return;
@@ -719,12 +726,12 @@ function offerCard(el, kind, n, where) {
   el.querySelector("p").textContent = words[1];
   const go = Object.assign(document.createElement(kind === "installed" ? "button" : "a"), { className: kind === "installed" ? "button primary" : "store-badge" });
   if (kind === "installed") go.textContent = words[2];
-  else go.innerHTML = `<img src="store-google-play.png" alt="${words[2]} on Google Play" width="155" height="60">`; // (the store's own badge)
+  else go.innerHTML = `<img src="${STORE.badge}" alt="${words[2]} on ${STORE.name}" width="${STORE.w}" height="${STORE.h}">`; // (the store's own badge)
   const no = Object.assign(document.createElement("button"), { textContent: words[3] });
   el.querySelector(".actions").append(go, no);
   if (kind === "installed") go.onclick = () => (go.disabled = true) && handOver(el);
   else {
-    Object.assign(go, { href: STORES.play, target: "_blank", rel: "noopener" });
+    Object.assign(go, { href: STORE.url, target: "_blank", rel: "noopener" });
     go.onclick = () => {
       save(OFFER_KEY, "taken");
       track(`app-offer: taken (${kind === "share" ? "shared score" : where === "home" ? "home" : "after a read"})`);
@@ -779,8 +786,11 @@ async function handOver(el) {
     return;
   }
   const fragment = made.link.split("#")[1];
-  const fallback = new URL(STORES.play, location.href).href;
-  const intent = `intent://${new URL(LINK_BASE).host}/#${fragment}#Intent;scheme=https;package=app.partsong;S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+  const fallback = new URL(STORE.url, location.href).href;
+  // (Android: the app by its package, else the store. iPhone: the app's own address, which only
+  // it takes; Safari asks first. A partsong.app link wouldn't do: tapped in partsong.app's own
+  // page, Safari opens it there.)
+  const intent = PHONE === "iPhone" ? `partsong://open#${fragment}` : `intent://${new URL(LINK_BASE).host}/#${fragment}#Intent;scheme=https;package=app.partsong;S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
   el.innerHTML = `<h3>Ready</h3><p>Open the app, and it asks to add ${lib.length === 1 ? "your score" : `your ${lib.length} scores`}.</p><div class="actions"><a class="button primary">Open Partsong</a></div>`;
   const a = el.querySelector("a");
   a.href = intent;
@@ -793,7 +803,7 @@ async function handOver(el) {
 }
 // Back from the store: the card says what's next.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible" || !ANDROID_WEB || !STORES.play) return;
+  if (document.visibilityState !== "visible" || !PHONE_WEB) return;
   if (saved(OFFER_KEY) !== "taken") return;
   $("app-offer-practice").hidden = true;
   if (!$("home").hidden) db.list().then((lib) => renderAppOffer("home", lib.filter(own).length), () => {});
@@ -2642,7 +2652,7 @@ async function readScan() {
     // The usual reader finished a whole read of the singer's own pages (not the sample, a reread or the end of a resumed one).
     if (!lowMemory && fresh && !s.rereading && !s.settings.sample) try { localStorage.setItem(USUAL_OK_KEY, "1"); } catch {}
     if (!s.rereading && !s.settings.sample) countRead();
-    if (!s.rereading && !s.settings.sample) offerAfterRead = ANDROID_WEB; // (the app is offered with the score: renderAppOffer)
+    if (!s.rereading && !s.settings.sample) offerAfterRead = PHONE_WEB; // (the app is offered with the score: renderAppOffer)
     // Read: Read music does nothing more for it (tapped while the score was
     // being saved, below, it read and saved the scan a second time).
     s.done = true;
@@ -3398,7 +3408,7 @@ async function offerImport(entry, done = () => {}, byLink = false) {
   // straight away, to be heard first, without a question. (The apps still ask.)
   if (byLink && !NATIVE && !reports && !(await db.list().catch(() => [null])).filter((e) => !e?.sample).length) { // (a heard sample isn't a score of theirs)
     track("receive: opened for a newcomer");
-    offerAfterShare = ANDROID_WEB;
+    offerAfterShare = PHONE_WEB;
     if ((await done()) === false) return;
     await importScore(entry, true);
     return;

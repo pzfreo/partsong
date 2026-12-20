@@ -653,9 +653,20 @@ async fn incoming_file(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// A link's part after the # (the page takes only a score's, or the team's
+/// switch: native-reader.js, takeIncoming), if it's one for the app: a
+/// partsong.app link tapped in another app (Universal Links: the entitlement
+/// prepare.sh adds), or partsong://open#..., the site's hand-over of a
+/// library from Safari (app.js, handOver).
+#[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
+fn link_fragment(url: &tauri::Url) -> Option<&str> {
+    let ours = (url.scheme() == "https" && url.host_str() == Some("partsong.app")) || (url.scheme() == "partsong" && url.host_str() == Some("open"));
+    ours.then(|| url.fragment()).flatten()
+}
+
 /// iPhone and iPad: what the system hands the app (a PDF opened with Partsong
 /// from another app, of which the system has made a copy in the app's own
-/// folder; a partsong.app link, once the app may take them), left where
+/// folder; a partsong.app link, or the site's partsong://open#… one), left where
 /// Android's activity leaves its own for the page to pick up (incoming).
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn opened(app: &AppHandle, urls: &[tauri::Url]) {
@@ -680,10 +691,8 @@ fn opened(app: &AppHandle, urls: &[tauri::Url]) {
             if ios {
                 let _ = std::fs::remove_file(&path);
             }
-        } else if url.host_str() == Some("partsong.app") {
-            if let Some(fragment) = url.fragment() {
-                let _ = std::fs::write(dir.join("link"), fragment);
-            }
+        } else if let Some(fragment) = link_fragment(url) {
+            let _ = std::fs::write(dir.join("link"), fragment);
         }
     }
     if let Some(window) = app.get_webview_window("main") {
@@ -1320,6 +1329,19 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn links_for_the_app() {
+        let f = |u: &str| super::link_fragment(&u.parse().unwrap()).map(str::to_owned);
+        let s = "s=NC_VGWvlaFcftFS-vkCRHw.SgXYktCAr-_MOTBIDMikEb4xbUGkuVg-JmhRssCHblc";
+        assert_eq!(f(&format!("partsong://open#{s}")).as_deref(), Some(s));
+        assert_eq!(f(&format!("https://partsong.app/#{s}")).as_deref(), Some(s));
+        assert_eq!(f(&format!("https://partsong.app#{s}")).as_deref(), Some(s));
+        assert_eq!(f(&format!("https://example.com/#{s}")), None);
+        assert_eq!(f(&format!("partsong://other#{s}")), None);
+        assert_eq!(f(&format!("http://partsong.app/#{s}")), None);
+        assert_eq!(f("partsong://open"), None);
+    }
+
     #[test]
     fn wide() {
         for (half, v) in [(0, 0.0), (0x8000, -0.0), (1, 2f32.powi(-24)), (0x83ff, -1023.0 * 2f32.powi(-24)), (0x0400, 2f32.powi(-14)), (0x3c00, 1.0), (0xc100, -2.5), (0x3555, 0.33325195), (0x7bff, 65504.0), (0x7c00, f32::INFINITY), (0xfc00, f32::NEG_INFINITY)] {
