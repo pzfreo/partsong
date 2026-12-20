@@ -28,7 +28,7 @@ a.$("update-whats-new").click();
 await sleep(1500);
 r.news = [...a.$("update-notes").querySelectorAll("section")].map((s) => s.dataset.version);
 await shot(false);
-r.askedOnce = !(await open(listing(512), true)).shown; // (asked under 6 hours ago)
+r.askedOnce = !(await open(listing(512), true)).shown; // (asked under 10 minutes ago)
 a = await open(listing(512));
 a.$("update-now").click();
 await sleep(300);

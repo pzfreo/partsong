@@ -510,7 +510,7 @@ async function checkForAppUpdate() {
   if (!navigator.onLine || !$("update-banner").hidden) return;
   try {
     const since = Date.now() - Math.max(lastUpdateCheck, Number(localStorage.getItem(APP_ASKED_KEY)) || 0);
-    if (since >= 0 && since < 6 * 3600000) return;
+    if (since >= 0 && since < 10 * 60000) return; // (asked as the app opens or comes back into view, at most every 10 minutes)
     lastUpdateCheck = Date.now();
     localStorage.setItem(APP_ASKED_KEY, String(lastUpdateCheck));
     const stores = await (await fetch(`https://partsong.app/stores.json?check=${Date.now()}`, { cache: "no-store" })).json();
