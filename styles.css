@@ -624,4 +624,6 @@ body.big .follow { margin-top: 0; }
 .app-offer .actions { align-items: center; }
 #home:has(#app-offer-home:not([hidden])) .get-app { display: none; } /* (the card has the badge) */
 .app-offer .store-badge { margin: -10px -4px -10px -10px; }
+html.sheet-over #app-offer-practice { display: none; } /* (while the Part tab is open, the music shows above it, not the card) */
+.app-offer a.button.primary { color: var(--accent-text); text-decoration: none; } /* (a link, as Open Partsong is: not the links' colour) */
 .app-offer progress { width: 100%; }

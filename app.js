@@ -675,11 +675,11 @@ async function hearSample(e) {
     const entry = await readScoreFile(new File([blob], "If ye love me (sample).pdf", { type: "application/pdf" }));
     if (!entry?.pages?.length) throw new Error("it didn't open");
     const here = await db.get(entry.id).catch(() => null);
-    if (here) openScore(here, "push", true);
+    if (here) openScore(here);
     else {
       entry.title = "If ye love me (sample)";
       await db.put(await asNewScore(entry));
-      openScore(entry, "push", true);
+      openScore(entry);
     }
     if (!player?.playing) $("play").click();
   } catch (err) {
@@ -3798,7 +3798,7 @@ function placeMap(from, to) {
   return map;
 }
 
-function openScore(entry, nav = "push", onMusic = false) {
+function openScore(entry, nav = "push") {
   const partChosen = entry.mine != null || Object.keys(entry.manual ?? {}).length > 0; // before defaults below
   current = entry;
   renderAppOffer("practice");
@@ -3908,12 +3908,25 @@ function openScore(entry, nav = "push", onMusic = false) {
   // New scans (no part chosen yet) and photo-less scores start with settings
   // open, until the score has been played once: after that it opens on the music.
   $("panel").hidden = $("panel-backdrop").hidden = true;
-  // (Hear a sample: straight onto the music being played, the part under the Part tab.)
-  setPanel(!onMusic && !entry.played && (!partChosen || !entry.images?.length));
+  // (A score someone sent opens with it too, the sender's part not being theirs; the sheet
+  // leaves some music in view.)
+  setPanel(!entry.played && (!partChosen || !entry.images?.length || !!entry.received));
   renderFollow();
   // Pages (photos) when there are any to follow along on; otherwise the read score.
   $("view-toggle").hidden = $("follow").hidden;
   setView($("follow").hidden ? "read" : "pages");
+  // Opened with the Part tab over part of the music: the first bar brought into view above
+  // it, once its page is drawn (the top of the page is mostly margin and title).
+  if (!$("panel").hidden && !$("follow").hidden) {
+    const opened = entry;
+    const firstBar = (tries = 0) => {
+      if (current !== opened || $("panel").hidden || player?.playing) return;
+      const view = pageViews[barAt(0).page];
+      if (view?.w && followedBar) keepInView(view.bar);
+      else if (tries < 40) setTimeout(() => firstBar(tries + 1), 100);
+    };
+    setTimeout(firstBar, 100);
+  }
 }
 
 // ---------- following along on the photos ----------

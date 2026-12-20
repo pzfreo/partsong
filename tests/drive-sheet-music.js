@@ -11,7 +11,11 @@ try {
   await waitFor(() => $("header-version").textContent, 20000, "the app starting");
   document.querySelector("#library-empty .hear-sample").click();
   await waitFor(() => !$("practice").hidden && $("play").classList.contains("playing"), 30000, "the sample playing");
-  r.openedOnMusic = $("panel").hidden;
+  await sleep(700);
+  // (the sample opens with the Part tab open, over part of the music: a tap on the music puts it away)
+  r.openedOnPart = !$("panel").hidden && $("panel").dataset.pane === "part";
+  if (r.openedOnPart) { await touchTap(innerWidth / 2, document.querySelector("header").offsetHeight + 60); await sleep(700); }
+  r.firstTapCloses = $("panel").hidden;
   const sideways = innerWidth > innerHeight && matchMedia("(pointer: coarse)").matches; // (a phone held sideways)
   if (sideways && !document.body.classList.contains("big")) { $("big").click(); await sleep(800); }
   r.sideways = sideways;
@@ -30,7 +34,7 @@ try {
     r[tab] = { shown: Math.round(shown), closedByTap: $("panel").hidden };
   }
   $("play").click();
-  r.ok = r.openedOnMusic && ["part", "tempo", "share"].every((t) => r[t].shown >= 150 && r[t].closedByTap);
+  r.ok = r.openedOnPart && r.firstTapCloses && ["part", "tempo", "share"].every((t) => r[t].shown >= 150 && r[t].closedByTap);
 } catch (e) {
   r.error = String(e.stack || e);
 }
