@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["3L7YS97TCT.app.partsong.ios"],
+        "components": [
+          { "/": "/", "#": "s=*", "comment": "a shared score, or a library brought across" }
+        ]
+      }
+    ]
+  }
+}
