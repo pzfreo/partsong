@@ -40,6 +40,7 @@ jobs:
           cp -r *.html llms.txt f52e18cebc78124fcd0ce6bed3cb1ef1.txt *.js styles.css stores.json manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico og-image.png store-google-play.png store-app-store.svg robots.txt sitemap.xml \
             omr models lib fonts video _site/
           mkdir -p _site/samples && cp samples/tallis-if-ye-love-me.pdf samples/tallis-if-ye-love-me.partsong.pdf _site/samples/
+          mkdir -p _site/scores && cp scores/*.partsong.pdf scores/*.webp _site/scores/
           # For the apps to open partsong.app links themselves: Android's App Links
           # (its signing keys) and the iPhone's Universal Links (the app's id, its
           # team's first; the front page's #s=..., a shared score or a library brought across).

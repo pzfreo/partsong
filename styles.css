@@ -412,6 +412,8 @@ header .share-btn { color: #ffffff; }
 .legal h3 { font-size: 1.08rem; margin: 26px 0 6px; }
 .legal h4 { font-size: 0.98rem; margin: 18px 0 4px; }
 .legal p, .legal li { font-size: 0.95rem; }
+/* A piece page's opening of the score (white like the paper, in dark mode too). */
+.legal .score-slice { display: block; width: 100%; height: auto; margin: 14px 0; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
 .legal a { color: var(--accent); }
 .legal a.button { text-decoration: none; }
 .legal a.button.primary { color: var(--accent-text); }

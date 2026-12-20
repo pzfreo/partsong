@@ -3294,6 +3294,44 @@ async function receiveFromRelay(pasted) {
     );
 }
 
+// A score saved as Share does (a .partsong.pdf) at an address in the link
+// (#url=scores/ave-verum.partsong.pdf, or a full https address): fetched and
+// offered like a shared link. One of Partsong's own (on this site) opens for
+// someone new as a link does; one from another site (only where that site lets
+// pages fetch it) is always asked about. Only a read score is taken (offerImport).
+const MOST_URL_BYTES = 80e6;
+async function receiveFromUrl() {
+  const raw = decodeURIComponent(location.hash.slice("#url=".length));
+  history.replaceState(null, "", location.pathname);
+  let url = null;
+  try {
+    url = new URL(raw, location.href);
+  } catch {}
+  if (!url || (url.protocol !== "https:" && url.origin !== location.origin)) {
+    showNotice("This link doesn't point to a score Partsong can open.");
+    return;
+  }
+  const own = url.origin === location.origin;
+  track(`receive: url${own ? ` ${url.pathname}` : " (another site)"}`);
+  firstStep("score link opened");
+  $("library-status").textContent = "Fetching…";
+  let entry = null;
+  try {
+    const res = await fetch(url, { credentials: "omit" });
+    if (!res.ok) throw new Error(String(res.status));
+    if (Number(res.headers.get("content-length")) > MOST_URL_BYTES) throw new Error("too big");
+    const blob = await res.blob();
+    if (blob.size > MOST_URL_BYTES) throw new Error("too big");
+    const name = url.pathname.split("/").pop() || "score.pdf";
+    entry = await readScoreFile(new File([blob], name, { type: "application/pdf" }));
+  } catch (e) {
+    track(`receive-failed (${deviceTag}): url ${e.message === "404" ? "not found" : "couldn't fetch"}`);
+  }
+  $("library-status").textContent = "";
+  if (entry) offerImport(entry, undefined, own);
+  else showNotice("Couldn't open the score at this link. Check your connection and tap it again.");
+}
+
 // A score handed over by an older .partsong.html file opened in the browser (from
 // WhatsApp, email…): carried in the link itself (#import=…, without photos)
 // and, with &receive, posted in full by the page that opened us when it can
@@ -5302,6 +5340,8 @@ if (location.hash.startsWith("#reports=")) {
   renderLibrary().then(() => receiveFromRelay());
 } else if (/^#(receive|import=)/.test(location.hash)) {
   renderLibrary().then(receiveFromPage);
+} else if (location.hash.startsWith("#url=")) {
+  renderLibrary().then(receiveFromUrl);
 } else if (new URLSearchParams(location.search).has("inbox")) {
   history.replaceState(null, "", location.pathname);
   renderLibrary()
@@ -5343,6 +5383,7 @@ addEventListener("hashchange", () => {
   if (location.hash.startsWith("#reports=")) reportsSwitch();
   else if (location.hash.startsWith("#s=")) receiveFromRelay();
   else if (/^#(receive|import=)/.test(location.hash)) receiveFromPage();
+  else if (location.hash.startsWith("#url=")) receiveFromUrl();
 });
 
 // ---------- The overlays as dialogs, for a keyboard or a screen reader ----------
