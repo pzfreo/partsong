@@ -112,18 +112,18 @@ footer{color:var(--muted);font-size:14px}
 <body>
 <header class="band"><div class="wrap">
   <h1>How singers arrive, and end up in the app</h1>
-  <p>On a phone, every path ends in the store app with one library on that phone. On a computer, the web app stays the app. Most newcomers find Partsong themselves, through Google or ChatGPT, and bring their own music. About one in four comes from a link a section mate sent. So the search stories matter as much as the share stories.</p>
+  <p>The aim is thousands of choir singers, not a tidier site for today's. So every journey gets to sound within seconds, leads to the store app on a phone, and makes it easy to bring the rest of the section. Nobody already using Partsong is moved: their web app and scores stay where they are.</p>
   <p class="sample">Names, messages and scores in the mock screens are made-up samples. The screens are sketches, not final designs.</p>
   <div class="matrix" id="matrix"></div>
   <div class="key">
     <span><i class="dot k-today"></i>Works today</span>
-    <span><i class="dot k-web"></i>Website stage (plan §1)</span>
-    <span><i class="dot k-and"></i>Android stage (plan §2–3)</span>
-    <span><i class="dot k-ios"></i>Waits for Apple (plan §4)</span>
+    <span><i class="dot k-web"></i>Website: sound first (plan §1)</span>
+    <span><i class="dot k-ios"></i>iPhone and iPad app (plan §2)</span>
+    <span><i class="dot k-and"></i>The offer to today's users (plan §3)</span>
   </div>
 </div></header>
 <nav class="scroll" aria-label="Sections">
-  <a href="#search">Arriving by search</a><a href="#share">Arriving by a shared link</a><a href="#returning">Already using Partsong</a><a href="#edges">Edge cases</a><a href="#surfaced">What this adds to the plan</a>
+  <a href="#search">Arriving by search</a><a href="#share">Arriving by a shared link</a><a href="#returning">Already using Partsong</a><a href="#edges">Edge cases</a><a href="#surfaced">What the review changed</a>
 </nav>
 <main class="wrap band" id="main"></main>
 <footer class="wrap band" style="padding-top:0">From the plan in docs/app-first-plan.md, 20 Dec 2026. Counts are from GoatCounter, 20 Nov–20 Dec 2026.</footer>
@@ -143,79 +143,80 @@ const store = (name, btn) => `${url(name === 'App Store' ? 'apps.apple.com' : 'p
 const sab = `<div class="sab"><span class="ic"></span><span><b>Partsong</b><br>Free on the App Store</span><span class="get">VIEW</span></div>`;
 const playing = (part = 'Alto') => `${bar()}${music()}${music()}${card(`<b>${part}</b> playing, the others softer`)}${b('❚❚ Pause')}`;
 const empty = `${bar()}${h('Scan your choir music. Hear just your part.')}${b('Scan music')}${b('Open PDF', 'b2')}${lk('New here? Try a sample')}`;
-const landing = (phone, hi = '') => `${url('partsong.app')}${h('Scan your choir music. Hear just your part.')}${music()}${p('Free. Your music stays on your phone.')}${b(phone === 'iPhone' ? 'Get the free app · App Store' : 'Get the free app · Google Play', hi === 'store' ? 'co' : '')}${lk('or try it in your browser first', hi === 'web' ? 'hi' : '')}`;
-const doorway = (title = 'Hallelujah chorus', go = 'Get the app: the score comes with you') => `${url('partsong.app')}${card(`${p('A score was shared with you')}${h(title)}${music(false)}${b('▶ Listen', 'b2')}`)}${b(go, 'co')}${lk('or open it in your browser')}`;
+const landing = (phone, hi = '') => `${url('partsong.app')}${h('Scan your choir music. Hear just your part.')}${music()}${b('▶ Hear a sample, your part louder', 'b2')}${b(phone === 'iPhone' ? 'Get the free app · App Store' : 'Get the free app · Google Play', hi === 'store' ? 'co' : '')}${lk('or use it in your browser', hi === 'web' ? 'hi' : '')}`;
+const doorway = (title = 'Hallelujah chorus', go = 'Get the free app') => `${url('partsong.app')}${card(`${p('A score was shared with you')}${h(title)}${music(false)}${b('❚❚ Playing: pick your part', 'b2')}`)}${b(go, 'co')}${lk('or keep it in your browser')}`;
 const paste = (what = 'the score you were sent', btn = 'Paste') => `${bar()}${card(`${h('Open ' + what + '?')}${p('Partsong copied it as you left your browser.')}${b(btn, 'co')}`, 'mine')}${lk('or tap the link in your message again')}${b('Scan music', 'b2')}`;
 const addQ = (title = 'Hallelujah chorus') => `${bar()}${card(`${p('Shared with you')}${h('Add “' + title + '”?')}<div class="row" style="gap:6px">${b('Add')}${b('Cancel', 'b2')}</div>`)}`;
 const desk = (u, inner) => `${url(u)}${inner}`;
 
 const S = {
   today: ['k-today', 'Works today'],
-  web: ['k-web', 'Website stage (§1)'],
-  and: ['k-and', 'Android stage (§2–3)'],
-  ios: ['k-ios', 'Waits for Apple (§4)'],
+  web: ['k-web', 'Website: sound first (§1)'],
+  ios: ['k-ios', 'iPhone and iPad app (§2)'],
+  and: ['k-and', 'The offer to today\'s users (§3)'],
 };
+const again = (head, c = '') => chat(head, '', 'The same message, after installing', c);
+const offer = (n = 'your score') => card(`${h('Partsong is also an app now')}${p('It reads faster and keeps reading while you use other apps.')}${b('Get the app, and bring ' + n, 'co')}${lk('Not now')}`, 'mine');
+const openApp = (n = 'your score') => `${url('partsong.app')}${card(`${h('Installed?')}${b('Open the app with ' + n, 'co')}`, 'mine')}${p('Your scores also stay here, as before.')}`;
 
 const groups = [
-  { id: 'search', title: 'Arriving by search', lede: 'About three in four newcomers. They find Partsong in Google or ChatGPT, often the night before a rehearsal, and bring their own score: a PDF from CPDL, or a photo of the choir\'s copy.' },
-  { id: 'share', title: 'Arriving by a shared link', lede: 'About one in four. A section mate sends a score from Partsong, usually in WhatsApp or Messages. Each share is opened about three times: small groups, not whole choirs. The link holds the sealed score; its key never reaches our server, Google or Apple.' },
-  { id: 'returning', title: 'Already using Partsong', lede: 'People with scores in a phone\'s browser today, and the singers who send the links.' },
+  { id: 'search', title: 'Arriving by search', lede: 'About three in four newcomers, from Google or ChatGPT. Today three in four of them leave without reading a score, mostly because they have no music to hand. So the first screen plays something before it asks for anything.' },
+  { id: 'share', title: 'Arriving by a shared link', lede: 'About one in four, and the engine for growth: every singer stands beside 20 to 60 people learning the same piece. The shared score plays at once, and the same link opens the app after installing. The link holds the sealed score; its key never reaches our server, Google or Apple.' },
+  { id: 'returning', title: 'Already using Partsong', lede: 'The loyal singers. Nothing is taken away or moved for them. They are told about the app once, and they are the ones who send the links.' },
 ];
 
 const stories = [
-  { id: 'A1', g: 'search', plat: 'Android', st: 'and', title: 'Finds it on Google, installs from Play',
-    who: 'An alto with an Android phone, searching the night before rehearsal.',
-    want: 'I want to hear my part from my own music, from an app in the Play store I already trust.',
+  { id: 'A1', g: 'search', plat: 'Android', st: 'web', title: 'Finds it on Google, hears it, installs from Play',
+    who: 'An alto with an Android phone, searching the night before rehearsal, with no music to hand.',
+    want: 'I want to know in ten seconds whether this does what I need.',
     frames: [
       [`${url('google.com/search')}<div class="res"><b>How to learn your alto part</b><small>choirmusic.example</small></div><div class="res hi"><b>Partsong – learn your choir part from sheet music</b><small>partsong.app</small></div><div class="res"><b>Rehearsal tracks for choirs</b><small>tracks.example</small></div>`, 'Searches "learn my alto part from sheet music" and taps Partsong.'],
-      [landing('Android', 'store'), 'The landing page leads with the app for this phone. "Try it in your browser" stays underneath.'],
-      [store('Google Play', 'Install'), 'Installs from Play. The link carries the test group as a campaign, so Play Console counts it.'],
-      [empty, 'The app\'s first screen gets straight to it: Scan music, Open PDF, or a sample.'],
-      [playing(), 'Photographs the page and hears the alto line, with the others softer.'],
+      [landing('Android'), 'The first screen offers sound before anything else.'],
+      [`${url('partsong.app')}${music()}${card('<b>Alto</b> louder, the others softer')}${b('Get the free app · Google Play', 'co')}${lk('or use it in your browser')}`, 'The sample plays in the page with the alto line picked out. The app is the main button.'],
+      [store('Google Play', 'Install'), 'Installs from Play.'],
+      [empty, 'The app opens ready: Scan music, Open PDF.'],
+      [playing(), 'At rehearsal the next day, photographs the page and hears the alto line.'],
       [`${bar()}${music(false)}<div class="alert"><div><b>Enjoying Partsong?</b><br>Rate it on Google Play</div><div class="stars">★★★★★</div><div class="ab">Not now</div></div>`, 'After a good read and a few practice sessions, Google\'s own rating sheet. Never on first use.'],
     ],
-    needs: ['Landing page, phone version, app first (§1)', 'Play link tagged with the test group (§3)', 'Rating prompt (§5)'],
-    counts: ['Landing seen and store tapped, by group', 'Installs by campaign (Play Console)', 'First read in the app'] },
+    needs: ['Newcomer\'s first screen: sample that plays in the page, then the store (§1)', 'Rating prompt (§4)'],
+    counts: ['Heard the sample', 'Store tapped', 'Own part heard within a day, in the app or the browser', 'Back in week two'] },
 
-  { id: 'A2', g: 'search', plat: 'Android', st: 'and', title: 'Tries it in the browser first, then moves to the app',
-    who: 'A tenor who would rather see it work before installing anything.',
-    want: 'I want to try it now, and keep my score if I decide I like it.',
+  { id: 'A2', g: 'search', plat: 'Android', st: 'web', title: 'Uses it in the browser, and can stay there',
+    who: 'A tenor with the PDF already on the phone, who would rather not install anything tonight.',
+    want: 'I want to use it now. Don\'t make me install something first.',
     frames: [
-      [landing('Android', 'web'), 'Taps "or try it in your browser first".'],
-      [`${url('partsong.app/app')}${bar()}${h('Step 1 of 3: add your pages')}<div class="shots"><i></i><i></i></div>${b('Read music')}`, 'Scans the music in Chrome, with nothing to install.'],
-      [`${url('partsong.app/app')}${music()}${card(`${h('Keep your scores in the app')}${p('It reads faster, and your score comes with you.')}${b('Get the app', 'co')}${lk('Not now')}`, 'mine')}`, 'Right after the first good read, the offer.'],
-      [store('Google Play', 'Install'), 'Partsong seals the library into one link and copies it before Play opens.'],
-      [paste('the score from your browser'), 'The app\'s first screen offers it. One tap, and the score is there with its marks and settings.'],
-      [`${url('partsong.app/app')}${card(`${h('Your scores are in the app')}${p('Open Partsong from your home screen.')}${b('Open the app')}`)}`, 'Back in Chrome, the page points to the app, and later links go there. One library.'],
+      [landing('Android', 'web'), 'Taps "or use it in your browser".'],
+      [`${url('partsong.app')}${bar()}${h('Step 1 of 3: add your pages')}<div class="shots"><i></i><i></i></div>${b('Read music')}`, 'Opens the PDF in Chrome, as today.'],
+      [`${url('partsong.app')}${music()}${offer()}`, 'After the first good read, the app is offered once. "Not now" ends it: the browser keeps working.'],
+      [openApp(), 'If they install: back in Chrome, one button hands the score to the app.'],
+      [playing('Tenor'), 'In the app, with the score. The browser\'s copy stays too.'],
     ],
-    needs: ['Offer after the first good read (§2)', 'Seal and copy the library, then open Play (§2)', 'Paste card on the app\'s empty first screen (§2)', '"Your scores are in the app" state, with an intent: link (§2)'],
-    counts: ['Move offered, move made', 'Pasted in the app', 'Opened in the app from the browser'] },
+    needs: ['The offer, once, after a good read (§3)', '"Open the app with your score": an Android intent link that carries the sealed link (§3)'],
+    counts: ['Offer shown, taken, declined', 'Opened in the app with scores'] },
 
-  { id: 'A3', g: 'search', plat: 'iPhone', st: 'ios', title: 'Asks ChatGPT, installs from the App Store',
+  { id: 'A3', g: 'search', plat: 'iPhone', st: 'ios', title: 'Asks ChatGPT, hears it, installs from the App Store',
     who: 'A soprano on an iPhone, who has never heard of a web app.',
     want: 'I want to get it from the App Store, like every other app I have.',
     frames: [
       [`${bar('ChatGPT')}<div class="q">What app helps me learn my choir part?</div><div class="ai">Partsong photographs your sheet music and plays just your part… <span class="ln">partsong.app</span></div>`, 'ChatGPT already sends about 840 visits a month. Taps the link.'],
-      [sab + landing('iPhone', 'store').replace(url('partsong.app'), ''), 'Safari\'s own banner and the page\'s button both lead to the App Store.'],
-      [store('App Store', 'Get'), 'Gets it. The page\'s campaign tag shows in App Store Connect.'],
-      [empty, 'Opens the app.'],
-      [playing('Soprano'), 'Opens the PDF the choir emailed and practises.'],
+      [landing('iPhone'), 'Sound first, here too.'],
+      [`${url('partsong.app')}${music()}${card('<b>Soprano</b> louder, the others softer')}${b('Get the free app · App Store', 'co')}${lk('or use it in your browser')}`, 'Hears the sample. The page\'s own button leads to the App Store; Safari\'s banner shows only in Safari itself.'],
+      [store('App Store', 'Get'), 'Gets it.'],
+      [playing('Soprano'), 'Opens the PDF the choir emailed and practises. Scores in the app aren\'t cleared the way Safari can clear a website\'s.'],
     ],
-    interim: 'Until Apple accepts the app, iPhones see the same landing page with "Try Partsong in your browser" as the main button and "iPhone app coming soon". The web app works as today. stores.json switches this when the App Store id goes in.',
-    needs: ['Landing page, iPhone version (§1), switched by stores.json (§4)', 'Safari\'s banner (stores.mjs adds it once the App Store id is set)', 'App Store page wording, screenshots, preview video (§5)'],
-    counts: ['Store taps (iPhone)', 'Page views and downloads by campaign (App Store Connect)', 'First read in the app'] },
+    interim: 'Until Apple accepts the app, the same screen has "Use Partsong in your browser" as its main button and "iPhone app coming soon". stores.json switches it.',
+    needs: ['Newcomer\'s first screen, iPhone and iPad (§1)', 'Apple accepts the app; App Store id in stores.json (§2)', 'App Store page wording, screenshots, preview video (§4)'],
+    counts: ['Heard the sample', 'Store tapped (iPhone, iPad)', 'Own part heard within a day', 'Back in week two'] },
 
-  { id: 'A4', g: 'search', plat: 'Computer', st: 'web', title: 'Practises at the desk, then takes it to the phone',
+  { id: 'A4', g: 'search', plat: 'Computer', st: 'web', title: 'Practises at the desk',
     who: 'A bass who downloads scores from CPDL on a laptop.',
-    want: 'I want to work on it at my desk, then practise on the bus without starting again.',
+    want: 'I want to open the PDF I just downloaded and hear my line.',
     frames: [
-      [desk('partsong.app', `<div class="desk2"><div>${h('Scan your choir music. Hear just your part.')}${p('Free, in your browser on a computer.')}${b('Open Partsong')}</div><div class="card">${p('Get it on your phone')}${qr()}</div></div>`), 'On a computer the landing page offers the web app, and a QR code for the phone.', true],
-      [desk('partsong.app/app', `${bar()}<div class="desk2"><div>${music()}${music()}</div><div>${card('<b>Bass</b> playing, the others softer')}${b('❚❚ Pause')}</div></div>`), 'Opens the PDF from CPDL and practises. Nothing changes for computers.', true],
-      [desk('partsong.app/app', `${bar()}<div class="desk2"><div>${h('Take your 3 scores to your phone')}${p('Scan this with your phone\'s camera.')}${p('Or copy the link.')}</div><div class="card">${qr()}</div></div>`), 'Copy all your scores shows the sealed link as a QR code too.', true],
-      [addQ('3 scores from your computer').replace('Shared with you', 'From your computer'), 'The phone camera opens the link. With the app: the scores are added. Without: the store first, then Paste.'],
+      [desk('partsong.app', `<div class="desk2"><div>${h('Scan your choir music. Hear just your part.')}${b('▶ Hear a sample, your part louder', 'b2')}${b('Open a PDF')}</div><div>${music()}${p('Also free on Google Play and the App Store.')}</div></div>`), 'On a computer the browser is the app. Sample first, then Open a PDF.', true],
+      [desk('partsong.app', `${bar()}<div class="desk2"><div>${music()}${music()}</div><div>${card('<b>Bass</b> playing, the others softer')}${b('❚❚ Pause')}</div></div>`), 'Practises. To take scores to a phone: Copy all your scores, as today.', true],
     ],
-    needs: ['Landing page, computer version, with a QR code to the phone (§1)', 'A QR code of the sealed link on Copy all your scores (new, see below)'],
-    counts: ['Open Partsong on a computer', 'Scores moved by QR code'] },
+    needs: ['Newcomer\'s first screen, computer version (§1)'],
+    counts: ['Heard the sample', 'Own part heard within a day'] },
 
   { id: 'B1', g: 'share', plat: 'Android', st: 'today', title: 'Gets a link and has the app',
     who: 'An alto in the same section, with Partsong on their Android phone.',
@@ -225,71 +226,72 @@ const stories = [
       [addQ(), 'Android opens the app itself. Add.'],
       [playing(), 'Plays at once.'],
     ],
-    needs: ['Nothing new. Keep the /#s= address so these links never break.'],
+    needs: ['Nothing new. Links keep today\'s address so they never break.'],
     counts: ['receive: link, receive-added, play-received (counted today)'] },
 
-  { id: 'B2', g: 'share', plat: 'Android', st: 'and', title: 'Gets a link and has no app',
+  { id: 'B2', g: 'share', plat: 'Android', st: 'web', title: 'Gets a link and has no app',
     who: 'A new soprano who has just joined the choir.',
-    want: 'I want to hear the piece now, and not lose it when I install the app.',
+    want: 'I want to hear the piece now, and keep it.',
     frames: [
       [chat('Sopranos (WhatsApp)', 'Alex', 'This is how I learn mine, try it'), 'Taps the link.'],
-      [doorway(), 'Chrome opens a doorway, not the whole app: the score\'s name, Listen, and the app.'],
-      [store('Google Play', 'Install'), 'The link was copied as Play opened.'],
-      [paste(), 'The app offers the score. If they missed it, tapping the link again works too.'],
+      [doorway(), 'The score plays straight away in the browser. No question first, nothing to install.'],
+      [store('Google Play', 'Install'), 'Taps Get the free app.'],
+      [again('Sopranos (WhatsApp)'), 'Taps the same link again. The page said to, and the app\'s first screen says it too.'],
+      [addQ(), 'Now the link opens the app. Add.'],
       [playing('Soprano'), 'In the app, with the soprano line.'],
     ],
-    needs: ['Share doorway at /#s= (§1)', 'Copy the link, then open Play (§2)', 'Paste card (§2)'],
-    counts: ['Doorway seen, Listen tapped, store tapped', 'Pasted, or tapped again, in the app'] },
+    needs: ['Shared-score page that plays at once (§1)', '"Tap your link again" on that page and on the app\'s empty first screen (§1)', 'In WhatsApp\'s or Facebook\'s own browser: "Open in Chrome" with Copy link (§1)'],
+    counts: ['Shared score heard', 'Store tapped', 'Added in the app'] },
 
   { id: 'B3', g: 'share', plat: 'iPhone', st: 'ios', title: 'Gets a link on an iPhone with no app',
     who: 'A tenor with an iPhone, sent a link in Messages.',
-    want: 'I want it in a real app, with the score I was sent.',
+    want: 'I want to hear it now, and have it in a real app.',
     frames: [
       [chat('Messages', '', 'Tenors, here\'s Fauré, our part is highlighted', 'imsg'), 'Taps the link.'],
-      [sab + doorway().replace(url('partsong.app'), ''), 'Safari\'s doorway, with Safari\'s banner above it.'],
-      [store('App Store', 'Get'), 'Gets the app. The link was copied.'],
-      [`${bar()}<div class="alert"><div><b>“Partsong” would like to paste from “Safari”</b></div><div class="ab">Don’t Allow Paste</div><div class="ab">Allow Paste</div></div>`, 'Taps Paste on the first screen, and iPhone asks once.'],
-      [playing('Tenor'), 'Added and playing.'],
+      [doorway(), 'Plays at once in Safari.'],
+      [store('App Store', 'Get'), 'Gets the app.'],
+      [again('Messages', 'imsg'), 'Taps the link again.'],
+      [addQ('Fauré: Cantique'), 'The app opens it (Universal Links). Add.'],
+      [playing('Tenor'), 'Playing in the app.'],
     ],
-    interim: 'Until Apple accepts the app, the doorway adds the score to the web app in Safari, as today.',
-    needs: ['Doorway (§1)', 'Paste card on iPhone (§4)', 'App-first on iPhones, switched by stores.json (§4)'],
-    counts: ['Doorway seen, store tapped (iPhone)', 'Pasted in the app'] },
+    interim: 'Until the app is accepted, and until its first update, the score is kept and played in Safari as today.',
+    needs: ['Shared-score page (§1)', 'Universal Links, in the first update after Apple accepts (§2)', 'A Paste card in that update, for when tapping again isn\'t possible (§2)'],
+    counts: ['Shared score heard', 'Store tapped (iPhone)', 'Added in the app'] },
 
   { id: 'B4', g: 'share', plat: 'iPhone', st: 'ios', title: 'Gets a link and has the iPhone app',
     who: 'A singer who already has Partsong from the App Store.',
     want: 'I want the link to open my app, not a website.',
     frames: [
       [chat('Messages', '', 'New piece for Thursday', 'imsg'), 'Taps the link.'],
-      [addQ('Thursday’s piece'), 'With Universal Links, iPhone opens the app. Add.'],
+      [addQ('Thursday’s piece'), 'iPhone opens the app. Add.'],
       [playing(), 'Plays.'],
     ],
-    interim: 'In the first App Store release, which has no Universal Links, the link opens Safari\'s doorway. Its button says "Open in the app": it copies the link, and the app\'s Paste card takes it. The update with Universal Links makes this one tap.',
-    needs: ['Universal Links: Associated Domains and the site\'s Apple association file, matching #s= (§4)', 'The app passes an opened link to its page (§4)', 'Doorway\'s "Open in the app" for the first release (new, see below)'],
+    interim: 'The first App Store release can\'t open links: the score plays in Safari, and the app\'s Copy all your scores has a paste box. The first update makes it one tap.',
+    needs: ['Universal Links: Associated Domains and the site\'s Apple association file (§2)', 'A trial now of that file on GitHub Pages, which can\'t set file types (§2)'],
     counts: ['Opened in the app from a link (iPhone)'] },
 
   { id: 'B5', g: 'share', plat: 'Computer', st: 'today', title: 'Gets a link on a computer',
     who: 'A choir member who reads email on a laptop.',
-    want: 'I want to listen at my desk, and maybe on my phone later.',
+    want: 'I want to listen at my desk.',
     frames: [
       [desk('mail', `${chat('Inbox', 'From the choir secretary', 'Scores for the spring concert: the Stainer, in Partsong', 'mail')}`), 'Clicks the link in an email.', true],
-      [desk('partsong.app/app', `${bar()}<div class="desk2"><div>${addQ().replace(bar(), '')}</div><div class="card">${p('On your phone too')}${qr()}</div></div>`), 'On a computer the link goes straight into the web app. A QR code offers it on the phone.', true],
+      [desk('partsong.app', `${bar()}<div class="desk2"><div>${music(false)}${b('❚❚ Playing: pick your part', 'b2')}</div><div>${card(`${h('Keep “God so loved the world”?')}<div class="row" style="gap:6px">${b('Add')}${b('Not now', 'b2')}</div>`)}</div></div>`), 'It plays at once in the browser, which is the app on a computer.', true],
     ],
-    needs: ['Doorway sends computers to /app with the link (§1)', 'QR code to the phone, carrying this score (new, see below)'],
-    counts: ['receive: link on computers', 'Scores sent to a phone by QR code'] },
+    needs: ['The shared-score page plays first and asks second, on computers too (§1)'],
+    counts: ['Shared score heard, added (computers)'] },
 
-  { id: 'C1', g: 'returning', plat: 'Phone', st: 'and', title: 'Has scores in the phone\'s browser today',
+  { id: 'C1', g: 'returning', plat: 'Phone', st: 'and', title: 'A loyal singer with scores in the phone\'s browser',
     who: 'A regular who added Partsong to the home screen months ago, with 6 scores.',
-    want: 'I want the app without losing the scores I\'ve already marked up.',
+    want: 'Don\'t break what I rely on. If there\'s something better, tell me once.',
     frames: [
-      [`<div class="home">${Array.from({ length: 12 }, (_, i) => `<span class="ic ${i === 5 ? 'ps' : ''}"></span>`).join('')}</div>`, 'Opens the Partsong icon from the home screen.'],
-      [`${bar()}<div class="lib">${['Hallelujah chorus', 'Fauré: Cantique', 'If ye love me', 'Stainer: God so loved'].map(t => `<div>${t}</div>`).join('')}</div>${card(`${h('Partsong is now an app')}${p('Your 6 scores come with you.')}${b('Get the app', 'co')}`, 'mine')}`, 'It opens /app, not the landing page, with the move to the app at the top.'],
-      [store('Google Play', 'Install'), 'Same move as A2: sealed, copied, then the store.'],
-      [paste('your 6 scores from your browser', 'Paste'), 'All 6 arrive, with marks and settings.'],
-      [`${url('partsong.app/app')}${card(`${h('Your scores are in the app')}${b('Open the app')}`)}${p('This copy stays until you delete it.')}`, 'The old icon now points to the app.'],
+      [`<div class="home">${Array.from({ length: 12 }, (_, i) => `<span class="ic ${i === 5 ? 'ps' : ''}"></span>`).join('')}</div>`, 'Opens the Partsong icon, as always.'],
+      [`${bar()}<div class="lib">${['Hallelujah chorus', 'Fauré: Cantique', 'If ye love me'].map(t => `<div>${t}</div>`).join('')}</div>${offer('your 6 scores')}`, 'Same address, same scores. One card, once, about the app.'],
+      [`${bar()}<div class="lib">${['Hallelujah chorus', 'Fauré: Cantique', 'If ye love me', 'Stainer: God so loved'].map(t => `<div>${t}</div>`).join('')}</div>${b('Scan music')}`, '"Not now": the card goes and nothing else changes. The web app carries on.'],
+      [openApp('your 6 scores'), 'Or they install, and one button takes all 6 to the app, with marks and settings.'],
     ],
-    interim: 'On iPhones, this switches on once Apple has accepted the app. A library over the link\'s 200 MB limit is offered the backup file instead.',
-    needs: ['Home-screen installs land on /app, not the landing page (§1)', 'The move, for a whole library (§2)'],
-    counts: ['Move offered and made, by library size', 'Pasted in the app'] },
+    interim: 'On Android the button hands the sealed link to the app. On iPhone, from the first update, the app\'s Paste card takes it. A library over 200 MB is offered the backup file.',
+    needs: ['The offer, once, never forced (§3)', 'Seal the library and hand it to the app (§3)', 'The web app stays at its address; no move to /app'],
+    counts: ['Offer shown, taken, declined', 'Scores arrived in the app', 'Regulars still practising each week'] },
 
   { id: 'C2', g: 'returning', plat: 'App', st: 'today', title: 'Sends a score to the section',
     who: 'The singer who shares: usually someone who found Partsong themselves.',
@@ -299,24 +301,26 @@ const stories = [
       [`${bar()}${music(false)}<div class="card">${p('Share to')}<div class="row"><b>WhatsApp</b><b>Messages</b><b>Mail</b></div></div>`, 'The phone\'s own share sheet.'],
       [chat('Altos (WhatsApp)', 'You', 'Here\'s the Hallelujah, I\'ve marked our bit'), 'Each person who taps it follows B1 to B5.'],
     ],
-    needs: ['Nothing new. The link\'s preview (its title and picture in WhatsApp) is worth checking against the doorway.'],
-    counts: ['share, first-share by how the sharer came (counted today)'] },
+    needs: ['Nothing new to build. Worth trying later: a nudge to share after a good practice.'],
+    counts: ['share, first-share by how the sharer came (counted today)', 'Opens per share'] },
 ];
 
 const edges = [
-  ['Opened in WhatsApp\'s or Facebook\'s own browser', 'Those browsers can\'t open apps or stores reliably. The doorway says "Open in Chrome" or "Open in Safari", with Copy link, as Partsong\'s in-app note does today.'],
-  ['A link older than a month', 'It has expired. The doorway says "Ask for it to be shared again", as today.'],
-  ['An older Android app (1.574 and before)', 'Links stay at /#s=, so they still open it.'],
-  ['A library too big for one link', 'Over 200 MB, the move offers the backup file instead, opened in the app with Open PDF.'],
-  ['The singer never comes back to the browser and misses the Paste card', 'Tapping the link again works for shares. If the counts show many lost, the app can look at the clipboard by itself on first opening.'],
-  ['iPad', 'The App Store listing includes iPad, so iPads follow the iPhone stories. iPad Safari presents itself as a Mac, so the landing page must spot an iPad by its touch screen, as app.js\'s device check already does, or iPads would be offered the computer version.'],
+  ['Opened in WhatsApp\'s or Facebook\'s own browser', 'Those browsers can\'t open apps or stores reliably. The page says "Open in Chrome" or "Open in Safari", with Copy link, as Partsong\'s in-app note does today.'],
+  ['A link older than a month', 'It has expired. The page says "Ask for it to be shared again", as today.'],
+  ['Older apps and home-screen installs', 'Nothing moves: links stay at /#s= and the web app stays at its address.'],
+  ['A library too big for one link', 'Over 200 MB, the offer gives the backup file instead.'],
+  ['iPad', 'The App Store listing includes iPad, so iPads follow the iPhone stories. iPad Safari presents itself as a Mac, so the first screen tells an iPad by its touch screen, as app.js\'s device check does.'],
+  ['Safari clearing website data', 'Safari can delete a site\'s stored data after a week without a visit. To check: whether that has cost iPhone singers their scores. If so, it is a reason to tell them about the app sooner.'],
 ];
 
 const surfaced = [
-  ['A QR code on computers', 'For "Get it on your phone" on the landing page, for Copy all your scores, and for a score received on a computer. It moves a computer\'s scores to the phone with one scan (A4, B5).'],
-  ['"Open in the app" on iPhone before Universal Links', 'For the first App Store release, the doorway copies the link and the app\'s Paste card takes it (B4).'],
-  ['In-app browsers', 'The doorway needs the same "Open in Chrome or Safari" note the app has today (edge cases).'],
-  ['Link previews', 'What WhatsApp shows for a shared link should match the doorway: the score\'s name, not just "Partsong" (C2).'],
+  ['Sound before anything else', 'Three in four newcomers never read a score. The first screen and the shared-score page now play within seconds.'],
+  ['No move to /app', 'The web app stays at its address. Newcomers see a first screen there; people with scores see their scores.'],
+  ['Loyal users are offered, never moved', 'One card, once. The browser keeps working.'],
+  ['"Tap the link again" replaces the clipboard', 'It already works on Android. The Paste card ships once, in the iPhone update with Universal Links.'],
+  ['Dropped', 'The app-first against browser-first test (too few people to tell), QR codes, the "your scores are in the app" state, and naming the score in WhatsApp\'s preview (impossible: the name is sealed in the link).'],
+  ['One measure', 'Singers who practise in a week, and the step at which newcomers fall out.'],
 ];
 
 const chip = k => `<span class="chip"><i class="dot ${S[k][0]}"></i>${S[k][1]}</span>`;
@@ -324,13 +328,13 @@ const fig = ([html, cap, wide]) => `<figure class="${wide ? 'wide' : ''}"><div c
 const art = s => `<article id="${s.id.toLowerCase()}"><div class="top"><span class="id">${s.id}</span><h3>${s.title}</h3>${chip(s.st)}<span class="chip">${s.plat}</span></div><p class="who">${s.who}</p><p class="want">“${s.want}”</p><div class="frames">${s.frames.map(fig).join('')}</div>${s.interim ? `<p class="interim"><b>Meanwhile:</b> ${s.interim}</p>` : ''}<div class="cols"><div><h4>Needs</h4><ul>${s.needs.map(n => `<li>${n}</li>`).join('')}</ul></div><div><h4>Counted by</h4><ul>${s.counts.map(n => `<li>${n}</li>`).join('')}</ul></div></div></article>`;
 
 document.getElementById('main').innerHTML = groups.map(g => `<section id="${g.id}"><h2>${g.title}</h2><p class="lede">${g.lede}</p>${stories.filter(s => s.g === g.id).map(art).join('')}</section>`).join('')
-  + `<section id="edges"><h2>Edge cases</h2><p class="lede">Each needs an answer before the doorway and the move ship.</p><article><ul class="edge">${edges.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`
-  + `<section id="surfaced"><h2>What this adds to the plan</h2><p class="lede">Walking through the stories turned up four things the to-do list didn't have.</p><article><ul class="edge">${surfaced.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`;
+  + `<section id="edges"><h2>Edge cases</h2><p class="lede">Each needs an answer before the first screen and the shared-score page ship.</p><article><ul class="edge">${edges.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`
+  + `<section id="surfaced"><h2>What the review changed</h2><p class="lede">After the funnel counts and an independent review, 20 Dec 2026.</p><article><ul class="edge">${surfaced.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`;
 
 const rows = [['Search or AI', 'search'], ['Shared link', 'share'], ['Already using', 'returning']];
 const cols = ['Computer', 'Android', 'iPhone and iPad'];
 const inCol = (s, c) => s.plat === c || (s.plat === 'iPhone' && c === 'iPhone and iPad') || (s.plat === 'Phone' && c !== 'Computer') || (s.plat === 'App' && c !== 'Computer');
-document.getElementById('matrix').innerHTML = `<div class="ch"></div>${cols.map(c => `<div class="ch">${c}</div>`).join('')}` + rows.map(([label, g]) => `<div class="rh">${label}</div>${cols.map(c => `<div data-c="${c}">${stories.filter(s => s.g === g && inCol(s, c)).map(s => `<a href="#${s.id.toLowerCase()}"><i class="dot ${S[c === 'iPhone and iPad' && s.st === 'and' ? 'ios' : s.st][0]}"></i><b>${s.id}</b><span>${s.title}</span></a>`).join('') || '<span style="color:#d8d6ff">–</span>'}</div>`).join('')}`).join('');
+document.getElementById('matrix').innerHTML = `<div class="ch"></div>${cols.map(c => `<div class="ch">${c}</div>`).join('')}` + rows.map(([label, g]) => `<div class="rh">${label}</div>${cols.map(c => `<div data-c="${c}">${stories.filter(s => s.g === g && inCol(s, c)).map(s => `<a href="#${s.id.toLowerCase()}"><i class="dot ${S[s.st][0]}"></i><b>${s.id}</b><span>${s.title}</span></a>`).join('') || '<span style="color:#d8d6ff">–</span>'}</div>`).join('')}`).join('');
 
 addEventListener('claude:export', e => e.detail.setRows('#main', stories.map(s => ({ Story: s.id, Title: s.title, Platform: s.plat, Status: S[s.st][1], Who: s.who, Wants: s.want, Steps: s.frames.map(f => f[1]).join(' → '), Meanwhile: s.interim || '', Needs: s.needs.join('; '), Counted: s.counts.join('; ') }))));
 }

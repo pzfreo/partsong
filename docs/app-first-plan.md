@@ -1,98 +1,83 @@
-# App-first on phones: the plan (20 Dec 2026)
+# Growing Partsong: the plan (20 Dec 2026, rewritten after review)
 
-**Aim.** On a phone, Partsong is the app from the store, with one library per phone. The website is how people find it. On a computer, the website stays the full app.
+**Aim.** Thousands of choir singers practising with Partsong, not a tidier site for today's 60 regulars. On a phone the store app is the main offer; on a computer the browser is the app.
 
-**What it rests on (GoatCounter, 20 Nov–20 Dec 2026).**
-- About three in four newcomers start with their own music; one in four comes by a shared link.
-- A share is opened about three times: small groups, not whole choirs.
-- iPhone users rarely add web apps to the home screen; they expect the App Store.
-- Directors are unproven.
+**The one measure.** Singers who practise in a week. Each step below is judged on whether it moves that number, and on where newcomers fall out.
 
-**Order.** Android first; the iPhone once Apple has accepted the app. Each phase works on its own, and nothing breaks links, files or older apps.
+**Where people are lost today (GoatCounter, 20 Nov–20 Dec 2026, web).**
+- About 760 new devices; about 210 read their own score on day one (27%). Only 88 tried the sample.
+- A third of first reads go wrong (79 restarted, 12 gave up, 151 fine). The apps read faster and keep reading in the background.
+- About a third of first-day users come back for a second day.
+- Three in four newcomers come on their own (Google 1,900 visits, ChatGPT about 840); one in four by a shared link, opened about three times per share.
 
-"(you)" marks the steps that are yours.
+**Rules.**
+- Nobody already using Partsong is moved. The web app and its scores stay at their address. The app is offered once.
+- Links, files and older apps never break.
+- The iPhone work waits for Apple to accept the app; if Apple refuses, iPhones keep the web app.
 
-## 1. The website: a landing page, and the app at /app
+"(you)" marks the steps that are yours. Storyboards for each way in: docs/storyboards.html.
 
-- [ ] Two or three landing-page designs, shown as screenshots on a phone and a computer. (you) Pick one.
-- [ ] The app's page becomes `app.html`, served at `/app`. Its files stay where they are, so script and model addresses don't change.
-  - [ ] Service worker: precache list and routes.
-  - [ ] Manifest: `start_url`.
-  - [ ] The page's canonical address.
-  - [ ] Internal links.
-  - [ ] The tests that open `/`.
-- [ ] A new `index.html`, the landing page.
-  - [ ] What Partsong does in one line, the short video and screenshots.
-  - [ ] On a phone: "Get the free app" for that phone's store, with "or try it in your browser" underneath.
-  - [ ] On a computer: "Open Partsong" and a QR code to get it on your phone.
-  - [ ] iPads get the iPhone version (the App Store listing includes iPad). iPad Safari presents itself as a Mac, so tell an iPad by its touch screen, as app.js's deviceKind does.
-- [ ] The landing page passes on what belongs to the app:
-  - [ ] opened as an installed web app (standalone) → `/app`
-  - [ ] `#import=`, `#receive` and `#reports=` → `/app`, with the same `#…`
-- [ ] The share doorway: `/#s=…` links keep their address, so links already sent still work and older Android apps still open them.
-  - [ ] It shows the score's name, "listen in your browser", and "get the app, the score comes with you".
-- [ ] The doorway in WhatsApp's or Facebook's own browser says "Open in Chrome" or "Open in Safari", with Copy link, as the in-app note does now.
-- [ ] A shared link's preview in WhatsApp shows the score's name, matching the doorway.
-- [ ] QR codes on computers: "Get it on your phone" on the landing page, and on a score received there.
-- [ ] Topic pages, get-partsong.html and `stores.mjs`:
-  - [ ] Open Partsong → the store on phones, `/app` on computers.
-  - [ ] Store lines go on the new pages.
-  - [ ] get-partsong.html mostly folds into the landing page.
-- [ ] The page's structured data says both MobileApplication and WebApplication. Update the sitemap and llms.txt.
-- [ ] Checks:
-  - [ ] drive-rose-systems, drive-try-sample, threads-reload
-  - [ ] an old `#s=` link and an old file still open
-  - [ ] a home-screen install lands in the app with its library
-  - [ ] the Android app opens a tapped link
-- [ ] On the test site, then the live site. (you) Say push.
-- [ ] Resubmit the sitemap in Search Console and Bing. (you) Give permission.
+## 1. Sound first: the newcomer's first screen and the shared-score page
 
-## 2. Moving to the app (Android)
+- [ ] Record the baseline first: Search Console impressions and clicks, and the visit → first read rate. (you) Allow reading Search Console.
+- [ ] Two or three designs for the newcomer's first screen, as screenshots on a phone, an iPad and a computer. (you) Pick one.
+- [ ] The first screen, at `/` in the same page as the app (no move to `/app`), shown when there are no scores and it isn't opened from the home screen:
+  - [ ] "Hear a sample, your part louder": plays in the page within seconds, with a part to pick.
+  - [ ] On a phone or iPad: "Get the free app" for its store as the main button, "or use it in your browser" underneath. An iPad is told by its touch screen (deviceKind).
+  - [ ] On a computer: "Open a PDF" as the main button; the stores mentioned.
+  - [ ] Until the App Store id is set: "Use Partsong in your browser" as the iPhone's main button, with "iPhone app coming soon".
+  - [ ] Its words are in the page's HTML, for Google and AI answers; structured data says MobileApplication and WebApplication.
+- [ ] The shared-score page (`/#s=…`, same address):
+  - [ ] The score plays at once, before any question; "Keep it" comes after.
+  - [ ] "Get the free app", and "after installing, tap your link again".
+  - [ ] In WhatsApp's or Facebook's own browser: "Open in Chrome" or "Open in Safari", with Copy link.
+- [ ] The apps' empty first screen says "Sent a score? Tap its link again".
+- [ ] Counts: sample heard, store tapped, shared score heard, own part heard within a day (browser or app), back in week two.
+- [ ] Checks: drive-rose-systems, drive-try-sample, threads-reload; an old link and an old file still open; a home-screen install opens with its scores as before.
+- [ ] Test site, then live. (you) Say push.
 
-- [ ] Web, on Android: offer the app after the first good read, and when a shared score is added.
-  - [ ] One tap: seal the library into one link (backupLink), copy it, open Play.
-- [ ] App: a Paste card on the empty first screen. It takes the link or the code, using the same reading as Copy all your scores.
-- [ ] Web, once moved: "Your scores are in the app".
-  - [ ] Later links and files go to the app with an Android `intent:` link, falling back to Play.
-- [ ] Copy all your scores shows the sealed link as a QR code too, so a computer's scores reach the phone with one scan.
-- [ ] Counts: move offered, move made, pasted in the app, opened in the app.
-- [ ] Checks: on the emulator end to end; Paste with the link and with the code; a too-big library offers the backup file.
-- [ ] Test site and APK. (you) Try it on the Pixel.
-- [ ] Release:
-  - [ ] Push. (you)
-  - [ ] Upload to Play. (you)
-  - [ ] Set stores.json playVersion.
+## 2. The iPhone and iPad app
 
-## 3. Test app-first against browser-first (Android)
+- [ ] Now: try whether Apple accepts its association file from GitHub Pages, which can't set file types. If not, find where to serve it from.
+- [ ] (you) Apple accepts the first release. Set stores.json appStoreId and appStoreVersion: the badge and the first screen's main button switch.
+- [ ] One update, soon after:
+  - [ ] Universal Links: Associated Domains ((you) may need ticking on the App ID), the association file matching `/` with `#s=*`, and passing an opened link to the page.
+  - [ ] A Paste card on the empty first screen, for scores brought from the browser.
+- [ ] Check whether Safari clearing website data has cost iPhone singers their scores (the problem log and reports).
+- [ ] (you) Submit the update.
 
-- [ ] New Android phone visitors are split at random, 50/50, kept per device: app-first landing or browser-first.
-- [ ] Each group's Play links carry their group as a UTM campaign, so Play Console shows installs by group. It carries no score keys.
-- [ ] What's compared: store taps, installs (Play Console), browser first reads, and the app's first reads, over about a month (about 150 newcomers).
-- [ ] (you) Decide: app-first for all, or keep browser-first.
+## 3. The offer to people using the browser on a phone
 
-## 4. iPhone (once Apple has accepted the app)
+- [ ] One card, once, after a good read (newcomers) or on the home screen (regulars): "Partsong is also an app now. Get the app, and bring your scores." "Not now" ends it for good.
+- [ ] Bringing the scores: seal the library into one link (backupLink).
+  - [ ] Android: back in Chrome, "Open the app with your scores" is an intent link carrying the sealed link.
+  - [ ] iPhone: the app's Paste card (from the §2 update).
+  - [ ] Over 200 MB: the backup file.
+- [ ] The browser's copy stays; nothing is removed.
+- [ ] Counts: offer shown, taken, declined; scores arrived in the app; regulars still practising each week.
+- [ ] Test site and APK. (you) Try it on the Pixel, say push, upload to Play.
 
-- [ ] (you) Apple accepts the first release. Set stores.json appStoreId and appStoreVersion; the badge and Safari's banner turn on.
-- [ ] Universal Links:
-  - [ ] Associated Domains in the app. (you) It may need ticking on the App ID.
-  - [ ] `apple-app-site-association` on partsong.app, matching `/` with `#s=*`.
-  - [ ] The app passes an opened link to its page, as Android's MainActivity does.
-- [ ] Paste card on iPhone (the paste prompt).
-- [ ] The first App Store release has no Universal Links: the doorway's "Open in the app" copies the link, and the app's Paste card takes it.
-- [ ] Moving to the app and app-first, switched on for iPhones by stores.json.
-- [ ] (you) Submit the App Store update.
+## 4. Being found in the stores
 
-## 5. Growing through the stores
+- [ ] A rating prompt: Play In-App Review and Apple's review request, after a good read and a few practice sessions, never on first use.
+- [ ] Store pages: subtitle and keywords ("learn your choir part", "rehearsal tracks", "SATB"), screenshots led by photo → plays your part, a 15–30 s preview video. (you) Upload them.
+- [ ] Measure the Play download's size on a phone (the universal build is 177 MB) and trim it if it is large.
 
-- [ ] A rating prompt: Play In-App Review and Apple's review request. Shown after a good read and a few practice sessions, never on first use.
-- [ ] Store pages: subtitle and keywords ("learn your choir part", "rehearsal tracks", "SATB"), screenshots led by photo → plays your part, and a 15–30 s preview video. (you) Upload them.
-- [ ] Repertoire pages for the Easter pieces, linked to public-domain CPDL editions, by mid-January. (you) Choose the pieces.
-- [ ] Channel tags on the links we hand out: App Store `ct=` and Play `utm_`.
+## 5. Being found by search and AI answers
 
-Storyboards for each way in: docs/storyboards.html.
+- [ ] Repertoire pages for the Easter pieces, linked to public-domain CPDL editions that open ready to play, by mid-January. (you) Choose the pieces.
+- [ ] Channel tags on the links we hand out.
 
-## Parked
+## 6. A cheap test of one-to-many channels
 
-- Choir links (a shared choir folder): until the data shows directors matter.
-- iPhone App Clip: unless the counts show people getting lost between the store and the app.
-- Google's install referrer: it would show score keys to Google.
+- [ ] Draft three or four posts: a choir directors' Facebook group, r/choir, one choral society newsletter, Show HN for the technical story. (you) Approve the wording and post each.
+- [ ] Compare arrivals and week-two return by channel before building anything for directors.
+
+## Dropped or parked
+
+- Moving the app to `/app`: it risked home-screen installs and files opened with the web app, for no gain to singers.
+- The app-first against browser-first test: about 75 people a group can't tell.
+- The clipboard as the main hand-over, QR codes, and the browser's "your scores are in the app" state.
+- Naming the score in WhatsApp's preview: impossible, the name is sealed in the link.
+- Choir links, an iPhone App Clip: until the counts ask for them.
+- Google's install referrer for score keys.
