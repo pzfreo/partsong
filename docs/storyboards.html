@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partsong arrival storyboards</title>
+<meta name="claude:search" content="Storyboards of how singers arrive at Partsong, by search or by a shared link, on a computer, an Android phone and an iPhone, and end up in the app with one library per phone. Each story is a row of mock phone and browser screens with captions, what it needs built, and what is counted. Also called user journeys or user stories.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f3,#12141c);--ink:light-dark(#16181f,#ece8df);--muted:light-dark(#5f6169,#9d99a6);--line:light-dark(#e2e2dc,#30344a);--panel:light-dark(#fff,#1c1f2b);--ind:#2b2870;--ind-ink:light-dark(#2b2870,#b3b0ff);--coral:#ff6a55;--coral-ink:light-dark(#c8341f,#ff8a78);--teal:light-dark(#0f7b6c,#4fd1b5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Plus Jakarta Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--ind);color:#fff}
+header h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;font-weight:800}
+header p{max-width:68ch;margin:0 0 10px;color:#e4e2ff}
+header .sample{font-size:14px;color:#c9c6f5}
+.matrix{display:grid;grid-template-columns:minmax(0,9em) repeat(3,minmax(0,1fr));gap:6px;margin-top:26px}
+.matrix div{background:rgb(255 255 255/.08);border-radius:10px;padding:10px 12px;font-size:14px}
+.matrix .ch{background:none;font-weight:700;color:#fff;padding-bottom:2px}
+.matrix .rh{background:none;font-weight:700;color:#fff}
+.matrix a{display:flex;gap:8px;align-items:baseline;color:#fff;text-decoration:none;padding:3px 0}
+.matrix a:hover b{text-decoration:underline}
+.matrix a span{color:#d8d6ff}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;transform:translateY(1px)}
+.k-today{background:#4fd1b5}.k-and{background:#b3b0ff}.k-ios{background:#ff8a78}.k-web{background:#ffe08a}
+@media(max-width:640px){.matrix{grid-template-columns:minmax(0,1fr)}.matrix .ch{display:none}.matrix .rh{padding:10px 0 0}.matrix [data-c]::before{content:attr(data-c);display:block;font-weight:700;color:#fff;margin-bottom:2px}}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:16px;font-size:14px;color:#e4e2ff}
+.key span{display:flex;gap:6px;align-items:center}
+nav.scroll{overflow-x:auto;display:flex;gap:6px;padding:10px max(5vw,16px);background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+nav a{flex:none;padding:8px 12px;border-radius:999px;color:var(--ind-ink);text-decoration:none;font-weight:600;font-size:14px}
+nav a:hover,nav a:focus-visible{background:light-dark(#ecebfa,#272a3b)}
+h2{font-size:clamp(26px,3.4vw,36px);line-height:1.1;margin:0 0 6px}
+.lede{color:var(--muted);margin:0 0 22px;max-width:70ch}
+article{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,2.4vw,28px);margin-bottom:22px}
+.top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.top h3{margin:0;font-size:22px;line-height:1.2}
+.id{font-weight:800;color:var(--coral-ink)}
+.chip{display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted)}
+.who{margin:8px 0 2px;color:var(--muted);font-size:15px}
+.want{margin:0 0 16px;font-size:17px;font-style:italic;max-width:70ch}
+.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,40vw),1fr));gap:18px 14px;margin-bottom:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+figure.wide{grid-column:span 2}
+@media(max-width:430px){figure.wide{grid-column:auto}}
+figcaption{font-size:14px;line-height:1.4}
+.interim{border-left:3px solid var(--coral);padding:8px 12px;margin:0 0 14px;background:light-dark(#fff4f1,#2a1f24);border-radius:0 8px 8px 0;font-size:15px;max-width:80ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 28px;font-size:15px}
+.cols h4{margin:0 0 4px;font-size:15px}
+.cols ul{margin:0 0 8px;padding-left:18px}
+/* the mock screens: always the app's light look */
+.dev{color-scheme:light;background:#16181f;border-radius:26px;padding:8px;box-shadow:0 2px 10px rgb(0 0 0/.12)}
+.wide .dev{border-radius:12px;padding:0;background:#c9c9d2}
+.scr{background:#f6f6f3;color:#16181f;border-radius:19px;aspect-ratio:9/17;overflow:hidden;display:flex;flex-direction:column;gap:7px;padding:0 0 10px;font-size:12px;line-height:1.3}
+.wide .scr{aspect-ratio:16/9.6;border-radius:0 0 12px 12px}
+.wide .tabs{height:22px;background:#e4e4ea;border-radius:12px 12px 0 0;display:flex;align-items:center;gap:5px;padding-left:10px}
+.wide .tabs i{width:8px;height:8px;border-radius:50%;background:#b5b5c0}
+.scr>*{margin-inline:10px}
+.url{margin:8px 10px 0;background:#e6e6ea;border-radius:8px;padding:5px 8px;color:#5f6169;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.abar{margin:0;background:#2b2870;color:#fff;font-weight:800;padding:20px 10px 8px;font-size:13px}
+.wide .abar{padding-top:8px}
+.sab{margin:0;display:flex;gap:7px;align-items:center;background:#f0f0f3;border-bottom:1px solid #ddd;padding:16px 10px 6px;font-size:11px}
+.sab .ic,.st .ic,.home .ic{width:24px;height:24px;border-radius:6px;background:#2b2870;flex:none;position:relative}
+.sab .ic::after,.st .ic::after,.home .ic::after{content:"";position:absolute;inset:7px 6px;border-radius:50%;background:#ff6a55}
+.sab .get{margin-left:auto;color:#0a64d8;font-weight:800}
+.h{font-weight:800;font-size:14.5px;line-height:1.15}
+.p{color:#4b4d55}
+.b{background:#2b2870;color:#fff;border-radius:9px;padding:7px 8px;text-align:center;font-weight:700}
+.b.co{background:#ff6a55;color:#1a0a07}
+.b2{background:#fff;color:#2b2870;border:1.5px solid #2b2870}
+.lk{color:#2b2870;text-decoration:underline;text-align:center}
+.lk.hi{outline:2px solid #ff6a55;outline-offset:2px;border-radius:4px}
+.card{background:#fff;border:1px solid #e2e2dc;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.card.mine{background:#ffe5e0;border-color:#ffc2b8}
+.mus{width:calc(100% - 20px);height:auto;display:block}
+.chat{margin:0;background:#e9e3da;flex:1;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.chat .top2{font-weight:700;color:#075e54;padding-top:12px}
+.bub{background:#fff;border-radius:10px;padding:7px 8px;align-self:flex-start;max-width:92%}
+.bub.ios{background:#e9e9eb}
+.ln{color:#0a64d8;text-decoration:underline;margin-top:3px}
+.chat.imsg{background:#fff}.chat.imsg .top2{color:#16181f;text-align:center}
+.chat.mail{background:#fff}.chat.mail .top2{color:#16181f}
+.res{display:flex;flex-direction:column;gap:2px;border-bottom:1px solid #e2e2dc;padding-bottom:6px}
+.res b{color:#1a0dab;font-weight:600}.res small{color:#2c6b2f}
+.res.hi{background:#fff;border-radius:8px;padding:6px;outline:2px solid #ff6a55}
+.ai{background:#fff;border-radius:10px;padding:8px}
+.q{align-self:flex-end;background:#2b2870;color:#fff;border-radius:10px;padding:6px 8px;margin-left:30px}
+.st{display:flex;gap:8px;align-items:center}
+.st .ic{width:40px;height:40px;border-radius:10px}.st .ic::after{inset:12px 10px}
+.shots{display:flex;gap:5px}.shots i{flex:1;aspect-ratio:9/16;background:#dcdcf0;border-radius:6px}
+.shots i:nth-child(2){background:#ffe5e0}
+.stars{color:#ff6a55;font-size:18px;letter-spacing:3px;text-align:center}
+.alert{background:rgb(240 240 244/.97);border-radius:12px;text-align:center;overflow:hidden;margin-top:auto;margin-bottom:auto;box-shadow:0 4px 20px rgb(0 0 0/.2)}
+.alert div{padding:8px}.alert .ab{border-top:1px solid #ccc;color:#0a64d8;font-weight:600;padding:7px}
+.dim{background:#9a9aa2}
+.home{margin:0;flex:1;background:linear-gradient(#3a3f7a,#7b5b8a);display:grid;grid-template-columns:repeat(4,1fr);align-content:start;gap:12px;padding:26px 12px}
+.home .ic{width:100%;aspect-ratio:1;height:auto;background:rgb(255 255 255/.35);border-radius:9px}
+.home .ic::after{display:none}
+.home .ic.ps{background:#2b2870;outline:2px solid #ff6a55;outline-offset:2px}.home .ic.ps::after{display:block;inset:30% 26%}
+.lib{display:flex;flex-direction:column;gap:4px}.lib div{background:#fff;border:1px solid #e2e2dc;border-radius:7px;padding:5px 7px}
+.qr{width:64px;height:64px;align-self:center;image-rendering:pixelated}
+.row{display:flex;gap:8px;align-items:center}
+.desk2{display:grid;grid-template-columns:1.3fr 1fr;gap:10px;flex:1;margin-bottom:0}
+.edge li{margin-bottom:6px}
+footer{color:var(--muted);font-size:14px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>How singers arrive, and end up in the app</h1>
+  <p>On a phone, every path ends in the store app with one library on that phone. On a computer, the web app stays the app. Most newcomers find Partsong themselves, through Google or ChatGPT, and bring their own music. About one in four comes from a link a section mate sent. So the search stories matter as much as the share stories.</p>
+  <p class="sample">Names, messages and scores in the mock screens are made-up samples. The screens are sketches, not final designs.</p>
+  <div class="matrix" id="matrix"></div>
+  <div class="key">
+    <span><i class="dot k-today"></i>Works today</span>
+    <span><i class="dot k-web"></i>Website stage (plan §1)</span>
+    <span><i class="dot k-and"></i>Android stage (plan §2–3)</span>
+    <span><i class="dot k-ios"></i>Waits for Apple (plan §4)</span>
+  </div>
+</div></header>
+<nav class="scroll" aria-label="Sections">
+  <a href="#search">Arriving by search</a><a href="#share">Arriving by a shared link</a><a href="#returning">Already using Partsong</a><a href="#edges">Edge cases</a><a href="#surfaced">What this adds to the plan</a>
+</nav>
+<main class="wrap band" id="main"></main>
+<footer class="wrap band" style="padding-top:0">From the plan in docs/app-first-plan.md, 20 Dec 2026. Counts are from GoatCounter, 20 Nov–20 Dec 2026.</footer>
+<script>
+{
+const music = (mine = true) => `<svg class="mus" viewBox="0 0 160 50" aria-hidden="true">${[8,16,24,32,40].map(y => `<line x1="0" x2="160" y1="${y}" y2="${y}" stroke="#9a9ca5" stroke-width="1"/>`).join('')}${[[14,28],[32,20],[50,24],[68,16],[86,28],[104,24],[122,32],[140,20]].map(([x,y],i) => `<ellipse cx="${x}" cy="${y}" rx="5" ry="3.6" fill="${mine && i % 3 !== 2 ? '#ff6a55' : '#16181f'}"/><line x1="${x+4.6}" x2="${x+4.6}" y1="${y}" y2="${y-16}" stroke="${mine && i % 3 !== 2 ? '#ff6a55' : '#16181f'}" stroke-width="1.3"/>`).join('')}</svg>`;
+const qr = () => { let s = '', r = 7; for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) { r = (r * 73 + 41) % 101; const fin = (a, b) => x >= a && x < a + 7 && y >= b && y < b + 7; const f = fin(0,0) || fin(14,0) || fin(0,14); const on = f ? !(((x % 14 === 1 || x % 14 === 5) && y % 14 > 0 && y % 14 < 6) || ((y % 14 === 1 || y % 14 === 5) && x % 14 > 0 && x % 14 < 6)) : r % 2; if (on) s += `<rect x="${x}" y="${y}" width="1" height="1"/>`; } return `<svg class="qr" viewBox="-1 -1 23 23" aria-label="A QR code (illustrative)"><rect x="-1" y="-1" width="23" height="23" fill="#fff"/><g fill="#16181f">${s}</g></svg>`; };
+const url = u => `<div class="url">${u}</div>`;
+const bar = (t = 'Partsong') => `<div class="abar">${t}</div>`;
+const h = t => `<div class="h">${t}</div>`;
+const p = t => `<div class="p">${t}</div>`;
+const b = (t, c = '') => `<div class="b ${c}">${t}</div>`;
+const lk = (t, c = '') => `<div class="lk ${c}">${t}</div>`;
+const card = (x, c = '') => `<div class="card ${c}">${x}</div>`;
+const chat = (head, who, text, c = '') => `<div class="chat ${c}"><div class="top2">${head}</div><div class="bub ${c === 'imsg' ? 'ios' : ''}">${who ? `<b>${who}</b><br>` : ''}${text}<div class="ln">partsong.app/#s=…</div></div></div>`;
+const store = (name, btn) => `${url(name === 'App Store' ? 'apps.apple.com' : 'play.google.com')}<div class="st"><span class="ic"></span><div><b>Partsong</b><br><span class="p">Learn your choir part</span></div></div>${b(btn)}<div class="shots"><i></i><i></i><i></i></div>${p('Photograph your music, hear just your part.')}`;
+const sab = `<div class="sab"><span class="ic"></span><span><b>Partsong</b><br>Free on the App Store</span><span class="get">VIEW</span></div>`;
+const playing = (part = 'Alto') => `${bar()}${music()}${music()}${card(`<b>${part}</b> playing, the others softer`)}${b('❚❚ Pause')}`;
+const empty = `${bar()}${h('Scan your choir music. Hear just your part.')}${b('Scan music')}${b('Open PDF', 'b2')}${lk('New here? Try a sample')}`;
+const landing = (phone, hi = '') => `${url('partsong.app')}${h('Scan your choir music. Hear just your part.')}${music()}${p('Free. Your music stays on your phone.')}${b(phone === 'iPhone' ? 'Get the free app · App Store' : 'Get the free app · Google Play', hi === 'store' ? 'co' : '')}${lk('or try it in your browser first', hi === 'web' ? 'hi' : '')}`;
+const doorway = (title = 'Hallelujah chorus', go = 'Get the app: the score comes with you') => `${url('partsong.app')}${card(`${p('A score was shared with you')}${h(title)}${music(false)}${b('▶ Listen', 'b2')}`)}${b(go, 'co')}${lk('or open it in your browser')}`;
+const paste = (what = 'the score you were sent', btn = 'Paste') => `${bar()}${card(`${h('Open ' + what + '?')}${p('Partsong copied it as you left your browser.')}${b(btn, 'co')}`, 'mine')}${lk('or tap the link in your message again')}${b('Scan music', 'b2')}`;
+const addQ = (title = 'Hallelujah chorus') => `${bar()}${card(`${p('Shared with you')}${h('Add “' + title + '”?')}<div class="row" style="gap:6px">${b('Add')}${b('Cancel', 'b2')}</div>`)}`;
+const desk = (u, inner) => `${url(u)}${inner}`;
+
+const S = {
+  today: ['k-today', 'Works today'],
+  web: ['k-web', 'Website stage (§1)'],
+  and: ['k-and', 'Android stage (§2–3)'],
+  ios: ['k-ios', 'Waits for Apple (§4)'],
+};
+
+const groups = [
+  { id: 'search', title: 'Arriving by search', lede: 'About three in four newcomers. They find Partsong in Google or ChatGPT, often the night before a rehearsal, and bring their own score: a PDF from CPDL, or a photo of the choir\'s copy.' },
+  { id: 'share', title: 'Arriving by a shared link', lede: 'About one in four. A section mate sends a score from Partsong, usually in WhatsApp or Messages. Each share is opened about three times: small groups, not whole choirs. The link holds the sealed score; its key never reaches our server, Google or Apple.' },
+  { id: 'returning', title: 'Already using Partsong', lede: 'People with scores in a phone\'s browser today, and the singers who send the links.' },
+];
+
+const stories = [
+  { id: 'A1', g: 'search', plat: 'Android', st: 'and', title: 'Finds it on Google, installs from Play',
+    who: 'An alto with an Android phone, searching the night before rehearsal.',
+    want: 'I want to hear my part from my own music, from an app in the Play store I already trust.',
+    frames: [
+      [`${url('google.com/search')}<div class="res"><b>How to learn your alto part</b><small>choirmusic.example</small></div><div class="res hi"><b>Partsong – learn your choir part from sheet music</b><small>partsong.app</small></div><div class="res"><b>Rehearsal tracks for choirs</b><small>tracks.example</small></div>`, 'Searches "learn my alto part from sheet music" and taps Partsong.'],
+      [landing('Android', 'store'), 'The landing page leads with the app for this phone. "Try it in your browser" stays underneath.'],
+      [store('Google Play', 'Install'), 'Installs from Play. The link carries the test group as a campaign, so Play Console counts it.'],
+      [empty, 'The app\'s first screen gets straight to it: Scan music, Open PDF, or a sample.'],
+      [playing(), 'Photographs the page and hears the alto line, with the others softer.'],
+      [`${bar()}${music(false)}<div class="alert"><div><b>Enjoying Partsong?</b><br>Rate it on Google Play</div><div class="stars">★★★★★</div><div class="ab">Not now</div></div>`, 'After a good read and a few practice sessions, Google\'s own rating sheet. Never on first use.'],
+    ],
+    needs: ['Landing page, phone version, app first (§1)', 'Play link tagged with the test group (§3)', 'Rating prompt (§5)'],
+    counts: ['Landing seen and store tapped, by group', 'Installs by campaign (Play Console)', 'First read in the app'] },
+
+  { id: 'A2', g: 'search', plat: 'Android', st: 'and', title: 'Tries it in the browser first, then moves to the app',
+    who: 'A tenor who would rather see it work before installing anything.',
+    want: 'I want to try it now, and keep my score if I decide I like it.',
+    frames: [
+      [landing('Android', 'web'), 'Taps "or try it in your browser first".'],
+      [`${url('partsong.app/app')}${bar()}${h('Step 1 of 3: add your pages')}<div class="shots"><i></i><i></i></div>${b('Read music')}`, 'Scans the music in Chrome, with nothing to install.'],
+      [`${url('partsong.app/app')}${music()}${card(`${h('Keep your scores in the app')}${p('It reads faster, and your score comes with you.')}${b('Get the app', 'co')}${lk('Not now')}`, 'mine')}`, 'Right after the first good read, the offer.'],
+      [store('Google Play', 'Install'), 'Partsong seals the library into one link and copies it before Play opens.'],
+      [paste('the score from your browser'), 'The app\'s first screen offers it. One tap, and the score is there with its marks and settings.'],
+      [`${url('partsong.app/app')}${card(`${h('Your scores are in the app')}${p('Open Partsong from your home screen.')}${b('Open the app')}`)}`, 'Back in Chrome, the page points to the app, and later links go there. One library.'],
+    ],
+    needs: ['Offer after the first good read (§2)', 'Seal and copy the library, then open Play (§2)', 'Paste card on the app\'s empty first screen (§2)', '"Your scores are in the app" state, with an intent: link (§2)'],
+    counts: ['Move offered, move made', 'Pasted in the app', 'Opened in the app from the browser'] },
+
+  { id: 'A3', g: 'search', plat: 'iPhone', st: 'ios', title: 'Asks ChatGPT, installs from the App Store',
+    who: 'A soprano on an iPhone, who has never heard of a web app.',
+    want: 'I want to get it from the App Store, like every other app I have.',
+    frames: [
+      [`${bar('ChatGPT')}<div class="q">What app helps me learn my choir part?</div><div class="ai">Partsong photographs your sheet music and plays just your part… <span class="ln">partsong.app</span></div>`, 'ChatGPT already sends about 840 visits a month. Taps the link.'],
+      [sab + landing('iPhone', 'store').replace(url('partsong.app'), ''), 'Safari\'s own banner and the page\'s button both lead to the App Store.'],
+      [store('App Store', 'Get'), 'Gets it. The page\'s campaign tag shows in App Store Connect.'],
+      [empty, 'Opens the app.'],
+      [playing('Soprano'), 'Opens the PDF the choir emailed and practises.'],
+    ],
+    interim: 'Until Apple accepts the app, iPhones see the same landing page with "Try Partsong in your browser" as the main button and "iPhone app coming soon". The web app works as today. stores.json switches this when the App Store id goes in.',
+    needs: ['Landing page, iPhone version (§1), switched by stores.json (§4)', 'Safari\'s banner (stores.mjs adds it once the App Store id is set)', 'App Store page wording, screenshots, preview video (§5)'],
+    counts: ['Store taps (iPhone)', 'Page views and downloads by campaign (App Store Connect)', 'First read in the app'] },
+
+  { id: 'A4', g: 'search', plat: 'Computer', st: 'web', title: 'Practises at the desk, then takes it to the phone',
+    who: 'A bass who downloads scores from CPDL on a laptop.',
+    want: 'I want to work on it at my desk, then practise on the bus without starting again.',
+    frames: [
+      [desk('partsong.app', `<div class="desk2"><div>${h('Scan your choir music. Hear just your part.')}${p('Free, in your browser on a computer.')}${b('Open Partsong')}</div><div class="card">${p('Get it on your phone')}${qr()}</div></div>`), 'On a computer the landing page offers the web app, and a QR code for the phone.', true],
+      [desk('partsong.app/app', `${bar()}<div class="desk2"><div>${music()}${music()}</div><div>${card('<b>Bass</b> playing, the others softer')}${b('❚❚ Pause')}</div></div>`), 'Opens the PDF from CPDL and practises. Nothing changes for computers.', true],
+      [desk('partsong.app/app', `${bar()}<div class="desk2"><div>${h('Take your 3 scores to your phone')}${p('Scan this with your phone\'s camera.')}${p('Or copy the link.')}</div><div class="card">${qr()}</div></div>`), 'Copy all your scores shows the sealed link as a QR code too.', true],
+      [addQ('3 scores from your computer').replace('Shared with you', 'From your computer'), 'The phone camera opens the link. With the app: the scores are added. Without: the store first, then Paste.'],
+    ],
+    needs: ['Landing page, computer version, with a QR code to the phone (§1)', 'A QR code of the sealed link on Copy all your scores (new, see below)'],
+    counts: ['Open Partsong on a computer', 'Scores moved by QR code'] },
+
+  { id: 'B1', g: 'share', plat: 'Android', st: 'today', title: 'Gets a link and has the app',
+    who: 'An alto in the same section, with Partsong on their Android phone.',
+    want: 'I want the score my friend marked up, with no fuss.',
+    frames: [
+      [chat('Altos (WhatsApp)', 'Sam', 'Here\'s the Hallelujah, I\'ve marked our bit'), 'A section mate sends a link from Partsong.'],
+      [addQ(), 'Android opens the app itself. Add.'],
+      [playing(), 'Plays at once.'],
+    ],
+    needs: ['Nothing new. Keep the /#s= address so these links never break.'],
+    counts: ['receive: link, receive-added, play-received (counted today)'] },
+
+  { id: 'B2', g: 'share', plat: 'Android', st: 'and', title: 'Gets a link and has no app',
+    who: 'A new soprano who has just joined the choir.',
+    want: 'I want to hear the piece now, and not lose it when I install the app.',
+    frames: [
+      [chat('Sopranos (WhatsApp)', 'Alex', 'This is how I learn mine, try it'), 'Taps the link.'],
+      [doorway(), 'Chrome opens a doorway, not the whole app: the score\'s name, Listen, and the app.'],
+      [store('Google Play', 'Install'), 'The link was copied as Play opened.'],
+      [paste(), 'The app offers the score. If they missed it, tapping the link again works too.'],
+      [playing('Soprano'), 'In the app, with the soprano line.'],
+    ],
+    needs: ['Share doorway at /#s= (§1)', 'Copy the link, then open Play (§2)', 'Paste card (§2)'],
+    counts: ['Doorway seen, Listen tapped, store tapped', 'Pasted, or tapped again, in the app'] },
+
+  { id: 'B3', g: 'share', plat: 'iPhone', st: 'ios', title: 'Gets a link on an iPhone with no app',
+    who: 'A tenor with an iPhone, sent a link in Messages.',
+    want: 'I want it in a real app, with the score I was sent.',
+    frames: [
+      [chat('Messages', '', 'Tenors, here\'s Fauré, our part is highlighted', 'imsg'), 'Taps the link.'],
+      [sab + doorway().replace(url('partsong.app'), ''), 'Safari\'s doorway, with Safari\'s banner above it.'],
+      [store('App Store', 'Get'), 'Gets the app. The link was copied.'],
+      [`${bar()}<div class="alert"><div><b>“Partsong” would like to paste from “Safari”</b></div><div class="ab">Don’t Allow Paste</div><div class="ab">Allow Paste</div></div>`, 'Taps Paste on the first screen, and iPhone asks once.'],
+      [playing('Tenor'), 'Added and playing.'],
+    ],
+    interim: 'Until Apple accepts the app, the doorway adds the score to the web app in Safari, as today.',
+    needs: ['Doorway (§1)', 'Paste card on iPhone (§4)', 'App-first on iPhones, switched by stores.json (§4)'],
+    counts: ['Doorway seen, store tapped (iPhone)', 'Pasted in the app'] },
+
+  { id: 'B4', g: 'share', plat: 'iPhone', st: 'ios', title: 'Gets a link and has the iPhone app',
+    who: 'A singer who already has Partsong from the App Store.',
+    want: 'I want the link to open my app, not a website.',
+    frames: [
+      [chat('Messages', '', 'New piece for Thursday', 'imsg'), 'Taps the link.'],
+      [addQ('Thursday’s piece'), 'With Universal Links, iPhone opens the app. Add.'],
+      [playing(), 'Plays.'],
+    ],
+    interim: 'In the first App Store release, which has no Universal Links, the link opens Safari\'s doorway. Its button says "Open in the app": it copies the link, and the app\'s Paste card takes it. The update with Universal Links makes this one tap.',
+    needs: ['Universal Links: Associated Domains and the site\'s Apple association file, matching #s= (§4)', 'The app passes an opened link to its page (§4)', 'Doorway\'s "Open in the app" for the first release (new, see below)'],
+    counts: ['Opened in the app from a link (iPhone)'] },
+
+  { id: 'B5', g: 'share', plat: 'Computer', st: 'today', title: 'Gets a link on a computer',
+    who: 'A choir member who reads email on a laptop.',
+    want: 'I want to listen at my desk, and maybe on my phone later.',
+    frames: [
+      [desk('mail', `${chat('Inbox', 'From the choir secretary', 'Scores for the spring concert: the Stainer, in Partsong', 'mail')}`), 'Clicks the link in an email.', true],
+      [desk('partsong.app/app', `${bar()}<div class="desk2"><div>${addQ().replace(bar(), '')}</div><div class="card">${p('On your phone too')}${qr()}</div></div>`), 'On a computer the link goes straight into the web app. A QR code offers it on the phone.', true],
+    ],
+    needs: ['Doorway sends computers to /app with the link (§1)', 'QR code to the phone, carrying this score (new, see below)'],
+    counts: ['receive: link on computers', 'Scores sent to a phone by QR code'] },
+
+  { id: 'C1', g: 'returning', plat: 'Phone', st: 'and', title: 'Has scores in the phone\'s browser today',
+    who: 'A regular who added Partsong to the home screen months ago, with 6 scores.',
+    want: 'I want the app without losing the scores I\'ve already marked up.',
+    frames: [
+      [`<div class="home">${Array.from({ length: 12 }, (_, i) => `<span class="ic ${i === 5 ? 'ps' : ''}"></span>`).join('')}</div>`, 'Opens the Partsong icon from the home screen.'],
+      [`${bar()}<div class="lib">${['Hallelujah chorus', 'Fauré: Cantique', 'If ye love me', 'Stainer: God so loved'].map(t => `<div>${t}</div>`).join('')}</div>${card(`${h('Partsong is now an app')}${p('Your 6 scores come with you.')}${b('Get the app', 'co')}`, 'mine')}`, 'It opens /app, not the landing page, with the move to the app at the top.'],
+      [store('Google Play', 'Install'), 'Same move as A2: sealed, copied, then the store.'],
+      [paste('your 6 scores from your browser', 'Paste'), 'All 6 arrive, with marks and settings.'],
+      [`${url('partsong.app/app')}${card(`${h('Your scores are in the app')}${b('Open the app')}`)}${p('This copy stays until you delete it.')}`, 'The old icon now points to the app.'],
+    ],
+    interim: 'On iPhones, this switches on once Apple has accepted the app. A library over the link\'s 200 MB limit is offered the backup file instead.',
+    needs: ['Home-screen installs land on /app, not the landing page (§1)', 'The move, for a whole library (§2)'],
+    counts: ['Move offered and made, by library size', 'Pasted in the app'] },
+
+  { id: 'C2', g: 'returning', plat: 'App', st: 'today', title: 'Sends a score to the section',
+    who: 'The singer who shares: usually someone who found Partsong themselves.',
+    want: 'I want my section mates to have the score I marked, in one message.',
+    frames: [
+      [`${bar()}<div class="lib">${['Hallelujah chorus', 'Fauré: Cantique', 'If ye love me'].map(t => `<div>${t}</div>`).join('')}</div>${b('Share “Hallelujah chorus”')}`, 'Shares from the app.'],
+      [`${bar()}${music(false)}<div class="card">${p('Share to')}<div class="row"><b>WhatsApp</b><b>Messages</b><b>Mail</b></div></div>`, 'The phone\'s own share sheet.'],
+      [chat('Altos (WhatsApp)', 'You', 'Here\'s the Hallelujah, I\'ve marked our bit'), 'Each person who taps it follows B1 to B5.'],
+    ],
+    needs: ['Nothing new. The link\'s preview (its title and picture in WhatsApp) is worth checking against the doorway.'],
+    counts: ['share, first-share by how the sharer came (counted today)'] },
+];
+
+const edges = [
+  ['Opened in WhatsApp\'s or Facebook\'s own browser', 'Those browsers can\'t open apps or stores reliably. The doorway says "Open in Chrome" or "Open in Safari", with Copy link, as Partsong\'s in-app note does today.'],
+  ['A link older than a month', 'It has expired. The doorway says "Ask for it to be shared again", as today.'],
+  ['An older Android app (1.574 and before)', 'Links stay at /#s=, so they still open it.'],
+  ['A library too big for one link', 'Over 200 MB, the move offers the backup file instead, opened in the app with Open PDF.'],
+  ['The singer never comes back to the browser and misses the Paste card', 'Tapping the link again works for shares. If the counts show many lost, the app can look at the clipboard by itself on first opening.'],
+  ['iPad', 'An open question: whether the App Store listing includes iPad. If it doesn\'t, iPads keep the web app.'],
+];
+
+const surfaced = [
+  ['A QR code on computers', 'For "Get it on your phone" on the landing page, for Copy all your scores, and for a score received on a computer. It moves a computer\'s scores to the phone with one scan (A4, B5).'],
+  ['"Open in the app" on iPhone before Universal Links', 'For the first App Store release, the doorway copies the link and the app\'s Paste card takes it (B4).'],
+  ['In-app browsers', 'The doorway needs the same "Open in Chrome or Safari" note the app has today (edge cases).'],
+  ['Link previews', 'What WhatsApp shows for a shared link should match the doorway: the score\'s name, not just "Partsong" (C2).'],
+];
+
+const chip = k => `<span class="chip"><i class="dot ${S[k][0]}"></i>${S[k][1]}</span>`;
+const fig = ([html, cap, wide]) => `<figure class="${wide ? 'wide' : ''}"><div class="dev">${wide ? '<div class="tabs"><i></i><i></i><i></i></div>' : ''}<div class="scr">${html}</div></div><figcaption>${cap}</figcaption></figure>`;
+const art = s => `<article id="${s.id.toLowerCase()}"><div class="top"><span class="id">${s.id}</span><h3>${s.title}</h3>${chip(s.st)}<span class="chip">${s.plat}</span></div><p class="who">${s.who}</p><p class="want">“${s.want}”</p><div class="frames">${s.frames.map(fig).join('')}</div>${s.interim ? `<p class="interim"><b>Meanwhile:</b> ${s.interim}</p>` : ''}<div class="cols"><div><h4>Needs</h4><ul>${s.needs.map(n => `<li>${n}</li>`).join('')}</ul></div><div><h4>Counted by</h4><ul>${s.counts.map(n => `<li>${n}</li>`).join('')}</ul></div></div></article>`;
+
+document.getElementById('main').innerHTML = groups.map(g => `<section id="${g.id}"><h2>${g.title}</h2><p class="lede">${g.lede}</p>${stories.filter(s => s.g === g.id).map(art).join('')}</section>`).join('')
+  + `<section id="edges"><h2>Edge cases</h2><p class="lede">Each needs an answer before the doorway and the move ship.</p><article><ul class="edge">${edges.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`
+  + `<section id="surfaced"><h2>What this adds to the plan</h2><p class="lede">Walking through the stories turned up four things the to-do list didn't have.</p><article><ul class="edge">${surfaced.map(([a, c]) => `<li><b>${a}.</b> ${c}</li>`).join('')}</ul></article></section>`;
+
+const rows = [['Search or AI', 'search'], ['Shared link', 'share'], ['Already using', 'returning']];
+const cols = ['Computer', 'Android', 'iPhone'];
+const inCol = (s, c) => s.plat === c || (s.plat === 'Phone' && c !== 'Computer') || (s.plat === 'App' && c !== 'Computer');
+document.getElementById('matrix').innerHTML = `<div class="ch"></div>${cols.map(c => `<div class="ch">${c}</div>`).join('')}` + rows.map(([label, g]) => `<div class="rh">${label}</div>${cols.map(c => `<div data-c="${c}">${stories.filter(s => s.g === g && inCol(s, c)).map(s => `<a href="#${s.id.toLowerCase()}"><i class="dot ${S[c === 'iPhone' && s.st === 'and' ? 'ios' : s.st][0]}"></i><b>${s.id}</b><span>${s.title}</span></a>`).join('') || '<span style="color:#d8d6ff">–</span>'}</div>`).join('')}`).join('');
+
+addEventListener('claude:export', e => e.detail.setRows('#main', stories.map(s => ({ Story: s.id, Title: s.title, Platform: s.plat, Status: S[s.st][1], Who: s.who, Wants: s.want, Steps: s.frames.map(f => f[1]).join(' → '), Meanwhile: s.interim || '', Needs: s.needs.join('; '), Counted: s.counts.join('; ') }))));
+}
+</script>
+</body>
+</html>

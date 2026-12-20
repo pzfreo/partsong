@@ -30,6 +30,9 @@
   - [ ] `#import=`, `#receive` and `#reports=` → `/app`, with the same `#…`
 - [ ] The share doorway: `/#s=…` links keep their address, so links already sent still work and older Android apps still open them.
   - [ ] It shows the score's name, "listen in your browser", and "get the app, the score comes with you".
+- [ ] The doorway in WhatsApp's or Facebook's own browser says "Open in Chrome" or "Open in Safari", with Copy link, as the in-app note does now.
+- [ ] A shared link's preview in WhatsApp shows the score's name, matching the doorway.
+- [ ] QR codes on computers: "Get it on your phone" on the landing page, and on a score received there.
 - [ ] Topic pages, get-partsong.html and `stores.mjs`:
   - [ ] Open Partsong → the store on phones, `/app` on computers.
   - [ ] Store lines go on the new pages.
@@ -50,6 +53,7 @@
 - [ ] App: a Paste card on the empty first screen. It takes the link or the code, using the same reading as Copy all your scores.
 - [ ] Web, once moved: "Your scores are in the app".
   - [ ] Later links and files go to the app with an Android `intent:` link, falling back to Play.
+- [ ] Copy all your scores shows the sealed link as a QR code too, so a computer's scores reach the phone with one scan.
 - [ ] Counts: move offered, move made, pasted in the app, opened in the app.
 - [ ] Checks: on the emulator end to end; Paste with the link and with the code; a too-big library offers the backup file.
 - [ ] Test site and APK. (you) Try it on the Pixel.
@@ -73,6 +77,7 @@
   - [ ] `apple-app-site-association` on partsong.app, matching `/` with `#s=*`.
   - [ ] The app passes an opened link to its page, as Android's MainActivity does.
 - [ ] Paste card on iPhone (the paste prompt).
+- [ ] The first App Store release has no Universal Links: the doorway's "Open in the app" copies the link, and the app's Paste card takes it.
 - [ ] Moving to the app and app-first, switched on for iPhones by stores.json.
 - [ ] (you) Submit the App Store update.
 
@@ -82,6 +87,8 @@
 - [ ] Store pages: subtitle and keywords ("learn your choir part", "rehearsal tracks", "SATB"), screenshots led by photo → plays your part, and a 15–30 s preview video. (you) Upload them.
 - [ ] Repertoire pages for the Easter pieces, linked to public-domain CPDL editions, by mid-January. (you) Choose the pieces.
 - [ ] Channel tags on the links we hand out: App Store `ct=` and Play `utm_`.
+
+Storyboards for each way in: docs/storyboards.html.
 
 ## Parked
 
