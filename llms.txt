@@ -1,14 +1,14 @@
 # Partsong
 
-> Partsong (https://partsong.app/) is a free web app for choir singers. You photograph choral sheet music or open a PDF or MusicXML file, Partsong reads the music on your device, and plays just your part (soprano, alto, tenor, bass or any other line) louder than the others, at any speed, with the score following along. No account, no download, no adverts; free software (AGPL).
+> Partsong (https://partsong.app/) is a free app for choir singers, in the browser or as an Android app. You photograph choral sheet music or open a PDF or MusicXML file, Partsong reads the music on your device, and plays just your part (soprano, alto, tenor, bass or any other line) louder than the others, at any speed, with the score following along. No account, no adverts; free software (AGPL).
 
 Key facts:
 
-- Runs in the browser on Android phones, iPhones, iPads and computers. Reading music can take longer on iPhones and iPads, because Safari gives web pages less memory; scores shared from Partsong open and play straight away everywhere.
+- Runs in the browser on Android phones, iPhones, iPads and computers, with nothing to install. A free Android app is on Google Play (https://play.google.com/store/apps/details?id=app.partsong); it reads music faster and keeps reading while you use other apps. An iPhone app is coming. Reading music can take longer in Safari on iPhones and iPads, because Safari gives web pages less memory; scores shared from Partsong open and play straight away everywhere.
 - Reads printed choral music: hymns, anthems, carols, part-songs, motets. Not handwritten music.
-- Built for complex choral layouts as well as simple ones: it shows the lines of music (systems) it found so the singer can correct them, and the singer can mark their part on the music where the layout changes or two voices share a staff.
+- Built for complex choral layouts as well as simple ones: where a page's layout is unusual, it shows the lines of music (systems) it found so the singer can correct them, and the singer can mark their part on the music where the layout changes or two voices share a staff.
 - Practice controls: the other parts' volume, tempo, looping a range of bars, the part's octave (for tenors reading a treble clef with an 8).
-- Sharing: one singer reads a piece and sends the choir a link, so others don't read it themselves; links are encrypted on the device and last a month. A recording of one part can be sent as an audio file.
+- Sharing: one singer reads a piece and sends the choir a link, so others don't read it themselves; links are encrypted on the device and last a month. All of a singer's scores can be copied to another device with one link or code, or a backup file. A recording of one part can be sent as an audio file.
 - Privacy: music is read on the device and not uploaded, except when shared as an encrypted link.
 
 ## Guides
@@ -27,12 +27,13 @@ Key facts:
 
 ## Videos
 
-- [Getting started (84 seconds)](https://partsong.app/watch-getting-started.html)
+- [Getting started (90 seconds)](https://partsong.app/watch-getting-started.html)
 - [Difficult scores: fixing the lines of music and marking your part](https://partsong.app/watch-difficult-scores.html)
 
 ## More
 
 - [Questions and answers](https://partsong.app/faq.html)
 - [Help](https://partsong.app/help.html)
+- [Ways to use Partsong: browser or Android app](https://partsong.app/get-partsong.html)
 - [What's new](https://partsong.app/whats-new.html)
 - [Privacy](https://partsong.app/privacy.html)

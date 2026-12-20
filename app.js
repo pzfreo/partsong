@@ -501,8 +501,8 @@ const updateCounted = new Set();
 const countUpdate = (what) => updateCounted.has(what) || (updateCounted.add(what), track(`update-${what} (${updateTag})`, undefined, what === "now" ? 0 : 30));
 // The apps can't reload into a new version: their store has it. They ask the
 // site which version that is (stores.json: set when a store has let one out),
-// every 6 hours at most (the privacy page says so), however often they're
-// opened, and Update goes to the store. Later is for a week, and so is Update
+// each time they open or come back into view, at most every 10 minutes (the
+// privacy page says so), and Update goes to the store. Later is for a week, and so is Update
 // (the store may not have it for this phone yet), unless this version is too
 // old for today's links and files (stores.json's "Oldest").
 let appUpdate = null;
