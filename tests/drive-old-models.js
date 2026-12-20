@@ -10,7 +10,7 @@ const cache = await caches.open("partscanner-models-v1");
 const old = new URL("models/encoder_pytorch_model_465-old.onnx", location.href).href;
 await cache.put(old, new Response(new Uint8Array(10)));
 await cache.put(old + "?piece=0", new Response(new Uint8Array(10)));
-document.querySelector("#library-empty .try-sample").click();
+document.querySelector("#home .footer-sample .try-sample").click();
 await waitFor(() => document.querySelectorAll("#pages img").length === 3 && !$("recognise").disabled, 30000, "sample pages");
 await waitFor(() => localStorage.getItem("partsong-reader-fetched"), 900000, "reader downloaded");
 const urls = (await cache.keys()).map((k) => k.url);

@@ -8,7 +8,7 @@ const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (D
 const $ = (id) => document.getElementById(id);
 const db = await import("/db.js");
 await sleep(500);
-document.querySelector("#library-empty .try-sample").click();
+document.querySelector("#home .footer-sample .try-sample").click();
 await waitFor(() => document.querySelectorAll("#pages img").length === 3 && !$("recognise").disabled, 30000, "sample pages");
 $("recognise").click();
 await waitFor(() => !$("practice").hidden, 900000, "read");

@@ -17,7 +17,13 @@ try {
   if (r.openedOnPart) { await touchTap(innerWidth / 2, document.querySelector("header").offsetHeight + 60); await sleep(700); }
   r.firstTapCloses = $("panel").hidden;
   const sideways = innerWidth > innerHeight && matchMedia("(pointer: coarse)").matches; // (a phone held sideways)
-  if (sideways && !document.body.classList.contains("big")) { $("big").click(); await sleep(800); }
+  if (sideways) {
+    // Sideways but not (yet) in the landscape view: the sheet is still usable (a short screen).
+    document.querySelector('.chip[data-open="part"]').click(); await sleep(700);
+    r.sidewaysPlainSheet = Math.round($("panel").getBoundingClientRect().height);
+    document.querySelector('.chip[data-open="part"]').click(); await sleep(500);
+    if (!document.body.classList.contains("big")) { $("big").click(); await sleep(800); }
+  }
   r.sideways = sideways;
   for (const tab of ["part", "tempo", "share"]) {
     document.querySelector(`.chip[data-open="${tab}"]`).click();
@@ -25,7 +31,7 @@ try {
     const sheet = $("panel").getBoundingClientRect();
     const head = document.querySelector("header").offsetHeight * !document.body.classList.contains("big");
     // The music left showing: above the sheet, or to its left sideways.
-    const beside = sheet.left > innerWidth / 3;
+    const beside = sheet.width <= innerWidth * 0.7; // (as app.js keepInView tells them)
     const shown = beside ? sheet.left : sheet.top - head;
     const at = beside ? [sheet.left / 2, innerHeight / 2] : [innerWidth / 2, head + (sheet.top - head) / 2];
     if (tab === "part") await shot(false);
@@ -34,7 +40,7 @@ try {
     r[tab] = { shown: Math.round(shown), closedByTap: $("panel").hidden };
   }
   $("play").click();
-  r.ok = r.openedOnPart && r.firstTapCloses && ["part", "tempo", "share"].every((t) => r[t].shown >= 150 && r[t].closedByTap);
+  r.ok = r.openedOnPart && r.firstTapCloses && (!sideways || r.sidewaysPlainSheet >= 150) && ["part", "tempo", "share"].every((t) => r[t].shown >= 150 && r[t].closedByTap);
 } catch (e) {
   r.error = String(e.stack || e);
 }

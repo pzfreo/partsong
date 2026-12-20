@@ -276,6 +276,7 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
    the detailed controls slide up above it. */
 :root { --transport-h: calc(120px + env(safe-area-inset-bottom)); }
 #practice { padding-bottom: var(--transport-h); }
+html.sheet-open #practice { padding-bottom: calc(var(--transport-h) + 55dvh); } /* (a short score, or its last lines: scrolled up above an open sheet) */
 .transport {
   position: fixed;
   left: 0;
@@ -330,7 +331,8 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
   bottom: var(--transport-h);
   z-index: 2;
   /* (never all of it: some music always shows above, and a tap on it puts the sheet away) */
-  max-height: min(55dvh, calc(100dvh - var(--transport-h) - 64px - 160px));
+  /* (a short screen, a phone sideways outside the landscape view: still 150px of sheet) */
+  max-height: max(150px, min(55dvh, calc(100dvh - var(--transport-h) - 64px - 160px)));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 16px 16px;

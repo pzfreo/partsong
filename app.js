@@ -678,10 +678,13 @@ async function hearSample(e) {
     if (here) openScore(here);
     else {
       entry.title = "If ye love me (sample)";
+      entry.sample = true; // (not the singer's own: not offered to bring to the app, not counted)
       await db.put(await asNewScore(entry));
       openScore(entry);
     }
     if (!player?.playing) $("play").click();
+    // (Started this long after the tap, a browser may keep the sound off: then Play, to tap.)
+    setTimeout(() => player?.playing && player.ctx?.state !== "running" && $("play").click(), 1500);
   } catch (err) {
     showNotice(`Couldn't open the sample: ${err.message}. Check your connection and try again.`);
   } finally {
@@ -692,6 +695,7 @@ for (const b of document.querySelectorAll(".hear-sample")) b.onclick = hearSampl
 // The card: where is "home" (n: scores that can go) or "practice" (after a read or a shared score).
 function renderAppOffer(where, n = 0) {
   const el = $(`app-offer-${where}`);
+  if (el.dataset.busy) return; // (getting the scores ready, or Ready: left as it is)
   el.hidden = true;
   if (!ANDROID_WEB || !STORES.play) return;
   const state = saved(OFFER_KEY);
@@ -718,7 +722,7 @@ function offerCard(el, kind, n, where) {
   else go.innerHTML = `<img src="store-google-play.png" alt="${words[2]} on Google Play" width="155" height="60">`; // (the store's own badge)
   const no = Object.assign(document.createElement("button"), { textContent: words[3] });
   el.querySelector(".actions").append(go, no);
-  if (kind === "installed") go.onclick = () => handOver(el);
+  if (kind === "installed") go.onclick = () => (go.disabled = true) && handOver(el);
   else {
     Object.assign(go, { href: STORES.play, target: "_blank", rel: "noopener" });
     go.onclick = () => {
@@ -731,12 +735,12 @@ function offerCard(el, kind, n, where) {
   no.onclick = () => {
     save(OFFER_KEY, "declined");
     track(`app-offer: ${kind === "installed" ? "not installed" : "declined"}`);
-    el.hidden = true;
-    showNotice("Fine: Partsong won't ask again. It carries on here as before.");
+    el.innerHTML = `<p>Fine: Partsong won't ask again. It carries on here as before.</p>`; // (in the card: on a score's screen, home's notice isn't seen)
+    setTimeout(() => (el.hidden = true), 4000);
   };
   el.hidden = false;
-  if (!offerCard.shown?.has(kind)) {
-    (offerCard.shown ??= new Set()).add(kind);
+  if (!offerCard.shown?.has(`${kind} ${where}`)) {
+    (offerCard.shown ??= new Set()).add(`${kind} ${where}`);
     track(`app-offer: shown (${kind}${kind === "offer" ? `, ${where}` : ""})`);
   }
 }
@@ -745,7 +749,8 @@ function offerCard(el, kind, n, where) {
 // it isn't there. Two taps: the second opens the app (Chrome opens an app only
 // from a tap).
 async function handOver(el) {
-  const lib = (await db.list().catch(() => [])).filter(inBackup);
+  el.dataset.busy = "1";
+  const lib = (await db.list().catch(() => [])).filter(own);
   el.innerHTML = `<h3>Getting your scores ready…</h3><progress max="1" value="0"></progress><p class="muted" aria-live="polite"></p>`;
   const bar = el.querySelector("progress"), say = el.querySelector("p");
   const lock = await navigator.wakeLock?.request("screen").catch(() => null);
@@ -770,6 +775,7 @@ async function handOver(el) {
     el.querySelector("p").textContent = made.tooBig ? "Save a backup file instead (Copy all your scores, below), and open it in the app with Open PDF." : `${made.why ?? "The link service didn't respond"}. Check your connection.`;
     el.querySelector("button").onclick = () => handOver(el);
     if (made.tooBig) el.querySelector(".actions").hidden = true;
+    delete el.dataset.busy;
     return;
   }
   const fragment = made.link.split("#")[1];
@@ -778,17 +784,19 @@ async function handOver(el) {
   el.innerHTML = `<h3>Ready</h3><p>Open the app, and it asks to add ${lib.length === 1 ? "your score" : `your ${lib.length} scores`}.</p><div class="actions"><a class="button primary">Open Partsong</a></div>`;
   const a = el.querySelector("a");
   a.href = intent;
+  // (Tapped: not offered again on a later visit; the card stays for this one, in case the
+  // app didn't open. Copy all your scores, below, is the other way.)
   a.onclick = () => {
     save(OFFER_KEY, "handed");
     track("app-handover: opened");
-    setTimeout(() => (el.hidden = true), 1500);
   };
 }
 // Back from the store: the card says what's next.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !ANDROID_WEB || !STORES.play) return;
-  if (saved(OFFER_KEY) === "taken") $("app-offer-practice").hidden = true;
-  if (!$("home").hidden) db.list().then((lib) => renderAppOffer("home", lib.filter(inBackup).length), () => {});
+  if (saved(OFFER_KEY) !== "taken") return;
+  $("app-offer-practice").hidden = true;
+  if (!$("home").hidden) db.list().then((lib) => renderAppOffer("home", lib.filter(own).length), () => {});
 });
 
 let installPrompt = null;
@@ -870,8 +878,10 @@ $("library-search").oninput = filterLibrary;
 async function renderLibrary() {
   // A list of rows, not the scores: a row fetches its score when it's tapped.
   let lib = [];
+  let listed = false;
   try {
     lib = await db.list(true);
+    listed = true;
   } catch (e) {
     $("library-status").textContent = `Couldn't open your scores (${e?.message || e?.name || "storage error"}). Close Partsong and open it again.`;
   }
@@ -887,8 +897,8 @@ async function renderLibrary() {
   $("library-nothing").hidden = lib.length > 0;
   $("intro-more").hidden = lib.length > 0; // the explanation is for newcomers
   $("tap-again").hidden = !NATIVE || lib.length > 0; // (the app, new: a shared score's link opens here once tapped again)
-  firstScreen(lib.length);
-  renderAppOffer("home", lib.filter(inBackup).length);
+  firstScreen(listed ? lib.length : 1); // (storage failing isn't someone new)
+  renderAppOffer("home", lib.filter(own).length);
   $("library").replaceChildren(
     ...lib
       .slice()
@@ -3386,7 +3396,7 @@ async function offerImport(entry, done = () => {}, byLink = false) {
   }
   // Someone new to Partsong (no scores here yet, in a browser) sent a link: the score opens
   // straight away, to be heard first, without a question. (The apps still ask.)
-  if (byLink && !NATIVE && !reports && !(await db.list().catch(() => [null])).length) {
+  if (byLink && !NATIVE && !reports && !(await db.list().catch(() => [null])).filter((e) => !e?.sample).length) { // (a heard sample isn't a score of theirs)
     track("receive: opened for a newcomer");
     offerAfterShare = ANDROID_WEB;
     if ((await done()) === false) return;
@@ -3490,6 +3500,7 @@ async function offerBackup({ backup }, done = () => {}) {
 // (backupFile), which is also the copy to keep, and the only way past what a
 // link carries. The card is there with no scores too: a new device starts so.
 const inBackup = (e) => !e.pending && e.nPages > 0 && e.nDone === e.nPages;
+const own = (e) => inBackup(e) && !e.sample; // (the app offer: the singer's own scores, not a sample)
 let backupMade = null; // { ids: the scores, file: the backup file, link, sending: backupLink's state }, while the card is open
 async function openBackup() {
   const lib = await db.list().catch(() => []);
@@ -3922,8 +3933,11 @@ function openScore(entry, nav = "push") {
     const firstBar = (tries = 0) => {
       if (current !== opened || $("panel").hidden || player?.playing) return;
       const view = pageViews[barAt(0).page];
-      if (view?.w && followedBar) keepInView(view.bar);
-      else if (tries < 40) setTimeout(() => firstBar(tries + 1), 100);
+      // (once the page is laid out: before, the bar's box has no size and seems in view)
+      if (view?.w && followedBar && view.bar.getBoundingClientRect().height > 0) {
+        keepInView(view.bar);
+        if (tries >= 0) setTimeout(() => firstBar(-1), 600); // (again, once the pages above have settled)
+      } else if (tries >= 0 && tries < 40) setTimeout(() => firstBar(tries + 1), 100);
     };
     setTimeout(firstBar, 100);
   }
@@ -4053,7 +4067,7 @@ function keepInView(el, mine, wait = false) {
   const top = document.querySelector("header").offsetHeight;
   const bar = document.querySelector(".transport").getBoundingClientRect(); // (down the side in landscape view)
   const sheet = $("panel").getBoundingClientRect();
-  const under = !$("panel").hidden && sheet.left < window.innerWidth / 3; // (a sheet beside the music, sideways, isn't over it)
+  const under = !$("panel").hidden && sheet.width > window.innerWidth * 0.7; // (a sheet beside the music, sideways, isn't over it)
   const bottom = under ? sheet.top : bar.width < window.innerWidth / 2 ? window.innerHeight : bar.top;
   const space = bottom - top;
   if (r.height > space && mine && mine.style.display !== "none") {
@@ -4781,6 +4795,7 @@ function setPanel(open, nav = true, pane = "part") {
   $("panel").hidden = !open;
   $("panel-backdrop").hidden = !open;
   document.documentElement.classList.toggle("sheet-over", open && !$("panel-backdrop").classList.contains("clear"));
+  document.documentElement.classList.toggle("sheet-open", open); // (room under the music to scroll it above the sheet)
   // For a keyboard or a screen reader: into the sheet as it opens, and back
   // to what opened it.
   if (open && !wasOpen) {

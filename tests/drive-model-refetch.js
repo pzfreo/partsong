@@ -6,7 +6,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch {} await sleep(300); } throw new Error("timeout waiting for " + label); };
 const $ = (id) => document.getElementById(id);
 await sleep(500);
-document.querySelector("#library-empty .try-sample").click();
+document.querySelector("#home .footer-sample .try-sample").click();
 await waitFor(() => document.querySelectorAll("#pages img").length === 3 && !$("recognise").disabled, 30000, "sample pages");
 await waitFor(() => localStorage.getItem("partsong-reader-fetched"), 900000, "reader downloaded");
 const cache = await caches.open("partscanner-models-v1");

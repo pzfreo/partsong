@@ -186,6 +186,7 @@ export async function list(thumbs = false) {
     stopped: e.stopped,
     resumes: e.resumes,
     locked: e.locked,
+    sample: e.sample,
     readSeconds: e.readSeconds,
     nPages: e.pages?.length ?? 0,
     nDone: e.pages?.filter(Boolean).length ?? 0,

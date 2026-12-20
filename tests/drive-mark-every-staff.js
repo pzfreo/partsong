@@ -15,7 +15,7 @@ if (pdfPath) {
   await waitFor(() => /^Check the pages/.test($("status").textContent), 120000, "pages added");
   $("recognise").click();
 } else {
-  document.querySelector("#library-empty .try-sample").click();
+  document.querySelector("#home .footer-sample .try-sample").click();
   await waitFor(() => document.querySelectorAll("#pages img").length === 3 && !$("recognise").disabled, 30000, "sample pages");
   $("recognise").click();
 }

@@ -8,7 +8,7 @@ console.log("__MARK__ vo:intro"); await sleep(VO.intro * 1000 + 300);
 await hideCard();
 // 1. Start: a photo or PDF of the music (here, the sample).
 await vo("add", "Take photos of your music, or open a PDF.", "We'll use the sample score.", "middle");
-await tap(document.querySelector("#library-empty .try-sample"));
+await tap(document.querySelector("#home .footer-sample .try-sample"));
 await hush();
 await waitFor(() => document.querySelectorAll("#pages img").length === 3 && !$("recognise").disabled, 30000, "sample pages");
 await sleep(400);
