@@ -17,6 +17,13 @@ const [dir, file = new URL("../stores.json", import.meta.url)] = process.argv.sl
 if (!dir) throw new Error("usage: stores.mjs <site-dir> [stores.json]");
 const stores = JSON.parse(readFileSync(file, "utf8"));
 const { play, appStoreId, appStoreSoon, why } = stores;
+// The first App Store version that takes partsong.app links (Universal Links) and
+// partsong://open (a library brought from Safari): until the store has it
+// (appStoreVersion), the site offers iPhones only the badge, not the app's journeys
+// (app.js, STORE). 0: not known yet.
+const appStoreLinksFrom = stores.appStoreLinksFrom ?? 0;
+if (!Number.isInteger(appStoreLinksFrom) || appStoreLinksFrom < 0) throw new Error(`stores.json: appStoreLinksFrom must be a version number such as 612, or 0: ${JSON.stringify(appStoreLinksFrom)}`);
+const appStoreLinks = !!appStoreId && appStoreLinksFrom > 0 && (stores.appStoreVersion ?? 0) >= appStoreLinksFrom;
 for (const store of ["play", "appStore"]) {
   const version = stores[`${store}Version`] ?? 0, oldest = stores[`${store}Oldest`] ?? 0;
   for (const n of [version, oldest]) {
@@ -75,8 +82,8 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
 {
   const path = join(dir, "app.js");
   const text = readFileSync(path, "utf8");
-  const mark = 'const STORES = { play: "", appStore: "" };';
-  if (text.includes(mark)) writeFileSync(path, text.replace(mark, `const STORES = ${JSON.stringify({ play, appStore: appStoreId })};`));
+  const mark = 'const STORES = { play: "", appStore: "", appStoreLinks: false };';
+  if (text.includes(mark)) writeFileSync(path, text.replace(mark, `const STORES = ${JSON.stringify({ play, appStore: appStoreId, appStoreLinks })};`));
   else if (!text.includes("const STORES = {")) throw new Error("app.js: no STORES to set");
 }
 if (play) {

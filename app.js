@@ -625,7 +625,7 @@ if (NATIVE) {
   }, 0);
 }
 // Where the apps are, once they're listed (scripts/stores.mjs fills this in on a built site).
-const STORES = { play: "", appStore: "" };
+const STORES = { play: "", appStore: "", appStoreLinks: false };
 // On a phone, only that phone's app is offered.
 for (const link of document.querySelectorAll(".get-app [data-for]")) {
   const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
@@ -642,10 +642,12 @@ for (const link of document.querySelectorAll(".get-app [data-for]")) {
 // it (handOver): on Android by an intent, on an iPhone or iPad by the app's own
 // partsong: address (Info.ios.plist). Nothing is moved: the browser keeps its
 // copy. Android has this with the Play listing (stores.json play), the iPhone
-// and iPad with the App Store's (appStoreId).
+// and iPad once the App Store has an app that takes partsong.app links and
+// partsong://open (stores.json appStoreLinksFrom, scripts/stores.mjs): the
+// listing alone (appStoreId) shows only the badge.
 const PHONE = NATIVE ? "" : deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
 const STORE = PHONE === "Android" && STORES.play ? { url: STORES.play, badge: "store-google-play.png", w: 155, h: 60, name: "Google Play", alt: "Get it on Google Play" }
-  : PHONE === "iPhone" && STORES.appStore ? { url: `https://apps.apple.com/app/id${STORES.appStore}`, badge: "store-app-store.svg", w: 135, h: 45, name: "the App Store", alt: "Download on the App Store" }
+  : PHONE === "iPhone" && STORES.appStoreLinks ? { url: `https://apps.apple.com/app/id${STORES.appStore}`, badge: "store-app-store.svg", w: 135, h: 45, name: "the App Store", alt: "Download on the App Store" }
   : null;
 const PHONE_WEB = !!STORE; // (a phone's browser, with its app in the store)
 const USE_WEB_KEY = "partsong.useWeb", OFFER_KEY = "partsong.appOffer"; // offer: "" | taken | declined | handed
@@ -796,9 +798,28 @@ async function handOver(el) {
   a.href = intent;
   // (Tapped: not offered again on a later visit; the card stays for this one, in case the
   // app didn't open. Copy all your scores, below, is the other way.)
-  a.onclick = () => {
+  const opened = () => {
     save(OFFER_KEY, "handed");
     track("app-handover: opened");
+  };
+  if (PHONE !== "iPhone") return void (a.onclick = opened);
+  // (iPhone: with no app to take partsong://, Safari only says the address is invalid; Safari
+  // asks first when there is one. So it's done once the page goes out of view: if it hasn't
+  // after a few seconds, the card says how to get the app, and still waits a while.)
+  a.onclick = () => {
+    let done = false;
+    const away = () => document.hidden && !done && ((done = true), opened());
+    document.addEventListener("visibilitychange", away);
+    setTimeout(() => document.removeEventListener("visibilitychange", away), 60000);
+    setTimeout(() => {
+      if (done || el.querySelector(".not-opened")) return;
+      track("app-handover: didn't open (iPhone)");
+      const p = Object.assign(document.createElement("p"), { className: "not-opened", textContent: "Partsong didn't open? Get it from the App Store first, then come back here and tap Open Partsong again." });
+      const get = Object.assign(document.createElement("a"), { className: "store-badge", href: STORE.url, target: "_blank", rel: "noopener" });
+      get.innerHTML = `<img src="${STORE.badge}" alt="Get Partsong on ${STORE.name}" width="${STORE.w}" height="${STORE.h}">`;
+      el.querySelector(".actions").before(p);
+      el.querySelector(".actions").append(get);
+    }, 4000);
   };
 }
 // Back from the store: the card says what's next.

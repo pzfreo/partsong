@@ -5,6 +5,7 @@
   "appStoreId": "",
   "appStoreVersion": 0,
   "appStoreOldest": 0,
+  "appStoreLinksFrom": 0,
   "why": "The app reads your music faster, and keeps reading while you use other apps.",
   "appStoreSoon": true
 }

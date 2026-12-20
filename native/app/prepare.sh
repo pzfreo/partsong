@@ -169,8 +169,8 @@ fi
 # iPhone: a tapped https://partsong.app/#s=... link (a shared score, or a
 # library brought across) opens the app (Universal Links): the app claims the
 # site here, and the site agrees in its .well-known/apple-app-site-association.
-# The
-# system's word reaches src/lib.rs, opened.
+# The system's word reaches src/lib.rs, opened. (Associated Domains needs the
+# paid team: a build signed by a free Personal Team can't have it.)
 ENT=src-tauri/gen/apple/partsong-native_iOS/partsong-native_iOS.entitlements
 if [ -f $ENT ] && ! grep -q associated-domains $ENT; then
   python3 - $ENT <<'PY'
