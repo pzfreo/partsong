@@ -8,7 +8,7 @@ license = "AGPL-3.0-only"
 [dependencies]
 partsong-omr = { path = "../../omr-rs" }
 # the same revision omr-rs is built on
-homr-rs = { git = "https://github.com/pzfreo/homr-rs", rev = "51353c01804b18a1c0cbf2dfb00f5935e9086fe4" }
+homr-rs = { git = "https://github.com/pzfreo/homr-rs", rev = "2c518433bd2bbd6513aaf2abf40573a833f2ec4f" }
 
 [dev-dependencies]
 png = "0.17"
