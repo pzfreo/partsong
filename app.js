@@ -4511,8 +4511,9 @@ function toggleMark(page, e) {
   setMarks(manual, markedStaff);
 }
 
-// Shades the staff you've marked in each system; while marking, the next line
-// still to mark is outlined.
+// Shades the staff you've marked in each system, or, with nothing marked, the
+// staff of the part chosen from the list (Part 2, alto?); while marking, the next
+// line still to mark is outlined.
 function renderMarks() {
   const next = marking && !fixing && Object.keys(current.manual).length ? nextUnmarked() : null;
   for (const [p, view] of pageViews.entries()) {
@@ -4526,11 +4527,13 @@ function renderMarks() {
       for (const [k, v] of Object.entries({ class: "unmarked-next", x: x0 - pad, y: next.y0 - pad, width: x1 - x0 + 2 * pad, height: next.y1 - next.y0 + 2 * pad, rx: view.w * 0.008 })) outline.setAttribute(k, v);
       view.marks.append(outline);
     }
-    for (const [sysIndex, lineId] of Object.entries(current.manual)) {
+    const marked = Object.keys(current.manual).length ? current.manual : marking ? {} : Object.fromEntries(score.systems.map((_, i) => [i, current.mine]));
+    for (const [sysIndex, lineId] of Object.entries(marked)) {
       const sys = score.systems[sysIndex];
       const line = score.lines[lineId];
       const tapped = sys?.page === p && sys.staves.find((st) => st.key === current.markedStaff?.[sysIndex] && st.lines.includes(Number(lineId)));
-      const staff = tapped || (sys?.page === p && (sys.staves.find((st) => st.lines.includes(Number(lineId))) ?? sys.staves.find((st) => st.key === line?.staffKey)));
+      // (A chosen part is shaded only where a staff has it: not on a system without it.)
+      const staff = tapped || (sys?.page === p && (sys.staves.find((st) => st.lines.includes(Number(lineId))) ?? (marked === current.manual ? sys.staves.find((st) => st.key === line?.staffKey) : null)));
       if (!staff) continue;
       const px = view.w * 0.015;
       const py = view.h * 0.012;
@@ -4660,6 +4663,7 @@ function renderLines() {
         updateEntry(current.id, { mine: line.id });
         renderLines();
         applyMix();
+        renderMarks();
       };
       const include = li.querySelector('input[type="checkbox"]');
       include.checked = !current.excluded.includes(line.id);
