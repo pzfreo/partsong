@@ -3303,15 +3303,16 @@ const MOST_URL_BYTES = 80e6;
 async function receiveFromUrl() {
   const raw = decodeURIComponent(location.hash.slice("#url=".length));
   history.replaceState(null, "", location.pathname);
+  // The apps carry the pages but not their scores: a page's own address is partsong.app's.
   let url = null;
   try {
-    url = new URL(raw, location.href);
+    url = new URL(raw, NATIVE ? "https://partsong.app/" : location.href);
   } catch {}
   if (!url || (url.protocol !== "https:" && url.origin !== location.origin)) {
     showNotice("This link doesn't point to a score Partsong can open.");
     return;
   }
-  const own = url.origin === location.origin;
+  const own = url.origin === location.origin || (NATIVE && url.origin === "https://partsong.app");
   track(`receive: url${own ? ` ${url.pathname}` : " (another site)"}`);
   firstStep("score link opened");
   $("library-status").textContent = "Fetching…";

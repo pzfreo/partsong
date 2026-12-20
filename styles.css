@@ -420,6 +420,8 @@ header .share-btn { color: #ffffff; }
 .legal-links { margin-top: 32px; }
 .help-links li { margin: 8px 0; }
 .report-link a { color: var(--accent); }
+.pieces-link { margin: 0 auto 8px; text-align: center; font-size: 0.85rem; line-height: 1.6; }
+.pieces-link a { color: var(--accent); }
 .hint a { color: var(--accent); }
 header a.icon-btn { color: inherit; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .about-card h2 small { font-size: 0.8rem; font-weight: 400; color: var(--muted); }
