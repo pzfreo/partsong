@@ -119,8 +119,9 @@ async function checkRoom(notKept) {
 // memory, where the extra memory would end the read anyway: stopped as before
 // (what's stored so far is kept, and the download carries on from there).
 const held = new Map(); // key -> ArrayBuffer
-let noStore = false; // test switch: ?nostore refuses every write, ?nostore=later only the pieces
+let noStore = false; // test switch: ?nostore refuses every write, ?nostore=later only the pieces, ?nostore=vanish keeps nothing without saying so
 const keep = async (cache, key, buffer) => {
+  if (noStore === "vanish") return; // as if stored, then gone (WebKit, above)
   try {
     if (noStore) throw new DOMException("refused (?nostore)", "NotFoundError");
     await cache.put(key, new Response(buffer)).catch(async () => (await caches.open(MODEL_CACHE)).put(key, new Response(buffer)));
@@ -189,41 +190,48 @@ async function fetchPiece(url, start, end) {
   }
 }
 
+// One piece of a model from the network (or the whole model, where the server
+// ignores ranges), put in the cache; tried again while the connection drops.
+async function fetchAndKeep(cache, name, i) {
+  const size = MODEL_SIZES[name];
+  const start = i * PIECE;
+  const end = Math.min(size, start + PIECE) - 1;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const got = await fetchPiece(modelUrl(name), start, end);
+      if (got.whole) {
+        if (got.whole.byteLength !== size) throw new Error("short read");
+        await keep(cache, modelUrl(name), got.whole);
+      } else {
+        await keep(cache, pieceKey(name, i), got.piece);
+      }
+      return got;
+    } catch (e) {
+      // Not the connection: downloading it again wouldn't help.
+      if (e.noRoom) throw e;
+      if (attempt >= 8) {
+        throw new Error(
+          `the connection keeps dropping (${e.message}). What has downloaded is kept; try again on a better connection`,
+        );
+      }
+      post({ type: "progress", stage: "retry", name, attempt, why: e.name === "AbortError" ? "stalled" : e.message || e.name });
+      await sleep(Math.min(30000, 2000 * attempt * attempt));
+    }
+  }
+}
+
 async function downloadModel(name) {
   const cache = await caches.open(MODEL_CACHE);
   if (held.has(modelUrl(name)) || (await cache.match(modelUrl(name)))) return; // stored whole by an earlier version
   const size = MODEL_SIZES[name];
-  let loaded = 0;
   for (let i = 0; i * PIECE < size; i++) {
-    const start = i * PIECE;
-    const end = Math.min(size, start + PIECE) - 1;
     if (!held.has(pieceKey(name, i)) && !(await cache.match(pieceKey(name, i)))) {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const got = await fetchPiece(modelUrl(name), start, end);
-          if (got.whole) {
-            if (got.whole.byteLength !== size) throw new Error("short read");
-            await keep(cache, modelUrl(name), got.whole);
-            post({ type: "progress", stage: "download", name, loaded: size, total: MODELS_TOTAL_BYTES });
-            return;
-          }
-          await keep(cache, pieceKey(name, i), got.piece);
-          break;
-        } catch (e) {
-          // Not the connection: downloading it again wouldn't help.
-          if (e.noRoom) throw e;
-          if (attempt >= 8) {
-            throw new Error(
-              `the connection keeps dropping (${e.message}). What has downloaded is kept; try again on a better connection`,
-            );
-          }
-          post({ type: "progress", stage: "retry", name, attempt, why: e.name === "AbortError" ? "stalled" : e.message || e.name });
-          await sleep(Math.min(30000, 2000 * attempt * attempt));
-        }
+      if ((await fetchAndKeep(cache, name, i)).whole) {
+        post({ type: "progress", stage: "download", name, loaded: size, total: MODELS_TOTAL_BYTES });
+        return;
       }
     }
-    loaded = end + 1;
-    post({ type: "progress", stage: "download", name, loaded, total: MODELS_TOTAL_BYTES });
+    post({ type: "progress", stage: "download", name, loaded: Math.min(size, (i + 1) * PIECE), total: MODELS_TOTAL_BYTES });
   }
 }
 
@@ -240,12 +248,13 @@ async function dropOldModels() {
   } catch {}
 }
 
-// A stored piece can vanish between the download check and here (seen on
-// iPhones, after Safari reloaded the page under memory pressure): fetch the
-// missing pieces again, once, rather than fail the read.
+// A stored piece can vanish between the download check and here (iPhones and
+// iPads, after Safari reloaded the page under memory pressure), and stay gone
+// when it's stored again (iPad v620, iPhone v561: "model piece missing"): it's
+// downloaded again and used for this read whether or not the device keeps it.
 // into(size): where to put the bytes (default a new array), e.g. straight
 // into the reader's memory, so a phone doesn't hold a second copy.
-async function modelBytes(name, again, into = (n) => new Uint8Array(n)) {
+async function modelBytes(name, into = (n) => new Uint8Array(n)) {
   const cache = await caches.open(MODEL_CACHE);
   const whole = await stored(cache, modelUrl(name));
   if (whole) {
@@ -257,23 +266,25 @@ async function modelBytes(name, again, into = (n) => new Uint8Array(n)) {
   }
   const size = MODEL_SIZES[name];
   let bytes;
+  let told = false;
   for (let i = 0; i * PIECE < size; i++) {
-    const piece = await stored(cache, pieceKey(name, i));
+    let piece = await stored(cache, pieceKey(name, i));
     if (!piece) {
-      if (again) throw new Error(`model piece missing: ${name} #${i}`);
-      post({ type: "refetch", name, piece: i });
-      await downloadModel(name);
-      // The space already given (if any) is used again, not given twice.
-      const given = bytes;
-      return modelBytes(name, true, (n) => given ?? into(n));
+      if (!told) post({ type: "refetch", name, piece: i });
+      told = true;
+      const got = await fetchAndKeep(cache, name, i);
+      if (got.whole) {
+        bytes ??= into(size);
+        bytes.set(new Uint8Array(got.whole));
+        return bytes;
+      }
+      piece = got.piece;
     }
-    const got = new Uint8Array(piece);
     bytes ??= into(size);
-    bytes.set(got, i * PIECE);
+    bytes.set(new Uint8Array(piece), i * PIECE);
   }
   return bytes;
 }
-
 
 // On iPhones and iPads, segnet runs on the CPU: on WebGPU, onnxruntime makes
 // about 900 MB of short-lived buffers a page that Safari frees late (Mac
@@ -525,7 +536,7 @@ async function rustDecoder() {
   const t0 = performance.now();
   const { rs, build } = (loadingDecoder = await decoderModule());
   let p, n;
-  await modelBytes(MODELS[2], false, (size) => ((p = rs.decoder_alloc((n = size))), new Uint8Array(rs.memory.buffer, p, n)));
+  await modelBytes(MODELS[2], (size) => ((p = rs.decoder_alloc((n = size))), new Uint8Array(rs.memory.buffer, p, n)));
   const model = rs.decoder_load(p, n);
   rs.decoder_free(p, n);
   if (!model) throw new Error("the music reader couldn't load homr's decoder");
@@ -536,7 +547,7 @@ async function rustDecoder() {
   if (exactEncoder) {
     const t1 = performance.now();
     let ep, en;
-    await modelBytes(MODELS[1], false, (size) => ((ep = rs.decoder_alloc((en = size))), new Uint8Array(rs.memory.buffer, ep, en)));
+    await modelBytes(MODELS[1], (size) => ((ep = rs.decoder_alloc((en = size))), new Uint8Array(rs.memory.buffer, ep, en)));
     d.encoder = rs.encoder_load(ep, en);
     rs.decoder_free(ep, en);
     if (!d.encoder) throw new Error("the music reader couldn't load homr's encoder");
@@ -821,8 +832,8 @@ async function openPage(page, systemsJson, packed, drawing) {
     // leave an earlier view detached; the reader takes both over: no dealloc)
     const at = [];
     const into = (n) => (at.push([rs.alloc(n), n]), new Uint8Array(rs.memory.buffer, at.at(-1)[0], n));
-    await modelBytes(MODELS[3], false, into);
-    await modelBytes(MODELS[4], false, into);
+    await modelBytes(MODELS[3], into);
+    await modelBytes(MODELS[4], into);
     const [[pp, pn], [rp, rn]] = at.slice(-2);
     if (rs.relations_load(pp, pn, rp, rn) !== 0) {
       throw new Error(`the music reader couldn't load homr's staff relation models: ${new TextDecoder().decode(new Uint8Array(rs.memory.buffer, rs.msg_ptr(), rs.msg_len()))}`);

@@ -1126,7 +1126,7 @@ function startWorker() {
   // Low memory: homr-rs's encoder for its memory, plainly (fast) unless ?exact=1.
   worker.postMessage({ type: "init", exact: exactEncoder() || lowMemory, plain: lowMemory && !exactEncoder(), noGpu: lowMemory, lowMemory,
     // Test switch (?strictsimd): the reader build without relaxed SIMD, as Safari has.
-    strictSimd: new URLSearchParams(location.search).has("strictsimd"), notKept, noStore: { "": "all", later: "later" }[new URLSearchParams(location.search).get("nostore")] ?? false, ios: iDevice, threads: tunedThreads(), gpu: tunedGpu(), memoryMax: memoryMaxTest() });
+    strictSimd: new URLSearchParams(location.search).has("strictsimd"), notKept, noStore: { "": "all", later: "later", vanish: "vanish" }[new URLSearchParams(location.search).get("nostore")] ?? false, ios: iDevice, threads: tunedThreads(), gpu: tunedGpu(), memoryMax: memoryMaxTest() });
 }
 
 // The exact encoder's thread count, measured once on this device (see tune()
