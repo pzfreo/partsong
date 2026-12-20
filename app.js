@@ -675,11 +675,11 @@ async function hearSample(e) {
     const entry = await readScoreFile(new File([blob], "If ye love me (sample).pdf", { type: "application/pdf" }));
     if (!entry?.pages?.length) throw new Error("it didn't open");
     const here = await db.get(entry.id).catch(() => null);
-    if (here) openScore(here);
+    if (here) openScore(here, "push", true);
     else {
       entry.title = "If ye love me (sample)";
       await db.put(await asNewScore(entry));
-      openScore(entry);
+      openScore(entry, "push", true);
     }
     if (!player?.playing) $("play").click();
   } catch (err) {
@@ -3798,7 +3798,7 @@ function placeMap(from, to) {
   return map;
 }
 
-function openScore(entry, nav = "push") {
+function openScore(entry, nav = "push", onMusic = false) {
   const partChosen = entry.mine != null || Object.keys(entry.manual ?? {}).length > 0; // before defaults below
   current = entry;
   renderAppOffer("practice");
@@ -3908,7 +3908,8 @@ function openScore(entry, nav = "push") {
   // New scans (no part chosen yet) and photo-less scores start with settings
   // open, until the score has been played once: after that it opens on the music.
   $("panel").hidden = $("panel-backdrop").hidden = true;
-  setPanel(!entry.played && (!partChosen || !entry.images?.length));
+  // (Hear a sample: straight onto the music being played, the part under the Part tab.)
+  setPanel(!onMusic && !entry.played && (!partChosen || !entry.images?.length));
   renderFollow();
   // Pages (photos) when there are any to follow along on; otherwise the read score.
   $("view-toggle").hidden = $("follow").hidden;
