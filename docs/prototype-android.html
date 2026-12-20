@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partsong Android prototype</title>
+<meta name="claude:search" content="A clickable prototype of how a choir singer on an Android phone finds Partsong, hears a sample, installs the app and opens a shared score. Pretend search, store and messaging screens around Partsong's own screens, with real sound. Also called a click-through mock-up or user-flow prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ecebf3,#12141c);--ink:light-dark(#16181f,#ece8df);--muted:light-dark(#5f6169,#9d99a6);--ind:#2b2870;--coral:#ff6a55}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.page{min-height:100%;display:grid;grid-template-columns:minmax(0,400px) minmax(0,360px);gap:32px;justify-content:center;align-items:start;padding:28px 16px}
+.side h1{font-size:32px;line-height:1.05;margin:0 0 10px}
+.side p{margin:0 0 12px;color:var(--muted)}
+.flows{display:flex;flex-direction:column;gap:8px;margin:16px 0}
+.flows button{text-align:left;border:1.5px solid var(--ind);background:light-dark(#fff,#1c1f2b);color:light-dark(var(--ind),#b3b0ff);border-radius:12px;padding:10px 14px;min-height:44px}
+.flows button.on{background:var(--ind);color:#fff;border-color:var(--ind)}
+.flows small{display:block;color:inherit;opacity:.8;font-size:13px}
+.now{background:light-dark(#fff,#1c1f2b);border-radius:12px;padding:12px 14px;border-left:4px solid var(--coral)}
+.now b{display:block;margin-bottom:2px}
+.top{display:none}
+.phone{width:100%;max-width:400px;height:min(820px,calc(100dvh - 56px));background:#111;border-radius:34px;padding:10px;box-shadow:0 10px 40px rgb(0 0 0/.25)}
+.scr{color-scheme:light;background:#fff;color:#16181f;border-radius:26px;height:100%;overflow:hidden;display:flex;flex-direction:column;position:relative;font-size:15px;line-height:1.35}
+@media(max-width:820px){
+  .page{display:block;padding:0}
+  .side{display:none}
+  .top{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--ind);color:#fff;font-size:14px;min-height:56px}
+  .top .cap{flex:1;line-height:1.3}
+  .top button{background:#fff;color:var(--ind);border:0;border-radius:999px;padding:8px 12px;font-weight:700;min-height:40px}
+  .top select{font:inherit;font-size:16px;border-radius:8px;padding:6px;max-width:44vw}
+  .phone{max-width:none;height:calc(100dvh - 56px);border-radius:0;padding:0;box-shadow:none}
+  .scr{border-radius:0}
+}
+/* inside the phone */
+.sb{display:flex;justify-content:space-between;padding:8px 18px 4px;font-size:12px;font-weight:600;color:#16181f;flex:none}
+.sb.dark{background:#1b1b1f;color:#fff}
+.sb.ind{background:var(--ind);color:#fff}
+.body{flex:1;overflow-y:auto;display:flex;flex-direction:column}
+.nav{flex:none;display:flex;justify-content:center;gap:56px;padding:6px 0 10px;background:#f3f3f5}
+.nav button{border:0;background:none;width:48px;height:36px;border-radius:18px;color:#444;font-size:18px}
+.nav button:hover{background:#e3e3e8}
+.chrome{display:flex;gap:8px;align-items:center;padding:6px 12px 8px;background:#f3f3f5;flex:none}
+.chrome .u{flex:1;background:#e4e4ea;border-radius:999px;padding:7px 14px;font-size:14px;color:#3a3a44;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pad{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.abar{background:var(--ind);color:#fff;font-weight:800;padding:10px 16px 12px;font-size:18px;flex:none;display:flex;justify-content:space-between;align-items:center}
+.abar small{font-weight:600;opacity:.8;font-size:12px}
+.tag{font-size:23px;font-weight:800;line-height:1.12;margin:4px 0 0}
+.tag span{color:#e2432d}
+.muted{color:#5f6169;font-size:14px}
+.btn{border:0;border-radius:12px;padding:13px 14px;font-weight:700;font-size:16px;background:var(--ind);color:#fff;width:100%;min-height:48px}
+.btn.co{background:var(--coral);color:#1a0a07}
+.btn.ol{background:#fff;color:var(--ind);border:1.5px solid var(--ind)}
+.btn small{display:block;font-weight:600;font-size:12px;opacity:.85}
+.lnk{border:0;background:none;color:var(--ind);text-decoration:underline;font-weight:600;padding:8px;min-height:44px}
+.card{border:1px solid #e2e2dc;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;background:#fff}
+.card.mine{background:#fff1ee;border-color:#ffc9bf}
+.card h3{margin:0;font-size:17px;line-height:1.2}
+.score{width:100%;height:auto;display:block;background:#fbfbf8;border-radius:10px}
+.parts{display:flex;gap:6px}
+.parts button{flex:1;border:1.5px solid #c9c9d2;background:#fff;border-radius:999px;padding:7px 0;font-weight:700;color:#3a3a44;min-height:40px}
+.parts button.on{background:var(--coral);border-color:var(--coral);color:#1a0a07}
+.playrow{display:flex;gap:10px;align-items:center}
+.pbtn{width:52px;height:52px;border-radius:50%;border:0;background:var(--ind);color:#fff;font-size:20px;flex:none}
+.lib{display:flex;flex-direction:column;gap:6px}
+.lib button{text-align:left;border:1px solid #e2e2dc;background:#fff;border-radius:10px;padding:11px 12px;font-weight:600;color:#16181f;min-height:44px}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+/* pretend apps */
+.gs{padding:10px 14px;display:flex;flex-direction:column;gap:14px}
+.gq{border:1px solid #dfe1e5;border-radius:999px;padding:10px 16px;font-size:15px;box-shadow:0 1px 4px rgb(0 0 0/.08)}
+.res{border:0;background:none;text-align:left;padding:0;display:flex;flex-direction:column;gap:2px;color:#16181f}
+.res b{color:#1a0dab;font-size:17px;font-weight:600}
+.res small{color:#3c7a3f}
+.res.hi{background:#fff8f6;border-radius:10px;padding:8px;outline:2px dashed var(--coral)}
+.store{padding:16px;display:flex;flex-direction:column;gap:14px}
+.sh{display:flex;gap:14px;align-items:center}
+.icon{width:64px;height:64px;border-radius:16px;background:var(--ind);position:relative;flex:none}
+.icon::after{content:"";position:absolute;inset:20px 17px;border-radius:50%;background:var(--coral)}
+.sbtn{border:0;border-radius:999px;background:#0b6e4f;color:#fff;font-weight:700;padding:11px;min-height:44px;width:100%}
+.prog{height:6px;background:#dfe6e2;border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:#0b6e4f;transition:width 1.6s linear}
+.shots{display:flex;gap:8px}.shots i{flex:1;aspect-ratio:9/16;border-radius:10px;background:#e4e3f4}.shots i:nth-child(2){background:#ffe5e0}
+.chat{background:#efe7dd;flex:1;display:flex;flex-direction:column;gap:10px;padding:14px}
+.chead{background:#1f5c55;color:#fff;padding:10px 16px;font-weight:700;flex:none}
+.chead small{display:block;font-weight:400;opacity:.8}
+.bub{background:#fff;border-radius:12px;padding:9px 11px;max-width:86%;align-self:flex-start;box-shadow:0 1px 1px rgb(0 0 0/.08)}
+.bub.me{align-self:flex-end;background:#d9fdd3}
+.lcard{border:0;text-align:left;background:#f4f4f6;border-radius:8px;padding:8px;margin-top:6px;width:100%;color:#16181f}
+.lcard b{display:block}.lcard u{color:#0a64d8;font-size:14px}
+.home{flex:1;background:linear-gradient(170deg,#3a3f7a,#7b5b8a 70%,#b0708a);display:grid;grid-template-columns:repeat(4,1fr);align-content:start;gap:20px 8px;padding:40px 14px}
+.home button{border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.home i{width:56px;height:56px;border-radius:50%;display:block;position:relative}
+.ic-chrome{background:conic-gradient(#db4437 0 33%,#f4b400 0 66%,#0f9d58 0)}
+.ic-chrome::after{content:"";position:absolute;inset:17px;border-radius:50%;background:#4285f4;border:3px solid #fff}
+.ic-msg{background:#25a366}.ic-msg::after{content:"";position:absolute;inset:16px 14px 18px;background:#fff;border-radius:8px}
+.ic-play{background:#fff}.ic-play::after{content:"";position:absolute;left:21px;top:16px;border-left:18px solid #0b6e4f;border-top:12px solid transparent;border-bottom:12px solid transparent}
+.ic-ps{background:var(--ind)}.ic-ps::after{content:"";position:absolute;inset:18px 16px;border-radius:50%;background:var(--coral)}
+.ic-web{background:#fff}.ic-web::after{content:"";position:absolute;inset:18px 16px;border-radius:50%;background:var(--ind)}
+.cam{flex:1;background:#1b1b1f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:#fff;padding:20px}
+.sheet{width:70%;aspect-ratio:1/1.35;background:#f2efe6;border-radius:4px;padding:16% 10%;display:flex;flex-direction:column;gap:14%;transform:rotate(-2deg)}
+.sheet i{height:2px;background:#888;box-shadow:0 5px #888,0 10px #888,0 15px #888,0 20px #888}
+.shut{width:72px;height:72px;border-radius:50%;border:5px solid #fff;background:#ddd}
+.bar{height:10px;background:#e4e3f4;border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ind)}
+.ov{position:absolute;inset:0;background:rgb(0 0 0/.35);display:flex;align-items:flex-end;z-index:3}
+.bsheet{background:#fff;width:100%;border-radius:20px 20px 0 0;padding:18px 18px 24px;display:flex;flex-direction:column;gap:10px;text-align:center}
+.stars{display:flex;justify-content:center;gap:6px}.stars button{border:0;background:none;font-size:32px;color:#c9c9d2;padding:0 2px;min-width:44px;min-height:44px}.stars button.on{color:#f4b400}
+.dlg{position:absolute;inset:0;background:rgb(0 0 0/.35);display:flex;align-items:center;justify-content:center;padding:24px;z-index:3}
+.dlg .card{width:100%}
+.toast{position:absolute;left:16px;right:16px;bottom:70px;background:#2b2b33;color:#fff;border-radius:10px;padding:10px 14px;font-size:14px;z-index:4}
+.fake{font-size:11px;color:#8a8a94;text-align:center;padding:2px}
+@media(prefers-reduced-motion:reduce){.prog i{transition:none}}
+</style>
+</head>
+<body>
+<div class="top"><div class="cap" id="tcap">Prototype</div><select id="tflow" aria-label="Choose a journey"></select></div>
+<div class="page">
+  <div class="phone"><div class="scr" id="scr"></div></div>
+  <aside class="side">
+    <h1>Partsong on Android: a prototype</h1>
+    <p>Click through as a singer would. The search, store and messages screens are pretend; Partsong's screens and the sound are what the plan proposes. Open this page on an Android phone to try it full screen.</p>
+    <div class="flows" id="flows"></div>
+    <div class="now" id="now"></div>
+  </aside>
+</div>
+<script>
+{
+const flows = [
+  ['search', 'Finds it by search', 'Hears the sample, then installs or stays in the browser (A1, A2)'],
+  ['share', 'Sent a link, no app yet', 'Hears it at once, installs, taps the link again (B2)'],
+  ['shareApp', 'Sent a link, has the app', 'The link opens the app (B1, works today)'],
+  ['regular', 'A loyal web-app user', 'Offered the app once, never moved (C1)'],
+];
+const first = { search: 'google', share: 'chat', shareApp: 'chat', regular: 'launcher' };
+const caps = {
+  google: 'Searching the night before rehearsal. Tap Partsong.',
+  landing: 'Sound first: play the sample and pick a part. Then get the app, or carry on in the browser.',
+  store: 'The Play Store (pretend). Install, then Open.',
+  appHome: 'The app. Its empty first screen says what to do next.',
+  camera: 'Photograph a page. Tap the shutter.',
+  reading: 'Reading the notes. The app is quicker and keeps going in the background.',
+  playing: 'Your part louder, the others softer. Try another part.',
+  doorway: 'The shared score plays straight away, before any question.',
+  chat: 'A section mate has sent a score. Tap the link.',
+  appAdd: 'The link opened the app itself.',
+  launcher: 'The phone\'s home screen. Open an app.',
+  webHome: 'Partsong in the browser, as today.',
+};
+const names = ['Soprano', 'Alto', 'Tenor', 'Bass'];
+const V = [[72,72,74,76,77,76,74,72],[67,69,67,67,69,67,67,64],[64,65,62,60,60,60,59,60],[48,53,55,57,53,55,43,48]];
+const REG = ['Evening hymn', 'Fauré: Cantique', 'If ye love me', 'Stainer: God so loved', 'Ave verum corpus', 'Hallelujah chorus'];
+
+let st = {}, stack = [], cur = null, timers = [];
+const $ = id => document.getElementById(id);
+
+/* ---------- sound ---------- */
+let ac = null, vg = [], t0 = 0, raf = 0, sounding = false, part = 1, onEnd = null;
+const BEAT = 0.72;
+function setPart(i) {
+  part = i;
+  if (ac) vg.forEach((g, k) => g.gain.setTargetAtTime(k === part ? 1 : 0.22, ac.currentTime, 0.05));
+  document.querySelectorAll('.parts button').forEach((b, k) => { b.classList.toggle('on', k === part); b.setAttribute('aria-pressed', k === part); });
+  document.querySelectorAll('[data-v]').forEach(n => n.setAttribute('fill', +n.dataset.v === part ? '#ff6a55' : '#3a3a44'));
+  document.querySelectorAll('[data-s]').forEach(n => n.setAttribute('stroke', +n.dataset.s === part ? '#ff6a55' : '#3a3a44'));
+}
+function play(end) {
+  try {
+    ac ??= new (window.AudioContext || window.webkitAudioContext)();
+    ac.resume();
+  } catch { return; }
+  stop();
+  onEnd = end || null;
+  const master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+  vg = names.map((_, k) => { const g = ac.createGain(); g.gain.value = k === part ? 1 : 0.22; g.connect(master); return g; });
+  t0 = ac.currentTime + 0.06;
+  V.forEach((voice, k) => voice.forEach((m, i) => {
+    const s = t0 + i * BEAT, d = i === 7 ? 2 : BEAT * 1.05;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((m - 69) / 12);
+    g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.3, s + 0.04); g.gain.exponentialRampToValueAtTime(0.002, s + d);
+    o.connect(g).connect(vg[k]); o.start(s); o.stop(s + d + 0.05);
+  }));
+  sounding = true; tick(); syncBtn();
+}
+function stop() {
+  if (ac && vg.length) vg.forEach(g => { try { g.gain.cancelScheduledValues(ac.currentTime); g.gain.setTargetAtTime(0, ac.currentTime, 0.03); } catch {} });
+  vg = []; sounding = false; cancelAnimationFrame(raf);
+  const h = document.getElementById('hl'); if (h) h.setAttribute('opacity', 0);
+  syncBtn();
+}
+function tick() {
+  const beat = (ac.currentTime - t0) / BEAT;
+  const h = document.getElementById('hl');
+  if (h) { h.setAttribute('opacity', beat >= 0 && beat < 8 ? 0.16 : 0); h.setAttribute('x', 30 + Math.max(0, Math.min(7, Math.floor(beat))) * 36); }
+  if (beat > 9.6) { stop(); const f = onEnd; onEnd = null; f?.(); return; }
+  raf = requestAnimationFrame(tick);
+}
+function syncBtn() { const b = document.getElementById('pb'); if (b) { b.textContent = sounding ? '❚❚' : '▶'; b.setAttribute('aria-label', sounding ? 'Pause' : 'Play'); } }
+
+/* ---------- drawing ---------- */
+const step = { 0: 0, 2: 1, 4: 2, 5: 3, 7: 4, 9: 5, 11: 6 };
+const dia = m => Math.floor(m / 12) * 7 + step[m % 12];
+function score() {
+  let s = '<svg class="score" viewBox="0 0 330 150" aria-label="A short four-part score">';
+  s += '<rect id="hl" x="30" y="10" width="36" height="124" rx="6" fill="#2b2870" opacity="0"/>';
+  for (const top of [20, 84]) for (let i = 0; i < 5; i++) s += `<line x1="8" x2="322" y1="${top + i * 8}" y2="${top + i * 8}" stroke="#a3a5ad" stroke-width="1"/>`;
+  s += `<line x1="8" x2="8" y1="20" y2="116" stroke="#a3a5ad"/><line x1="174" x2="174" y1="20" y2="52" stroke="#a3a5ad"/><line x1="174" x2="174" y1="84" y2="116" stroke="#a3a5ad"/><line x1="322" x2="322" y1="20" y2="116" stroke="#a3a5ad" stroke-width="2"/>`;
+  s += '<text x="12" y="16" font-size="10" fill="#5f6169">S A</text><text x="12" y="80" font-size="10" fill="#5f6169">T B</text>';
+  V.forEach((voice, k) => voice.forEach((m, i) => {
+    const x = 48 + i * 36, treble = k < 2;
+    const y = treble ? 52 - (dia(m) - dia(64)) * 4 : 116 - (dia(m) - dia(43)) * 4;
+    if (!treble && y < 84) for (let ly = 76; ly >= y; ly -= 8) s += `<line x1="${x - 9}" x2="${x + 9}" y1="${ly}" y2="${ly}" stroke="#a3a5ad"/>`;
+    const up = k % 2 === 0, col = k === part ? '#ff6a55' : '#3a3a44';
+    const whole = i === 7;
+    s += `<ellipse data-v="${k}" cx="${x}" cy="${y}" rx="5.6" ry="4" transform="rotate(-18 ${x} ${y})" fill="${col}"/>`;
+    if (!whole) s += `<line data-s="${k}" x1="${up ? x + 5 : x - 5}" x2="${up ? x + 5 : x - 5}" y1="${y}" y2="${up ? y - 24 : y + 24}" stroke="${col}" stroke-width="1.4"/>`;
+  }));
+  return s + '</svg>';
+}
+const player = (label = '') => `${score()}<div class="parts" role="group" aria-label="Your part">${names.map((n, k) => `<button data-part="${k}" class="${k === part ? 'on' : ''}" aria-pressed="${k === part}">${n[0]}<span class="vh" style="position:absolute;left:-9999px">${n}</span></button>`).join('')}</div><div class="playrow"><button class="pbtn" id="pb" data-act="toggle" aria-label="Play">▶</button><div><b>${names[part]}</b> louder, the others softer${label ? `<div class="muted">${label}</div>` : ''}</div></div>`;
+
+/* ---------- screens ---------- */
+const nav = '<div class="nav"><button data-act="back" aria-label="Back">◀</button><button data-act="home" aria-label="Home">●</button></div>';
+const sb = (c = '') => `<div class="sb ${c}"><span>20:15</span><span>▲ ▮</span></div>`;
+const chrome = (u, body) => `${sb()}<div class="chrome"><div class="u">${u}</div></div><div class="body">${body}</div>${nav}`;
+const appScr = (body, title = 'Partsong', extra = '') => `${sb('ind')}<div class="abar">${title}${extra}</div><div class="body">${body}</div>${nav}`;
+
+const S = {
+  google: () => chrome('google.com/search?q=learn+my+alto+part', `<div class="gs"><div class="gq">learn my alto part from sheet music</div><p class="fake">Pretend search results</p>
+    <button class="res"><b>How to learn your alto part quickly</b><small>choirmusic.example › tips</small><span class="muted">Ten ways to learn harmony lines before rehearsal…</span></button>
+    <button class="res hi" data-go="landing"><b>Partsong – learn your choir part from sheet music</b><small>partsong.app</small><span class="muted">Photograph your choir music and hear just your part, with the score following along. Free.</span></button>
+    <button class="res"><b>Rehearsal tracks for choirs</b><small>tracks.example</small><span class="muted">Buy rehearsal tracks for popular choral works…</span></button></div>`),
+
+  landing: () => chrome('partsong.app', `<div class="pad"><p class="tag">Scan your choir music.<br>Hear just <span>your part</span>.</p>
+    <div class="card"><h3>Hear it first</h3>${player('A sample: pick your part')}</div>
+    <button class="btn co" data-go="store">Get the free app<small>Google Play</small></button>
+    <button class="lnk" data-go="webHome">or use it in your browser</button>
+    <p class="muted" style="text-align:center;margin:0">Free. Your music stays on your phone.</p></div>`),
+
+  store: () => `${sb()}<div class="body"><p class="fake">Pretend Play Store</p><div class="store"><div class="sh"><span class="icon"></span><div><b style="font-size:20px">Partsong</b><div class="muted">Learn your choir part · Free</div></div></div>
+    ${st.installed ? `<button class="sbtn" data-act="openApp">Open</button>` : `<div id="inst"><button class="sbtn" data-act="install">Install</button></div>`}
+    <div class="shots"><i></i><i></i><i></i></div><p class="muted" style="margin:0">Photograph your choir music or open a PDF, pick your part, and Partsong plays it with the others softer as the score follows along.</p></div></div>${nav}`,
+
+  appHome: () => {
+    if (st.app.length) return appScr(`<div class="pad"><div class="row"><button class="btn" data-go="camera" data-where="app">Scan music</button><button class="btn ol" data-act="sample" data-where="app">Open PDF</button></div><h3 style="margin:6px 0 0">Your scores</h3><div class="lib">${st.app.map(t => `<button data-go="playing" data-where="app" data-title="${t}">${t}</button>`).join('')}</div></div>`);
+    let hint = `<button class="lnk" data-act="sample" data-where="app">New here? Try a sample</button>`;
+    if (st.flow === 'share') hint = `<div class="card mine"><h3>Sent a score?</h3><div>Tap its link again in your message, and it opens here.</div></div>`;
+    if (st.moving) hint = `<div class="card mine"><h3>Bringing your scores?</h3><div>Go back to Partsong in your browser and tap <b>Open the app with your scores</b>.</div></div>`;
+    return appScr(`<div class="pad"><p class="tag">Scan your choir music.<br>Hear just <span>your part</span>.</p><button class="btn" data-go="camera" data-where="app">Scan music</button><button class="btn ol" data-act="sample" data-where="app">Open PDF</button>${hint}</div>`);
+  },
+
+  camera: () => `<div class="sb dark"><span>20:15</span><span>▲ ▮</span></div><div class="cam"><div class="muted" style="color:#ccc">Hold the phone square to the page</div><div class="sheet"><i></i><i></i><i></i></div><button class="shut" data-go="reading" data-where="${cur.p.where}" aria-label="Take photo"></button></div>${nav}`,
+
+  reading: () => {
+    const web = cur.p.where === 'web';
+    const body = `<div class="pad"><h3 style="margin:0">Reading the notes</h3><div class="bar"><i id="rb"></i></div><div class="muted" id="rt">Page 1 of 1</div>${web ? '<div class="card"><b>Keep Partsong open on this screen.</b><div class="muted">If you switch to another app, it has to restart.</div></div>' : '<div class="card"><b>You can use other apps while Partsong reads.</b></div>'}</div>`;
+    return web ? chrome('partsong.app', body) : appScr(body);
+  },
+
+  playing: () => {
+    const web = cur.p.where === 'web', title = cur.p.title || 'Your score';
+    let after = '';
+    if (web && st.flow === 'search' && !st.offerSeen && !st.offerTaken) after = `<div class="card mine"><h3>Partsong is also an app now</h3><div>It reads faster, and keeps reading while you use other apps.</div><button class="btn co" data-act="takeOffer">Get the app, and bring your score</button><button class="lnk" data-act="declineOffer">Not now</button></div>`;
+    const body = `<div class="pad"><h3 style="margin:0">${title}</h3>${player()}${after}</div>`;
+    return web ? chrome('partsong.app', body) : appScr(body, 'Partsong', '<small>Your scores</small>');
+  },
+
+  doorway: () => chrome('partsong.app/#s=…', `<div class="pad"><div class="muted">A score was shared with you</div><div class="card"><h3>Evening hymn</h3>${player()}</div>
+    <button class="btn co" data-go="store">Get the free app<small>Then tap your link again, and it opens there</small></button>
+    <button class="btn ol" data-act="keepWeb">Keep it in your browser</button></div>`),
+
+  chat: () => `${sb()}<div class="chead">Sopranos<small>Pretend messages app</small></div><div class="chat"><div class="bub"><b style="color:#1f5c55">Alex</b><br>Here's the piece for Thursday, I've marked our bit</div><div class="bub"><button class="lcard" data-act="link"><b>Partsong – learn your choir part</b><u>partsong.app/#s=k3Fq…</u></button></div><div class="bub me">Thanks! Trying it now</div></div>${nav}`,
+
+  appAdd: () => {
+    const many = cur.p.many;
+    return appScr(`<div class="pad">${st.app.length ? `<h3 style="margin:0">Your scores</h3><div class="lib">${st.app.map(t => `<button>${t}</button>`).join('')}</div>` : '<p class="tag">Scan your choir music.<br>Hear just <span>your part</span>.</p>'}</div><div class="dlg"><div class="card"><div class="muted">${many ? 'From your browser' : 'Shared with you'}</div><h3>${many ? (st.web.length === 1 ? 'Add your score?' : `Add your ${st.web.length} scores?`) : 'Add “Evening hymn”?'}</h3>${many ? '<div class="muted">With their marks and settings. They stay in your browser too.</div>' : ''}<div class="row"><button class="btn" data-act="add">Add</button><button class="btn ol" data-act="back">Cancel</button></div></div></div>`);
+  },
+
+  launcher: () => `<div class="sb dark" style="background:#3a3f7a"><span>20:15</span><span>▲ ▮</span></div><div class="home">
+    <button data-act="chrome"><i class="ic-chrome"></i>Chrome</button>
+    <button data-go="chat"><i class="ic-msg"></i>Messages</button>
+    <button data-go="store"><i class="ic-play"></i>Play Store</button>
+    ${st.flow === 'regular' ? '<button data-go="webHome" data-standalone="1"><i class="ic-web"></i>Partsong<br>(web)</button>' : ''}
+    ${st.installed ? '<button data-act="openApp"><i class="ic-ps"></i>Partsong</button>' : ''}
+  </div>${nav}`,
+
+  webHome: () => {
+    const lib = st.web.length ? `<h3 style="margin:6px 0 0">Your scores</h3><div class="lib">${st.web.map(t => `<button data-go="playing" data-where="web" data-title="${t}">${t}</button>`).join('')}</div>` : `<button class="lnk" data-act="sample" data-where="web">New here? Try a sample</button>`;
+    let card = '';
+    if (st.installed && st.offerTaken) card = `<div class="card mine"><h3>Installed?</h3><button class="btn co" data-act="handOver">Open the app with your ${st.web.length === 1 ? 'score' : st.web.length + ' scores'}</button><div class="muted">Your scores also stay here, as before.</div></div>`;
+    else if (st.flow === 'regular' && !st.offerSeen && !st.offerTaken) card = `<div class="card mine"><h3>Partsong is also an app now</h3><div>It reads faster, and keeps reading while you use other apps. Your ${st.web.length} scores come with you.</div><button class="btn co" data-act="takeOffer">Get the app</button><button class="lnk" data-act="declineOffer">Not now</button></div>`;
+    const body = `<div class="pad"><div class="row"><button class="btn" data-go="camera" data-where="web">Scan music</button><button class="btn ol" data-act="sample" data-where="web">Open PDF</button></div>${card}${lib}</div>`;
+    return cur.p.standalone ? appScr(body, 'Partsong', '<small>in your browser</small>') : chrome('partsong.app', body);
+  },
+};
+
+/* ---------- moving about ---------- */
+function show(name, p = {}, push = true) {
+  stop(); timers.forEach(clearTimeout); timers = [];
+  if (push && cur) stack.push(cur);
+  cur = { name, p };
+  if (name === 'webHome' || name === 'doorway' || name === 'landing' || name === 'google') st.lastWeb = cur;
+  $('scr').innerHTML = S[name]();
+  $('scr').querySelector('.body')?.scrollTo(0, 0);
+  setPart(part); syncBtn();
+  const cap = caps[name] || '';
+  $('tcap').textContent = cap;
+  $('now').innerHTML = `<b>On this screen</b>${cap}`;
+  after(name);
+}
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; $('scr').append(d); timers.push(setTimeout(() => d.remove(), 2600)); }
+function after(name) {
+  if (name === 'reading') {
+    const web = cur.p.where === 'web', ms = web ? 4200 : 1500;
+    requestAnimationFrame(() => { const b = $('rb'); if (b) { b.style.transition = `width ${ms}ms linear`; b.style.width = '100%'; } });
+    timers.push(setTimeout(() => {
+      const title = 'Your score';
+      if (web) { if (!st.web.includes(title)) st.web.unshift(title); } else if (!st.app.includes(title)) st.app.unshift(title);
+      show('playing', { where: cur.p.where, title }, false);
+    }, ms));
+  }
+}
+function openApp() { show(cur.p.pending ? 'appAdd' : 'appHome', {}); }
+function rate() {
+  const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = `<div class="bsheet"><p class="fake">Pretend Google rating sheet</p><b style="font-size:18px">Enjoying Partsong?</b><div class="muted">Rate it on Google Play</div><div class="stars">${[1,2,3,4,5].map(n => `<button data-star="${n}" aria-label="${n} stars">★</button>`).join('')}</div><button class="lnk" data-act="closeOv">Not now</button><div class="muted">In the real app: after a good read and a few practice sessions, never on first use. Here, after your third play.</div></div>`;
+  $('scr').append(o);
+}
+
+const acts = {
+  back: () => { const prev = stack.pop(); if (prev) show(prev.name, prev.p, false); },
+  home: () => show('launcher'),
+  chrome: () => st.lastWeb ? show(st.lastWeb.name, st.lastWeb.p) : show('google'),
+  toggle: () => {
+    if (sounding) return stop();
+    play(() => {
+      if (cur.name === 'playing' && cur.p.where === 'app') { st.plays++; if (st.plays >= 3 && !st.rated) { st.rated = true; rate(); } }
+    });
+  },
+  install: () => {
+    $('inst').innerHTML = '<div class="prog"><i id="pg"></i></div><div class="muted">Installing…</div>';
+    requestAnimationFrame(() => requestAnimationFrame(() => { $('pg').style.width = '100%'; }));
+    timers.push(setTimeout(() => { st.installed = true; show('store', {}, false); }, 1700));
+  },
+  openApp: () => show('appHome'),
+  sample: el => { show('playing', { where: el.dataset.where, title: 'A sample: Evening hymn' }); },
+  takeOffer: () => { st.offerTaken = true; st.moving = true; show('store'); },
+  declineOffer: () => { st.offerSeen = true; show(cur.name, cur.p, false); toast('Fine: Partsong won\'t ask again.'); },
+  keepWeb: () => { if (!st.web.includes('Evening hymn')) st.web.unshift('Evening hymn'); show('webHome'); toast('Added to your scores in this browser.'); },
+  link: () => {
+    if (st.installed) show('appAdd', {});
+    else { show('doorway'); play(); }
+  },
+  handOver: () => show('appAdd', { many: true }),
+  add: () => {
+    if (cur.p.many) { st.web.forEach(t => { if (!st.app.includes(t)) st.app.push(t); }); st.moving = false; show('appHome', {}, false); toast(st.web.length === 1 ? 'Your score is added, with its marks and settings.' : `${st.web.length} scores added, with their marks and settings.`); }
+    else { if (!st.app.includes('Evening hymn')) st.app.unshift('Evening hymn'); show('playing', { where: 'app', title: 'Evening hymn' }, false); play(); }
+  },
+  closeOv: () => document.querySelector('.ov')?.remove(),
+};
+
+$('scr').addEventListener('click', e => {
+  const el = e.target.closest('button'); if (!el) return;
+  if (el.dataset.part) return setPart(+el.dataset.part);
+  if (el.dataset.star) { document.querySelectorAll('.stars button').forEach((b, i) => b.classList.toggle('on', i < +el.dataset.star)); timers.push(setTimeout(() => { acts.closeOv(); toast('Thanks! (Google would take the rating from here.)'); }, 700)); return; }
+  if (el.dataset.act) return acts[el.dataset.act]?.(el);
+  if (el.dataset.go) show(el.dataset.go, { where: el.dataset.where, title: el.dataset.title, standalone: !!el.dataset.standalone });
+});
+
+function start(flow) {
+  st = { flow, installed: flow === 'shareApp', web: flow === 'regular' ? REG.slice() : [], app: flow === 'shareApp' ? ['If ye love me', 'Fauré: Cantique'] : [], offerSeen: false, offerTaken: false, moving: false, plays: 0, rated: false, lastWeb: null };
+  part = flow === 'share' ? 0 : 1;
+  stack = []; cur = null;
+  document.querySelectorAll('#flows button').forEach(b => b.classList.toggle('on', b.dataset.flow === flow));
+  $('tflow').value = flow;
+  show(first[flow]);
+}
+$('flows').innerHTML = flows.map(([id, t, s]) => `<button data-flow="${id}">${t}<small>${s}</small></button>`).join('');
+$('tflow').innerHTML = flows.map(([id, t]) => `<option value="${id}">${t}</option>`).join('');
+$('flows').addEventListener('click', e => { const b = e.target.closest('button'); if (b) start(b.dataset.flow); });
+$('tflow').addEventListener('change', e => start(e.target.value));
+start(flows.some(f => f[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'search');
+}
+</script>
+</body>
+</html>
