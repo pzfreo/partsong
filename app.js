@@ -4039,9 +4039,9 @@ function keepInView(el, mine, wait = false) {
   const r = el.getBoundingClientRect();
   const top = document.querySelector("header").offsetHeight;
   const bar = document.querySelector(".transport").getBoundingClientRect(); // (down the side in landscape view)
-  const bottom = $("panel").hidden
-    ? (bar.width < window.innerWidth / 2 ? window.innerHeight : bar.top)
-    : $("panel").getBoundingClientRect().top;
+  const sheet = $("panel").getBoundingClientRect();
+  const under = !$("panel").hidden && sheet.left < window.innerWidth / 3; // (a sheet beside the music, sideways, isn't over it)
+  const bottom = under ? sheet.top : bar.width < window.innerWidth / 2 ? window.innerHeight : bar.top;
   const space = bottom - top;
   if (r.height > space && mine && mine.style.display !== "none") {
     const m = mine.getBoundingClientRect();
