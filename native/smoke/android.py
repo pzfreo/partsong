@@ -74,7 +74,7 @@ try:
         find(rf"^{re.escape(shown)}( · Android app)?$", 60)  # (the header's version: this build, not an older one left installed)
     except SystemExit:
         raise SystemExit(f"android: FAILED (the app doesn't show {shown}: not build {NAME}, or it didn't start)")
-    tap(r"^Try a sample$")
+    tap(r"^Try a sample( score)?$")  # (the footer's: the big button is Hear a sample, already read)
     tap(r"^Read music$", 60)
     # (the check of the systems is shown only when they differ: the sample's don't)
     words = find(r"lines of music in all|^Share\b", 420)[0]
