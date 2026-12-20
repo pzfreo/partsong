@@ -29,6 +29,7 @@ try {
     const m = part.querySelector(`measure[number="${n}"]`);
     let pos = 0, prev = 0, end = null;
     const gaps = [];
+    let notes = 0;
     for (const e of m.children) {
       const d = Number(e.querySelector(":scope > duration")?.textContent ?? 0);
       if (e.tagName === "backup") pos -= d;
@@ -38,14 +39,16 @@ try {
         const voice = e.querySelector(":scope > voice")?.textContent;
         if (voice === "2" && !e.querySelector(":scope > chord")) {
           if (end != null && pos > end) gaps.push(`${end}-${pos}`);
+          notes++;
           end = pos + d;
         }
         pos += d; prev = d;
       }
     }
-    r[`bar${n}`] = { altoSilences: gaps };
+    r[`bar${n}`] = { altoSilences: gaps, altoNotes: notes };
   }
-  r.ok = r.bar5.altoSilences.length === 0 && r.bar10.altoSilences.length === 0;
+  // (and the alto's notes still there: three in bar 5, four in bar 10, as printed)
+  r.ok = r.bar5.altoSilences.length === 0 && r.bar10.altoSilences.length === 0 && r.bar5.altoNotes >= 3 && r.bar10.altoNotes >= 4;
 } catch (e) {
   r.error = String(e.stack || e);
 }

@@ -1388,7 +1388,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 [[package]]
 name = "homr-rs"
 version = "0.2.0"
-source = "git+https://github.com/pzfreo/homr-rs?rev=2c518433bd2bbd6513aaf2abf40573a833f2ec4f#2c518433bd2bbd6513aaf2abf40573a833f2ec4f"
+source = "git+https://github.com/pzfreo/homr-rs?rev=99ae47b221c7222003f075657e817d1882c7073b#99ae47b221c7222003f075657e817d1882c7073b"
 dependencies = [
  "libm",
  "serde_json",
