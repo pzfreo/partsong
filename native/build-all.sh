@@ -89,6 +89,9 @@ if [ -n "$SITE" ]; then
     [ -f "$T/models/$m.onnx" ] || cp "../models/$m.onnx" "$T/models/" || { echo "no models/$m.onnx (scripts/fetch-models.sh)"; exit 1; }
   done
   cp ../manifest.webmanifest "$T"/ && node ../scripts/stores.mjs "$T" # (where to get the apps: nothing until stores.json has a listing)
+  mkdir -p "$T/samples" "$T/.well-known" && cp ../samples/tallis-if-ye-love-me.pdf ../samples/tallis-if-ye-love-me.partsong.pdf "$T/samples/" && cp ../.well-known/assetlinks.json "$T/.well-known/"
+  # Here "Get the app" is this build's APK, not Play's (Play's app wouldn't have what's being tried).
+  [ -z "$APPS" ] || sed -i '' "s#\"play\":\"https://play.google.com/store/apps/details?id=app.partsong\"#\"play\":\"partsong-$N.apk\"#" "$T/app.js"
   node ../scripts/stamp-version.mjs "$T" "$NAME" > /dev/null
   # One Android app there, under this build's number (a new name each time:
   # a phone's download of the old name would otherwise be offered again).

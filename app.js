@@ -80,6 +80,12 @@ if (BUILT !== "dev" && VERSION !== BUILT && firstVersionReload()) {
 // newer version always has a bigger number.
 const shownVersion = (v) => (/^\d+$/.test(v) ? `v${v}` : v);
 const SHOWN_VERSION = shownVersion(VERSION);
+// A test build (579_b63, native/app/stamp.sh) makes its links to the test site,
+// and its Android app opens those (native/app/prepare.sh): the test site's
+// shared-score page and the test app can be tried together. share.js reads it too.
+const TEST_BUILD = /_b\d+$/.test(VERSION);
+const LINK_BASE = TEST_BUILD ? "https://partsong-test.vercel.app/" : "https://partsong.app/";
+globalThis.PARTSONG_LINK_BASE = LINK_BASE;
 const deviceKind = /iPhone|iPod/.test(ua) ? "iPhone" : iDevice ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Macintosh/.test(ua) ? "Mac" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "other";
 // Counts by device carry the version too, to see whether a fix worked.
 const deviceTag = `${deviceKind} ${SHOWN_VERSION}`;
@@ -625,6 +631,164 @@ for (const link of document.querySelectorAll(".get-app [data-for]")) {
   const phone = deviceKind === "Android" ? "Android" : deviceKind === "iPhone" || deviceKind === "iPad" ? "iPhone" : "";
   link.hidden = !!phone && link.dataset.for !== phone;
 }
+// ---------- on an Android phone's browser: the app ----------
+// With Partsong on Google Play, a newcomer in Chrome on an Android phone (no
+// scores, not the home-screen web app) gets sound first: a sample with their
+// part louder, then the app as the main button and the browser underneath
+// (firstScreen). Anyone using Partsong in the browser there is offered the app
+// once: after a good read, with a shared score, or on the home screen
+// (renderAppOffer). "Not now" ends it. Taking it opens Play; back in the
+// browser, their scores go to the app by a sealed link (backupLink), handed to
+// it by an Android intent (handOver). Nothing is moved: the browser keeps its
+// copy. The iPhone gets this once the App Store has the app.
+const ANDROID_WEB = !NATIVE && deviceKind === "Android";
+const USE_WEB_KEY = "partsong.useWeb", OFFER_KEY = "partsong.appOffer"; // offer: "" | taken | declined | handed
+const saved = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+let offerAfterRead = false, offerAfterShare = false;
+function firstScreen(n) {
+  const on = ANDROID_WEB && !!STORES.play && n === 0 && !installed() && !saved(USE_WEB_KEY);
+  $("home").classList.toggle("app-first-on", on);
+  $("app-first").hidden = !on;
+  if (on && !firstScreen.counted) {
+    firstScreen.counted = true;
+    track("first-screen: app first (Android)");
+  }
+}
+$("app-first-store").href = STORES.play || "#";
+$("app-first-store").onclick = () => track("first-screen: store (Android)");
+$("app-first-web").onclick = () => {
+  save(USE_WEB_KEY, "1");
+  track("first-screen: the browser (Android)");
+  firstScreen(0);
+};
+// The sample, already read (made from samples/tallis-if-ye-love-me.pdf by
+// reading it in Partsong and saving it as Share does): opened and played at
+// once, with nothing to read first.
+async function hearSample(e) {
+  track("sample: heard");
+  firstStep("sample heard");
+  const b = e.currentTarget;
+  b.disabled = true;
+  try {
+    const blob = await (await fetch("samples/tallis-if-ye-love-me.partsong.pdf")).blob();
+    const entry = await readScoreFile(new File([blob], "If ye love me (sample).pdf", { type: "application/pdf" }));
+    if (!entry?.pages?.length) throw new Error("it didn't open");
+    const here = await db.get(entry.id).catch(() => null);
+    if (here) openScore(here);
+    else {
+      entry.title = "If ye love me (sample)";
+      await db.put(await asNewScore(entry));
+      openScore(entry);
+    }
+    if (!player?.playing) $("play").click();
+  } catch (err) {
+    showNotice(`Couldn't open the sample: ${err.message}. Check your connection and try again.`);
+  } finally {
+    b.disabled = false;
+  }
+}
+for (const b of document.querySelectorAll(".hear-sample")) b.onclick = hearSample;
+// The card: where is "home" (n: scores that can go) or "practice" (after a read or a shared score).
+function renderAppOffer(where, n = 0) {
+  const el = $(`app-offer-${where}`);
+  el.hidden = true;
+  if (!ANDROID_WEB || !STORES.play) return;
+  const state = saved(OFFER_KEY);
+  if (where === "home") {
+    if (!n || state === "declined" || state === "handed") return;
+    return offerCard(el, state === "taken" ? "installed" : "offer", n, where);
+  }
+  if (state) return;
+  if (offerAfterShare) return offerCard(el, "share", 0, where);
+  if (offerAfterRead) return offerCard(el, "offer", 0, where);
+}
+function offerCard(el, kind, n, where) {
+  const scores = n === 1 ? "your score" : n ? `your ${n} scores` : "your scores";
+  const words = {
+    offer: ["Partsong is also an app now", `It reads faster, and keeps reading while you use other apps. ${scores[0].toUpperCase()}${scores.slice(1)} can come with you.`, "Get the app", "Not now"],
+    share: ["Keep it in the app too", "Get the free app, then tap your link again, and the score opens there.", "Get the free app", "Not now"],
+    installed: ["Installed Partsong?", `Bring ${scores} to the app, with ${n === 1 ? "its" : "their"} marks and settings. ${n === 1 ? "It stays" : "They stay"} here too.`, `Bring ${n === 1 ? "it" : "them"} to the app`, "I didn't install it"],
+  }[kind];
+  el.innerHTML = `<h3></h3><p></p><div class="actions"></div>`;
+  el.querySelector("h3").textContent = words[0];
+  el.querySelector("p").textContent = words[1];
+  const go = Object.assign(document.createElement(kind === "installed" ? "button" : "a"), { className: "button primary", textContent: words[2] });
+  const no = Object.assign(document.createElement("button"), { textContent: words[3] });
+  el.querySelector(".actions").append(go, no);
+  if (kind === "installed") go.onclick = () => handOver(el);
+  else {
+    Object.assign(go, { href: STORES.play, target: "_blank", rel: "noopener" });
+    go.onclick = () => {
+      save(OFFER_KEY, "taken");
+      track(`app-offer: taken (${kind === "share" ? "shared score" : where === "home" ? "home" : "after a read"})`);
+      // (Home: ready for coming back from the store. A score's card: done with.)
+      setTimeout(() => (where === "home" ? offerCard(el, "installed", n, where) : (el.hidden = true)), 500);
+    };
+  }
+  no.onclick = () => {
+    save(OFFER_KEY, "declined");
+    track(`app-offer: ${kind === "installed" ? "not installed" : "declined"}`);
+    el.hidden = true;
+    showNotice("Fine: Partsong won't ask again. It carries on here as before.");
+  };
+  el.hidden = false;
+  if (!offerCard.shown?.has(kind)) {
+    (offerCard.shown ??= new Set()).add(kind);
+    track(`app-offer: shown (${kind}${kind === "offer" ? `, ${where}` : ""})`);
+  }
+}
+// Every score read here, sealed into one link (as Copy all your scores makes
+// it), then handed to the app: Android opens app.partsong with it, or Play if
+// it isn't there. Two taps: the second opens the app (Chrome opens an app only
+// from a tap).
+async function handOver(el) {
+  const lib = (await db.list().catch(() => [])).filter(inBackup);
+  el.innerHTML = `<h3>Getting your scores ready…</h3><progress max="1" value="0"></progress><p class="muted" aria-live="polite"></p>`;
+  const bar = el.querySelector("progress"), say = el.querySelector("p");
+  const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  let made = {};
+  try {
+    made = await backupLink(lib.map((e) => () => db.get(e.id)), (text, far) => {
+      say.textContent = text;
+      if (far !== undefined) bar.value = far;
+    }, {}, {
+      kept: async (e) => (await reusableLink(e))?.split("#s=")[1] ?? null,
+      keep: async (e, link) => rememberLink(e.id, { key: await shareKey(e), link, at: Date.now() }),
+    });
+  } catch (e) {
+    made = { why: e.message };
+  } finally {
+    lock?.release().catch(() => {});
+  }
+  if (!made.link) {
+    track(`app-handover: ${made.tooBig ? "too big" : "failed"}`);
+    el.innerHTML = `<h3></h3><p></p><div class="actions"><button class="button primary">Try again</button></div>`;
+    el.querySelector("h3").textContent = made.tooBig ? "Too many to bring by link" : "Couldn't get your scores ready";
+    el.querySelector("p").textContent = made.tooBig ? "Save a backup file instead (Copy all your scores, below), and open it in the app with Open PDF." : `${made.why ?? "The link service didn't respond"}. Check your connection.`;
+    el.querySelector("button").onclick = () => handOver(el);
+    if (made.tooBig) el.querySelector(".actions").hidden = true;
+    return;
+  }
+  const fragment = made.link.split("#")[1];
+  const fallback = new URL(STORES.play, location.href).href;
+  const intent = `intent://${new URL(LINK_BASE).host}/#${fragment}#Intent;scheme=https;package=app.partsong;S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+  el.innerHTML = `<h3>Ready</h3><p>Open the app, and it asks to add ${lib.length === 1 ? "your score" : `your ${lib.length} scores`}.</p><div class="actions"><a class="button primary">Open Partsong</a></div>`;
+  const a = el.querySelector("a");
+  a.href = intent;
+  a.onclick = () => {
+    save(OFFER_KEY, "handed");
+    track("app-handover: opened");
+    setTimeout(() => (el.hidden = true), 1500);
+  };
+}
+// Back from the store: the card says what's next.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !ANDROID_WEB || !STORES.play) return;
+  if (saved(OFFER_KEY) === "taken") $("app-offer-practice").hidden = true;
+  if (!$("home").hidden) db.list().then((lib) => renderAppOffer("home", lib.filter(inBackup).length), () => {});
+});
+
 let installPrompt = null;
 function showInstallCard() {
   if (installed() || snoozed()) return;
@@ -720,7 +884,9 @@ async function renderLibrary() {
   $("library-empty").hidden = lib.length > 0;
   $("library-nothing").hidden = lib.length > 0;
   $("intro-more").hidden = lib.length > 0; // the explanation is for newcomers
-  document.querySelector("#home .footer-sample").hidden = lib.length === 0; // the big button shows instead
+  $("tap-again").hidden = !NATIVE || lib.length > 0; // (the app, new: a shared score's link opens here once tapped again)
+  firstScreen(lib.length);
+  renderAppOffer("home", lib.filter(inBackup).length);
   $("library").replaceChildren(
     ...lib
       .slice()
@@ -2464,6 +2630,7 @@ async function readScan() {
     // The usual reader finished a whole read of the singer's own pages (not the sample, a reread or the end of a resumed one).
     if (!lowMemory && fresh && !s.rereading && !s.settings.sample) try { localStorage.setItem(USUAL_OK_KEY, "1"); } catch {}
     if (!s.rereading && !s.settings.sample) countRead();
+    if (!s.rereading && !s.settings.sample) offerAfterRead = ANDROID_WEB; // (the app is offered with the score: renderAppOffer)
     // Read: Read music does nothing more for it (tapped while the score was
     // being saved, below, it read and saved the scan a second time).
     s.done = true;
@@ -2898,7 +3065,7 @@ $("share").onclick = () => current && openPane("share"); // (the same choices wh
 
 // Partsong itself, from the home screen and About: the share sheet on
 // phones, the link copied on computers. Said on the button for a moment.
-const APP_LINK = "https://partsong.app/";
+const APP_LINK = LINK_BASE;
 for (const b of document.querySelectorAll(".share-app")) {
   const label = b.textContent; // once: a tap within the 4 s would take the message for it
   b.onclick = async () => {
@@ -3070,7 +3237,7 @@ async function receiveFromRelay(pasted) {
   $("library-status").textContent = "";
   if (entry) {
     if (!entry.backup) entry.receivedLink = `${APP_LINK}#${fragment}`; // (to report it by: This score, Report this shared score)
-    offerImport(entry);
+    offerImport(entry, undefined, !pasted); // (a tapped link: someone new hears it first)
   } else track(`receive-failed (${deviceTag}): ${failure.includes("404") ? "link expired" : "couldn't fetch"}`);
   if (!entry)
     showNotice(
@@ -3179,7 +3346,7 @@ function offerRemoval(entry, done) {
 // the score is no longer on offer (another window took it).
 // A score Partsong has read: every page with its music, and no photo without a page.
 const isReadScore = (entry) => entry.pages.length > 0 && entry.pages.every((p) => typeof p === "string" && p.trim()) && (entry.images?.length ?? 0) <= entry.pages.length;
-async function offerImport(entry, done = () => {}) {
+async function offerImport(entry, done = () => {}, byLink = false) {
   if (entry.backup) return offerBackup(entry, done);
   // Only a score Partsong has read is taken (a link or file made some other
   // way could carry anything). Pages sent with a problem report haven't been
@@ -3213,6 +3380,15 @@ async function offerImport(entry, done = () => {}) {
       $("import-offer").hidden = true;
       done();
     };
+    return;
+  }
+  // Someone new to Partsong (no scores here yet, in a browser) sent a link: the score opens
+  // straight away, to be heard first, without a question. (The apps still ask.)
+  if (byLink && !NATIVE && !reports && !(await db.list().catch(() => [null])).length) {
+    track("receive: opened for a newcomer");
+    offerAfterShare = ANDROID_WEB;
+    if ((await done()) === false) return;
+    await importScore(entry, true);
     return;
   }
   await asNewScore(entry);
@@ -3623,6 +3799,7 @@ function placeMap(from, to) {
 function openScore(entry, nav = "push") {
   const partChosen = entry.mine != null || Object.keys(entry.manual ?? {}).length > 0; // before defaults below
   current = entry;
+  renderAppOffer("practice");
   score = buildScore(entry.pages.map(parsePage));
   migrateLayout(entry);
   player?.close();

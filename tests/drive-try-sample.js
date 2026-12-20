@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 await sleep(500);
 const r = { shownWhenEmpty: !$("library-empty").hidden };
 await shot(false);
-document.querySelector("#library-empty .try-sample").click();
+document.querySelector("#home .footer-sample .try-sample").click();
 await waitFor(() => document.querySelectorAll("#pages img").length === 3 && !$("recognise").disabled, 30000, "sample pages");
 r.scan = { pages: document.querySelectorAll("#pages img").length, name: $("scan-name").value, status: $("status").textContent };
 await shot(false);

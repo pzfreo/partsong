@@ -52,7 +52,7 @@ try {
   // with the scan that was tapped, not this one.
   await ev(`new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); tx.objectStore("scores").put({ id: "00000000-old", title: "Older unfinished", created: 1, images: [new Blob(["x"], { type: "image/png" })], pages: [null], pending: true, resumes: 0 }); tx.oncomplete = res; }; })`);
   await sleep(500);
-  await ev(`document.querySelector("#library-empty .try-sample").click()`);
+  await ev(`document.querySelector("#home .footer-sample .try-sample").click()`);
   await waitFor(`document.querySelectorAll("#pages img").length === 3 && !document.getElementById("recognise").disabled`, 30000, "sample pages");
   const before = loads;
   await ev(`document.getElementById("recognise").click()`);

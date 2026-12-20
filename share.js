@@ -273,7 +273,7 @@ async function readBackup(file) {
 
 // Where a shared score's link and file point: this page's folder; from the
 // native app (native/), whose pages have no address of their own, the site.
-const appBase = () => (window.PartsongNativeReader ? "https://partsong.app/" : new URL("./", location.href).href);
+const appBase = () => (window.PartsongNativeReader ? globalThis.PARTSONG_LINK_BASE || "https://partsong.app/" : new URL("./", location.href).href);
 const RELAY_MAGIC = "PSR1";
 const RELAY_WAIT = 60000; // ms before an upload or fetch counts as failed (at least)
 const RELAY_MAX = 40e6; // the relay's limit (relay/index.js)

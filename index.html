@@ -199,6 +199,12 @@
         <p class="tagline">Scan your choir music.<br>Hear just <span>your part</span>.</p>
         <p id="intro-more" class="muted">Photograph your music or open a PDF, pick your part, and Partsong plays it with the others softer as the score follows along. Free, and your music stays on your phone.</p>
       </div>
+      <!-- An Android phone's browser, for a newcomer (no scores): sound first, then the app (app.js, firstScreen). -->
+      <div id="app-first" class="app-first" hidden>
+        <button class="hear-sample wide"><span class="play-dot" aria-hidden="true"></span>Hear a sample, your part louder</button>
+        <a id="app-first-store" class="button primary wide store-cta" href="#" target="_blank" rel="noopener">Get the free app<small>Google Play</small></a>
+        <button id="app-first-web" class="link">or use it in your browser</button>
+      </div>
       <p class="share-app-row" aria-live="polite"><button class="link share-app">Share Partsong with a friend</button></p>
       <div id="in-app-note" class="device-note in-app-note" hidden>
         <p id="in-app-text"></p>
@@ -213,10 +219,11 @@
       <div id="library-empty" class="newcomer">
         <p class="muted">New here?</p>
         <div class="actions">
-          <button class="try-sample">Try a sample</button>
+          <button class="hear-sample">Hear a sample</button>
           <button class="video-open video-cta"><span class="play-dot" aria-hidden="true"></span>Watch a video</button>
         </div>
       </div>
+      <p id="tap-again" class="muted" hidden>Sent a score? Tap its link again in your message, and it opens here.</p>
       <p class="muted reads-note">Partsong won't read every score perfectly. If something goes wrong, please <button class="link report-open">report a problem</button>.</p>
       <h2>Your scores</h2>
       <div id="install-card" class="install-card" hidden>
@@ -226,6 +233,7 @@
           <button id="install-later">Not now</button>
         </div>
       </div>
+      <div id="app-offer-home" class="app-offer" hidden></div>
       <div id="import-offer" class="import-offer" role="alertdialog" aria-labelledby="import-question" hidden>
         <p id="import-question"></p>
         <div class="actions">
@@ -293,6 +301,7 @@
         </button>
       </div>
       <p id="share-status" class="muted share-status" aria-live="polite"></p>
+      <div id="app-offer-practice" class="app-offer" hidden></div>
       <!-- A score that came by a link, when it's first opened: seen now, so it can be reported now. -->
       <p id="received-note" class="received-note" hidden>This score was sent to you. If it isn't music, or it's offensive: <button id="received-report" class="link">Report it</button> · <button id="received-ok" class="link">It's fine</button></p>
 

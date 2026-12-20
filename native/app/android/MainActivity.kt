@@ -96,7 +96,8 @@ class MainActivity : TauriActivity() {
       Intent.ACTION_VIEW -> {
         val link = intent.data ?: return
         val fragment = link.encodedFragment ?: return
-        if (link.host != "partsong.app") return
+        // (the test site too: a test build claims its links as well, prepare.sh)
+        if (link.host != "partsong.app" && link.host != "partsong-test.vercel.app") return
         dir.mkdirs()
         File(dir, "link").writeText(fragment)
         tellPage()

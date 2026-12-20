@@ -604,3 +604,19 @@ body.big .follow { margin-top: 0; }
 .move-copy input, .move-copy textarea { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--text); resize: none; }
 .move-copy textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem; word-break: break-all; }
 .move-card progress { width: 100%; height: 10px; margin: 0 0 8px; accent-color: var(--accent); }
+
+/* An Android phone's browser, for a newcomer: sound first, then the app (app.js, firstScreen) */
+.app-first { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 8px; }
+.app-first .wide { width: 100%; justify-content: center; }
+.app-first .hear-sample { gap: 8px; background: var(--mine); border-color: var(--gold-ink); font-weight: 700; }
+.store-cta { display: flex; flex-direction: column; align-items: center; gap: 0; background: var(--gold); color: var(--gold-text); border-color: var(--gold); font-weight: 700; text-decoration: none; padding: 10px 14px; }
+.store-cta small { font-weight: 600; font-size: 0.8rem; }
+.app-first .link { align-self: center; padding: 8px; }
+#home.app-first-on > .actions, #home.app-first-on .open-musicxml, #home.app-first-on #library-empty, #home.app-first-on > h2, #home.app-first-on #library-nothing, #home.app-first-on .get-app, #home.app-first-on #backup-row { display: none; }
+.app-offer { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--gold-ink); border-radius: 12px; background: var(--mine); color: var(--text); }
+.app-offer h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.app-offer p { margin: 0 0 10px; }
+.app-offer .actions { margin: 0; flex-wrap: wrap; }
+.app-offer a.button { text-decoration: none; display: inline-flex; align-items: center; }
+.app-offer a.button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.app-offer progress { width: 100%; }

@@ -26,6 +26,8 @@ const close = async () => { $("import-no").click(); await sleep(200); };
 const at = (h) => RELAY + "/s/" + h.slice(2, 24);
 const status = (h) => fetch(at(h), { cache: "reload" }).then((x) => x.status);
 const r = {};
+// (A score here already: someone new is shown a tapped link's score without the question, app.js offerImport.)
+await (await import("/db.js")).put({ id: "rm-seed", title: "Already here", created: 1, pages, images });
 r.noCode = await open(score, "offer, no code"); await close();
 localStorage.setItem("partsong.reports", "1");
 r.byHand = await open(score, "offer, set by hand"); await close();

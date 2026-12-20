@@ -8,7 +8,7 @@ rm -rf dist
 mkdir -p dist/omr dist/lib dist/samples
 # (as .github/workflows/pages.yml, less what only a website needs)
 (cd $SITE && cp -r *.html *.js styles.css manifest.webmanifest icon.svg icon-192.png icon-512.png favicon.ico fonts video "$OLDPWD/dist/")
-cp $SITE/samples/tallis-if-ye-love-me.pdf dist/samples/
+cp $SITE/samples/tallis-if-ye-love-me.pdf $SITE/samples/tallis-if-ye-love-me.partsong.pdf dist/samples/
 cp $SITE/omr/partsong_pdf.wasm dist/omr/ # copyist, for PDFs' drawings: still WebAssembly
 # (onnxruntime too: the encoder on the webview's GPU, native-reader.js)
 cp -r $SITE/lib/* dist/lib/
@@ -115,6 +115,30 @@ at = s.index("    </application>")
 open(p, "w").write(s[:at] + service + s[at:])
 PY
   fi
+fi
+# A test build (stamp.sh: 579_b63) also opens the test site's links, so its
+# shared-score page and the test app can be tried together (the test site has
+# the same .well-known/assetlinks.json, native/build-all.sh). A build from main never does.
+if [ -f $MANIFEST ]; then
+  python3 - $MANIFEST "$(sh stamp.sh)" <<'PY'
+import sys
+p, name = sys.argv[1], sys.argv[2]
+s = open(p).read()
+f = """            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="partsong-test.vercel.app" android:path="/" />
+            </intent-filter>
+"""
+test = "_b" in name
+if test and f not in s:
+    at = s.index("        </activity>")
+    s = s[:at] + f + s[at:]
+if not test:
+    s = s.replace(f, "")
+open(p, "w").write(s)
+PY
 fi
 # And other apps can hand things to it (android/MainActivity.kt, take): a tapped
 # https://partsong.app/ link opens the app (only the site's front page, where
