@@ -4,10 +4,10 @@
 
 Key facts:
 
-- Runs in the browser on Android phones, iPhones, iPads and computers, with nothing to install. A free Android app is on Google Play (https://play.google.com/store/apps/details?id=app.partsong); it reads music faster and keeps reading while you use other apps. An iPhone app is coming. Reading music can take longer in Safari on iPhones and iPads, because Safari gives web pages less memory; scores shared from Partsong open and play straight away everywhere.
+- Runs in the browser on Android phones, iPhones, iPads and computers, with nothing to install. A free Android app is on Google Play (https://play.google.com/store/apps/details?id=app.partsong); it reads music faster and keeps reading while you use other apps. An iPhone app is coming. On iPhones and iPads it runs in Safari; keep it on screen while it reads, as Safari pauses pages you leave. Scores shared from Partsong open and play straight away everywhere.
 - Reads printed choral music: hymns, anthems, carols, part-songs, motets. Not handwritten music.
 - Built for complex choral layouts as well as simple ones: where a page's layout is unusual, it shows the lines of music (systems) it found so the singer can correct them, and the singer can mark their part on the music where the layout changes or two voices share a staff.
-- Practice controls: the other parts' volume, tempo, looping a range of bars, the part's octave (for tenors reading a treble clef with an 8).
+- Practice controls: the other parts' volume, tempo, looping a range of bars, the part's octave (for tenors reading a treble clef with an 8); repeats are played.
 - Sharing: one singer reads a piece and sends the choir a link, so others don't read it themselves; links are encrypted on the device and last a month. All of a singer's scores can be copied to another device with one link or code, or a backup file. A recording of one part can be sent as an audio file.
 - Privacy: music is read on the device and not uploaded, except when shared as an encrypted link.
 
