@@ -15,8 +15,9 @@
 // share link with its key (so we can open that one copy). Kept in the same
 // database for a year. Read them with scripts/problem-log.sh reports.
 // Each is also sent to Paul as a Telegram message (what they said, the link,
-// the address, then the technical details as a reply), if the bot's token and
-// his chat are set as secrets:
+// the address), with the score's PDF (opened from the link: reportedPdf) and
+// then the technical details as replies, if the bot's token and his chat are
+// set as secrets:
 //   npx wrangler secret put TELEGRAM_TOKEN    (from @BotFather)
 //   npx wrangler secret put TELEGRAM_CHAT     (the chat's id)
 //
@@ -67,16 +68,33 @@ const REPORT_MAX_BYTES = 16e3;
 const REPORT_MAX_A_DAY = 300;
 const REPORT_KEEP_DAYS = 365;
 // Plain text (no parse mode: nothing a singer writes is read as formatting).
+// The score a report's link points to, as the .partsong.pdf the app sealed
+// (share.js, sealed): the report brings the key, so this one copy can be opened.
+async function reportedPdf(env, link) {
+  const [, id, key64] = /#s=([\w-]{22})\.([\w-]{43})$/.exec(typeof link === "string" ? link : "") ?? [];
+  if (!id) return null;
+  const obj = await env.SHARES.get(id);
+  if (!obj || !obj.size) return null;
+  const data = new Uint8Array(await obj.arrayBuffer());
+  if (new TextDecoder().decode(data.subarray(0, 4)) !== MAGIC) return null;
+  const raw = Uint8Array.from(atob(key64.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  const pdf = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.subarray(4, 16) }, key, data.subarray(16)));
+  return new TextDecoder().decode(pdf.subarray(0, 5)) === "%PDF-" ? pdf : null; // (not a list of scores)
+}
+
 async function notify(env, r) {
   if (!env.TELEGRAM_TOKEN || !env.TELEGRAM_CHAT) return;
-  const send = (message) =>
-    fetch(`${env.TELEGRAM_API ?? "https://api.telegram.org"}/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, disable_web_page_preview: true, ...message }),
-    })
+  const api = (method, body) =>
+    fetch(`${env.TELEGRAM_API ?? "https://api.telegram.org"}/bot${env.TELEGRAM_TOKEN}/${method}`, { method: "POST", ...body })
       .then((res) => res.json())
-      .catch(() => null);
+      .catch((e) => ({ ok: false, description: e.message }))
+      .then((got) => {
+        if (!got?.ok) console.error(`Telegram ${method}: ${got?.description ?? "no answer"}`); // (Workers Logs; never the address, which has the token)
+        return got?.ok ? got : null;
+      });
+  const send = (message) =>
+    api("sendMessage", { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, disable_web_page_preview: true, ...message }) });
   const lines = [
     `Partsong report · ${text(r.device, 20) ?? "?"} ${text(r.version, 20) ?? ""}`,
     "",
@@ -84,17 +102,27 @@ async function notify(env, r) {
     ...(r.link ? ["", `Score: ${text(r.link, 200)}`] : []),
     ...(r.contact ? ["", `Reply to: ${text(r.contact, 200)}`] : []),
   ];
-  const first = await send({
-    text: lines.join("\n"),
-    // With a score: a button that opens it in Partsong, where a device that
-    // has the team's code can look at it and remove the shared copy.
-    ...(typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : {}),
-  });
+  // With a score: a button that opens it in Partsong, where a device that
+  // has the team's code can look at it and remove the shared copy.
+  const button = typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : null;
+  // (Refused with the button, it goes again without: the link is in the text.)
+  const first = (button && (await send({ text: lines.join("\n"), ...button }))) || (await send({ text: lines.join("\n") }));
+  const to = first?.result?.message_id;
+  const reply = to ? { reply_parameters: { message_id: to } } : {};
+  // The score itself, as the PDF the app made (a bot can send up to 50 MB; a
+  // shared copy is at most 40).
+  const pdf = await reportedPdf(env, r.link).catch((e) => (console.error(`Report's score: ${e.message}`), null));
+  if (pdf) {
+    const form = new FormData();
+    form.append("chat_id", env.TELEGRAM_CHAT);
+    form.append("document", new Blob([pdf], { type: "application/pdf" }), "reported.partsong.pdf");
+    if (to) form.append("reply_parameters", JSON.stringify(reply.reply_parameters));
+    await api("sendDocument", { body: form });
+  }
   // Then the technical details, as replies to it: a message holds 4,096
   // characters, and the app sends up to 5,000.
   const details = text(r.details, 6000);
-  const to = first?.result?.message_id;
-  for (let i = 0; details && i < details.length; i += 4000) await send({ text: details.slice(i, i + 4000), ...(to ? { reply_parameters: { message_id: to } } : {}) });
+  for (let i = 0; details && i < details.length; i += 4000) await send({ text: details.slice(i, i + 4000), ...reply });
 }
 async function keepReport(request, env, ctx) {
   if (Number(request.headers.get("Content-Length")) > REPORT_MAX_BYTES) return 413;
