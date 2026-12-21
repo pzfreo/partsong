@@ -14,10 +14,9 @@
 // address if they gave one for a reply, and, if they included the score, its
 // share link with its key (so we can open that one copy). Kept in the same
 // database for a year. Read them with scripts/problem-log.sh reports.
-// Each is also sent to Paul as a Telegram message (what they said, the link,
-// the address), with the score's PDF (opened from the link: reportedPdf) and
-// then the technical details as replies, if the bot's token and his chat are
-// set as secrets:
+// Each is also sent to Paul on Telegram (what they said, the link, the
+// address, the technical details, and the score's PDF, opened from the link:
+// reportedPdf), if the bot's token and his chat are set as secrets:
 //   npx wrangler secret put TELEGRAM_TOKEN    (from @BotFather)
 //   npx wrangler secret put TELEGRAM_CHAT     (the chat's id)
 //
@@ -95,34 +94,41 @@ async function notify(env, r) {
       });
   const send = (message) =>
     api("sendMessage", { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, disable_web_page_preview: true, ...message }) });
-  const lines = [
-    `Partsong report · ${text(r.device, 20) ?? "?"} ${text(r.version, 20) ?? ""}`,
-    "",
-    text(r.said, 3000) || "(nothing written)",
-    ...(r.link ? ["", `Score: ${text(r.link, 200)}`] : []),
-    ...(r.contact ? ["", `Reply to: ${text(r.contact, 200)}`] : []),
-  ];
+  const head = `Partsong report · ${text(r.device, 20) ?? "?"} ${text(r.version, 20) ?? ""}`;
+  const said = text(r.said, 3000) || "(nothing written)";
+  const where = [...(r.link ? ["", `Score: ${text(r.link, 200)}`] : []), ...(r.contact ? ["", `Reply to: ${text(r.contact, 200)}`] : [])];
+  const details = text(r.details, 6000) || "";
   // With a score: a button that opens it in Partsong, where a device that
   // has the team's code can look at it and remove the shared copy.
-  const button = typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : null;
-  // (Refused with the button, it goes again without: the link is in the text.)
-  const first = (button && (await send({ text: lines.join("\n"), ...button }))) || (await send({ text: lines.join("\n") }));
-  const to = first?.result?.message_id;
-  const reply = to ? { reply_parameters: { message_id: to } } : {};
-  // The score itself, as the PDF the app made (a bot can send up to 50 MB; a
-  // shared copy is at most 40).
+  const button = typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } : null;
+  // As few messages as Telegram allows. With a score: its PDF (as the app made
+  // it; a bot can send 50 MB, a shared copy is at most 40) with the report as
+  // its caption, then the details as a reply (a caption holds 1,024
+  // characters, the details up to 5,000). Without: one message.
   const pdf = await reportedPdf(env, r.link).catch((e) => (console.error(`Report's score: ${e.message}`), null));
+  let to = null;
+  let rest = [head, "", said, ...where, ...(details ? ["", "———", details] : [])].join("\n");
   if (pdf) {
-    const form = new FormData();
-    form.append("chat_id", env.TELEGRAM_CHAT);
-    form.append("document", new Blob([pdf], { type: "application/pdf" }), "reported.partsong.pdf");
-    if (to) form.append("reply_parameters", JSON.stringify(reply.reply_parameters));
-    await api("sendDocument", { body: form });
+    const full = [head, "", said, ...where].join("\n");
+    const short = full.length <= 1024;
+    const doc = (markup) => {
+      const form = new FormData();
+      form.append("chat_id", env.TELEGRAM_CHAT);
+      form.append("document", new Blob([pdf], { type: "application/pdf" }), "reported.partsong.pdf");
+      form.append("caption", short ? full : [head, ...where, "", "(What they wrote is in the reply.)"].join("\n"));
+      if (markup) form.append("reply_markup", JSON.stringify(markup));
+      return api("sendDocument", { body: form });
+    };
+    // (Refused with the button, it goes again without: the link is in the text.)
+    to = ((button && (await doc(button))) || (await doc(null)))?.result?.message_id;
+    if (to) rest = [...(short ? [] : [said, ""]), details].join("\n").trim();
   }
-  // Then the technical details, as replies to it: a message holds 4,096
-  // characters, and the app sends up to 5,000.
-  const details = text(r.details, 6000);
-  for (let i = 0; details && i < details.length; i += 4000) await send({ text: details.slice(i, i + 4000), ...reply });
+  // (A message holds 4,096 characters: a long one goes in pieces.)
+  for (let i = 0; rest && i < rest.length; i += 4000) {
+    const message = { text: rest.slice(i, i + 4000), ...(to ? { reply_parameters: { message_id: to } } : {}) };
+    const sent = (!to && button && (await send({ ...message, reply_markup: button }))) || (await send(message));
+    to ??= sent?.result?.message_id;
+  }
 }
 async function keepReport(request, env, ctx) {
   if (Number(request.headers.get("Content-Length")) > REPORT_MAX_BYTES) return 413;
