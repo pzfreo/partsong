@@ -15,8 +15,8 @@
 // share link with its key (so we can open that one copy). Kept in the same
 // database for a year. Read them with scripts/problem-log.sh reports.
 // Each is also sent to Paul as a Telegram message (what they said, the link,
-// the address; not the technical details), if the bot's token and his chat
-// are set as secrets:
+// the address, then the technical details as a reply), if the bot's token and
+// his chat are set as secrets:
 //   npx wrangler secret put TELEGRAM_TOKEN    (from @BotFather)
 //   npx wrangler secret put TELEGRAM_CHAT     (the chat's id)
 //
@@ -69,6 +69,14 @@ const REPORT_KEEP_DAYS = 365;
 // Plain text (no parse mode: nothing a singer writes is read as formatting).
 async function notify(env, r) {
   if (!env.TELEGRAM_TOKEN || !env.TELEGRAM_CHAT) return;
+  const send = (message) =>
+    fetch(`${env.TELEGRAM_API ?? "https://api.telegram.org"}/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, disable_web_page_preview: true, ...message }),
+    })
+      .then((res) => res.json())
+      .catch(() => null);
   const lines = [
     `Partsong report · ${text(r.device, 20) ?? "?"} ${text(r.version, 20) ?? ""}`,
     "",
@@ -76,18 +84,17 @@ async function notify(env, r) {
     ...(r.link ? ["", `Score: ${text(r.link, 200)}`] : []),
     ...(r.contact ? ["", `Reply to: ${text(r.contact, 200)}`] : []),
   ];
-  await fetch(`${env.TELEGRAM_API ?? "https://api.telegram.org"}/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: env.TELEGRAM_CHAT,
-      text: lines.join("\n"),
-      disable_web_page_preview: true,
-      // With a score: a button that opens it in Partsong, where a device that
-      // has the team's code can look at it and remove the shared copy.
-      ...(typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : {}),
-    }),
-  }).catch(() => {});
+  const first = await send({
+    text: lines.join("\n"),
+    // With a score: a button that opens it in Partsong, where a device that
+    // has the team's code can look at it and remove the shared copy.
+    ...(typeof r.link === "string" && /^https:\/\/partsong\.app\/#s=[\w-]{22}\.[\w-]{43}$/.test(r.link) ? { reply_markup: { inline_keyboard: [[{ text: "Open it (to look, or remove)", url: r.link }]] } } : {}),
+  });
+  // Then the technical details, as replies to it: a message holds 4,096
+  // characters, and the app sends up to 5,000.
+  const details = text(r.details, 6000);
+  const to = first?.result?.message_id;
+  for (let i = 0; details && i < details.length; i += 4000) await send({ text: details.slice(i, i + 4000), ...(to ? { reply_parameters: { message_id: to } } : {}) });
 }
 async function keepReport(request, env, ctx) {
   if (Number(request.headers.get("Content-Length")) > REPORT_MAX_BYTES) return 413;
