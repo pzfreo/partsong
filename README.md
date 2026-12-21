@@ -1,13 +1,16 @@
 # Partsong
 
-A PWA for learning a choral part: photograph each page of a score, and the phone
-reads the music, splits it into parts (Soprano/Alto/Tenor/Bass, plus e.g. a solo
-line), and plays it back with your part loud and the others quiet.
+Partsong is a free app for learning your choir part. Photograph the sheet music
+or open a PDF or MusicXML file, and Partsong reads it, splits it into parts
+(soprano, alto, tenor, bass, or any other line), and plays your part louder than
+the others, at any speed, with the score following along. No account, no adverts.
 
-Everything runs on the phone. There is no server.
+**Use it:** the free [Android app on Google Play](https://play.google.com/store/apps/details?id=app.partsong),
+or https://partsong.app/ in the browser on iPhones, iPads, Android phones and
+computers, with nothing to install. An iPhone app is coming.
 
-**Use it:** https://partsong.app/ in any browser, or the
-[Android app](https://play.google.com/store/apps/details?id=app.partsong).
+The music is read on the device and isn't uploaded; only a score you share
+travels, encrypted.
 
 ## How it works
 
