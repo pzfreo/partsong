@@ -2,7 +2,7 @@
 // which of its days of use ("read-ok: score 2, day 2"); the sample isn't.
 // A one-page scan left unfinished is carried on at launch, as after the
 // phone closed the app. GoatCounter is kept out so the stand-in counts:
-//   CHROME_FLAGS="--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs \
+//   node scripts/headless-test.mjs \
 //     http://localhost:8765/index.html out.json 600 tests/drive-read-counts.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const png = await (await fetch("/testdata/huron_0.png")).blob();

@@ -4,7 +4,7 @@
 // is counted. Out of memory again, already in low memory: a plain message, the
 // failure counted with "(low memory)", and Read music carries on.
 // Run against http://localhost:8765/index.html.
-//   CHROME_FLAGS="--mute-audio --host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" \
+//   \
 //     node scripts/headless-test.mjs http://localhost:8765/index.html out.json 600 tests/drive-out-of-memory.js
 const events = []; window.goatcounter = { count: (e) => events.push(e.path) };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

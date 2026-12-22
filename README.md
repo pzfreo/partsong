@@ -185,12 +185,19 @@ travels, encrypted.
   line, so settings show each repeat's "goes back to bar" (saved per score),
   plus a *Play repeats* switch. `tests/drive-repeats.js` (needs
   `testdata/tallis_0..2.musicxml`, the sample as read).
+- **Checks**: `scripts/checks.sh` runs the tests that need neither the private
+  scores (`testdata/`) nor the models. GitHub runs it on every branch, and a
+  push to main goes live only if it passes (`.github/workflows/checks.yml`).
+  A new test that can run there goes in its list. Reading music isn't checked
+  there: run those tests here before a push.
 - **Usage counts**: GoatCounter (partsong.goatcounter.com), cookie-free and
   anonymous: page views plus a few events via `track()` in `app.js` (sample,
   read-ok/read-failed with page count, first play per opened score, share,
   install, report; each new score read as "read-ok: score N, day D"; a
   received score's receive / receive-failed / receive-added /
-  receive-cancelled / play-received). Never titles or music. Its script skips localhost.
+  receive-cancelled / play-received). Never titles or music. Its script (`count.js`, a copy of
+  gc.zgo.at/count.js of 22 Dec 2026, ISC licence) is served with the site, so
+  nobody else can change what runs on the page. It skips localhost.
   `tests/drive-analytics.js` checks the events with GoatCounter stubbed.
 - **Sample score** (*Try a sample score*): `samples/tallis-if-ye-love-me.pdf`,
   Tallis's *If ye love me* (ed. K. Jaworski, CPDL licence), three pages: four

@@ -5,7 +5,7 @@
 // supply counts "receive-failed". On a new device's first day, before it has
 // read a score, each is a first-day step too: "shared link opened", "shared
 // score added", "shared score played" (do shares bring newcomers?). GoatCounter is kept out so the stand-in counts:
-//   CHROME_FLAGS="--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs \
+//   node scripts/headless-test.mjs \
 //     http://localhost:8765/index.html out.json 120 tests/drive-share-counts.js
 const share = await import("/share.js");
 const events = [];

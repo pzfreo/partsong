@@ -6,7 +6,7 @@
 // pages sent with a problem report.
 // Needs the relay running locally with this test's code as the team's: in relay/,
 //   npx wrangler dev --port 8787 --var "ORIGINS:http://localhost:8765" --var "REPORTS_HASH:cbd02cfdb98ca5b37ea10cb40191d5d9837f6db234854293da0f8e0b897f4f40"
-//   CHROME_FLAGS="--mute-audio --host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" \\
+//   \\
 //     node scripts/headless-test.mjs http://localhost:8765/index.html out.json 180 tests/drive-remove.js
 const CODE = "partsong-remove-test";
 const RELAY = "http://localhost:8787";

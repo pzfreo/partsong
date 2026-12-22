@@ -1,6 +1,8 @@
 // Opens a page in headless Chrome, streams its console, and waits until
 // `window.result` is set (or times out). Writes the result JSON to argv[3].
 // Usage: node scripts/headless-test.mjs <url> <out.json> [timeoutSec] [drive.js] [screenshot-prefix]
+// Exits 0 only if the result is a pass: 1 for { error }, for ok: false, and when
+// it times out.
 // drive.js (optional) is evaluated in the page after load; it may call
 // `await shot()` to request a screenshot and must set window.result.
 import { spawn } from "node:child_process";
@@ -10,7 +12,7 @@ import { dirname, join } from "node:path";
 
 const [url, out, timeoutSec = "900", driveFile, shotPrefix] = process.argv.slice(2);
 const SHOTS = join(dirname(new URL(import.meta.url).pathname), "..", "shots");
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const port = +(process.env.CDP_PORT || 9333);
 // CDP_HOST: drive a browser already running there (e.g. Edge in a Windows VM,
 // started with --remote-debugging-port) instead of starting Chrome here.
@@ -45,6 +47,12 @@ const send = (method, params = {}) =>
     pending.set(id, resolve);
     ws.send(JSON.stringify({ id, method, params }));
   });
+// The usage counter's script isn't loaded (count.js), so a test's stand-in stays
+// put and nothing is counted. COUNTER=1: loaded.
+if (!process.env.COUNTER) {
+  send("Network.enable");
+  send("Network.setBlockedURLs", { urls: ["*/count.js*"] });
+}
 const t0 = Date.now();
 ws.onmessage = ({ data }) => {
   const msg = JSON.parse(data);
@@ -133,4 +141,5 @@ if (result) writeFileSync(out, result);
 console.log(result ? `DONE in ${((Date.now() - t0) / 1000).toFixed(1)}s -> ${out}` : "TIMEOUT");
 ws.close();
 chrome?.kill();
-process.exit(result ? 0 : 1);
+const passed = (r) => r != null && !r.error && r.ok !== false;
+process.exit(result && passed(JSON.parse(result)) ? 0 : 1);

@@ -1,5 +1,5 @@
 // Read outcomes counted by who the singer is ("read-outcome (new|experienced): ..."):
-//   CHROME_FLAGS="--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs \
+//   node scripts/headless-test.mjs \
 //     http://localhost:8765/index.html out.json 120 tests/drive-outcome-experience.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const seed = (resumes, images = [], extra = {}) => new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onupgradeneeded = () => q.result.createObjectStore("scores", { keyPath: "id" }); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); const s = tx.objectStore("scores"); s.clear(); if (resumes != null) s.put({ id: "cut", title: "Cut off", created: 1, images, pages: images.map(() => null), pending: true, resumes, ...extra }); tx.oncomplete = () => { q.result.close(); res(); }; }; });

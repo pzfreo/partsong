@@ -3,7 +3,7 @@
 // and when a read restarts or gives up after the phone closed it in the
 // background. Not for a restart on screen (memory). Once a visit, counted
 // "stay-open (device): back | restarted | gave up".
-//   CHROME_FLAGS="--mute-audio --host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs http://localhost:8765/index.html out.json 120 tests/drive-stay-open.js
+//   node scripts/headless-test.mjs http://localhost:8765/index.html out.json 120 tests/drive-stay-open.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch {} await sleep(200); } throw new Error("timeout waiting for " + label); };
 const seed = (resumes) => new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onupgradeneeded = () => q.result.createObjectStore("scores", { keyPath: "id" }); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); const s = tx.objectStore("scores"); s.clear(); if (resumes != null) s.put({ id: "cut", title: "Cut off", created: 1, images: [], pages: [], pending: true, resumes }); tx.oncomplete = () => { q.result.close(); res(); }; }; });

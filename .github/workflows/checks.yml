@@ -1,0 +1,28 @@
+# The tests that need neither private scores nor the models (scripts/checks.sh):
+# on every branch as it's pushed, and before every deploy (pages.yml calls it).
+name: Checks
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch the libraries the app serves itself
+        run: scripts/fetch-libs.sh
+      - name: Run the checks
+        run: scripts/checks.sh
+        env:
+          CHROME: /usr/bin/google-chrome
+          CHROME_FLAGS: --no-sandbox

@@ -47,8 +47,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 // GitHub Pages can't send headers, so the worker adds the two that make the
 // app cross-origin isolated, which lets the music reader's WASM use several
 // threads. require-corp, not credentialless: Safari ignores credentialless,
-// which left iPhones on one thread. Every cross-origin file the app loads
-// allows it (GoatCounter's script is fetched with CORS).
+// which left iPhones on one thread.
 // Applies from the first load the worker controls.
 function isolated(res) {
   if (!res || res.type === "opaqueredirect" || !res.status) return res;

@@ -2,7 +2,7 @@
 // next launch; that's counted by kind of device, as is giving up after two
 // tries (once), each with where the reading had got to and whether the app
 // was in the background (left for another app) or on screen. GoatCounter is kept out so the stand-in counts:
-//   CHROME_FLAGS="--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs \
+//   node scripts/headless-test.mjs \
 //     http://localhost:8765/index.html out.json 120 tests/drive-restart-count.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const seed = (resumes, images = []) => new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onupgradeneeded = () => q.result.createObjectStore("scores", { keyPath: "id" }); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); const s = tx.objectStore("scores"); s.clear(); if (resumes != null) s.put({ id: "cut", title: "Cut off", created: 1, images, pages: images.map(() => null), pending: true, resumes }); tx.oncomplete = () => { q.result.close(); res(); }; }; });

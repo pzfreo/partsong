@@ -171,7 +171,16 @@ const noteName = (m) => NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
 
 // ---------- library (per-device, in IndexedDB; see db.js) ----------
 
-const updateEntry = (id, changes) => db.update(id, changes).catch((e) => console.error("save failed", e));
+// A change to a saved score that couldn't be kept (storage full) is said, and
+// logged once a visit: it showed on the screen, and was gone the next time.
+// quiet: one the app makes by itself, not said.
+const updateEntry = (id, changes, quiet = false) =>
+  db.update(id, changes).catch((e) => {
+    console.error("save failed", e);
+    const full = /quota/i.test(`${e?.name} ${e?.message}`);
+    report("error", `save failed: ${e?.name ?? "error"}`, { detail: { what: Object.keys(changes).join(","), message: String(e?.message ?? e).slice(0, 200) } });
+    if (!quiet) toast(`Couldn't save that change${full ? ": this device's storage is full" : ""}. It will be lost when you close the score.`);
+  });
 
 // Object URLs for photos currently on screen, released when re-rendered.
 const photoUrls = { library: [], practice: [] };
@@ -3114,7 +3123,7 @@ async function allowedToShare(id) {
       $("rights").hidden = true;
       $("rights-yes").onclick = $("rights-no").onclick = null;
       if (yes) {
-        updateEntry(id, { shareAllowed: true });
+        updateEntry(id, { shareAllowed: true }, true);
         if (current?.id === id) current.shareAllowed = true;
       }
       track(yes ? "share-allowed" : "share-not-allowed");
@@ -3951,7 +3960,7 @@ function migrateLayout(entry) {
     }
   }
   moveLines(entry, was); // after the marks have moved to this layout's systems
-  updateEntry(entry.id, { layout: entry.layout, manual: entry.manual, markedStaff: entry.markedStaff, repeats: entry.repeats, mine: entry.mine, excluded: entry.excluded });
+  updateEntry(entry.id, { layout: entry.layout, manual: entry.manual, markedStaff: entry.markedStaff, repeats: entry.repeats, mine: entry.mine, excluded: entry.excluded }, true);
 }
 
 // Saved part choices (your part, parts switched off, marks) are line ids:
@@ -4133,7 +4142,7 @@ function oldDoubts() {
   if (!byOldReader(current.readBy) || current.locked || current.sample || current.doubts || !current.images?.length) return null;
   if (!current.oldDoubts) {
     current.oldDoubts = current.pages.flatMap((x, i) => (x && !COPYIST_XML.test(x) && pageDoubt(x) >= DOUBTFUL ? [i] : []));
-    updateEntry(current.id, { oldDoubts: current.oldDoubts });
+    updateEntry(current.id, { oldDoubts: current.oldDoubts }, true);
     if (current.oldDoubts.length) track("read-again-offered");
   }
   return current.oldDoubts.length ? current.oldDoubts : null;
@@ -4162,7 +4171,7 @@ function showDoubts() {
         button("Not now", () => {
           track("read-again-offered: not now");
           current.oldDoubts = [];
-          updateEntry(current.id, { oldDoubts: [] });
+          updateEntry(current.id, { oldDoubts: [] }, true);
           showDoubts();
         }),
       );
@@ -4608,7 +4617,7 @@ function repairReferences() {
   }
   current.manual = manual;
   current.excluded = excluded;
-  if (changed) updateEntry(current.id, { manual, excluded, mine: current.mine });
+  if (changed) updateEntry(current.id, { manual, excluded, mine: current.mine }, true);
 }
 
 function myLineAt(beat) {

@@ -1,5 +1,5 @@
-// Help is one hub (help.html): every website page's footer is
-// just "Help" pointing there, and every link to a section of a page
+// Help is one hub (help.html): every website page's footer links it
+// (beside other pages, on some), and every link to a section of a page
 // (page.html#id) finds that id. Run: node tests/help-links.mjs
 import fs from "node:fs";
 const pages = fs.readdirSync(".").filter((f) => f.endsWith(".html"));
@@ -9,7 +9,7 @@ for (const p of pages) {
   const html = fs.readFileSync(p, "utf8");
   if (p !== "index.html" && p !== hub) {
     const footers = html.match(/<p class="legal-links">.*<\/p>/g) ?? [];
-    if (footers.length !== 1 || footers[0] !== `<p class="legal-links"><a href="${hub}">Help</a></p>`) bad.push(`${p}: footer ${footers}`);
+    if (footers.length !== 1 || !footers[0].includes(`<a href="${hub}">Help</a>`)) bad.push(`${p}: footer ${footers}`);
   }
   for (const [, target, id] of html.matchAll(/href="([a-z-]*\.html)?#([\w-]+)"/g)) {
     const t = target || p;

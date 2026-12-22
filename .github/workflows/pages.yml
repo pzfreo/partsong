@@ -18,7 +18,10 @@ concurrency:
 # upload, in the same job, often found no artifact ("No artifacts named
 # github-pages", 3 of 4 pushes on 24-25 Nov; the site is ~290 MB): it isn't
 # listed until a moment after uploading. The deploy job starts once it is.
+# And nothing goes live that fails the checks (checks.yml).
 jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
   build:
     runs-on: ubuntu-latest
     steps:
@@ -69,7 +72,7 @@ jobs:
           [ -z "$missing" ] || { echo "Missing from _site: $missing"; exit 1; }
       - uses: actions/upload-pages-artifact@v3
   deploy:
-    needs: build
+    needs: [build, checks]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

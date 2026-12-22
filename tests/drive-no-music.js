@@ -7,7 +7,7 @@
 // opens the page as a new scan. No thanks puts the question away.
 // Needs the relay running locally: in relay/,
 //   npx wrangler dev --port 8787 --var "ORIGINS:http://localhost:8765"
-//   CHROME_FLAGS="--mute-audio --host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" \
+//   \
 //     node scripts/headless-test.mjs http://localhost:8765/index.html out.json 240 tests/drive-no-music.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch {} await sleep(300); } throw new Error("timeout waiting for " + label); };

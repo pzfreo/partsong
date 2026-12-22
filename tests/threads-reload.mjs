@@ -10,9 +10,9 @@ import { join } from "node:path";
 
 const url = process.argv[2] || "http://127.0.0.1:8765/index.html";
 const port = 9333;
-const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
+const chrome = spawn(process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
   "--headless=new", "--mute-audio", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "chrome-"))}`,
-  "--enable-unsafe-webgpu", "--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND", "about:blank",
+  "--enable-unsafe-webgpu", "about:blank",
 ]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let wsUrl;
@@ -43,8 +43,8 @@ const r = {};
 try {
   await send("Runtime.enable");
   await send("Page.enable");
-  // Counts on every load (GoatCounter itself is blocked), kept across the reload.
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: `window.goatcounter = { count: (e) => { const k = "test-events"; sessionStorage.setItem(k, JSON.stringify([...JSON.parse(sessionStorage.getItem(k) || "[]"), e.path])); } };` });
+  // Counts on every load (count.js can't put its own in place of this one), kept across the reload.
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `const count = (e) => { const k = "test-events"; sessionStorage.setItem(k, JSON.stringify([...JSON.parse(sessionStorage.getItem(k) || "[]"), e.path])); }; window.goatcounter = Object.defineProperty({}, "count", { get: () => count, set() {} });` });
   await send("Page.navigate", { url });
   await waitFor("!!navigator.serviceWorker.controller && document.readyState === 'complete'", 30000, "service worker");
   r.firstLoad = { isolated: await ev("self.crossOriginIsolated") };

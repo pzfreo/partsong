@@ -3,7 +3,7 @@
 // broad groups (no id). And once a week, a device used on three or more days
 // counts itself a regular ("use: regular this week"), nothing else with it.
 // GoatCounter itself is kept out so the stand-in counts:
-//   CHROME_FLAGS="--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs \
+//   node scripts/headless-test.mjs \
 //     http://localhost:8765/index.html out.json 120 tests/drive-return-use.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const open = async (counting = true) => {

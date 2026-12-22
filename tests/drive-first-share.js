@@ -4,7 +4,7 @@
 // before" (first seen before 1 Dec 2026, how it came isn't known). Later
 // shares aren't counted again. A stand-in relay takes the upload, and the
 // share sheet is caught. GoatCounter is kept out so the stand-in counts:
-//   CHROME_FLAGS="--mute-audio --host-resolver-rules=MAP gc.zgo.at ~NOTFOUND" node scripts/headless-test.mjs http://localhost:8765/index.html out.json 120 tests/drive-first-share.js
+//   node scripts/headless-test.mjs http://localhost:8765/index.html out.json 120 tests/drive-first-share.js
 new MutationObserver(() => { if (!document.getElementById("rights").hidden) document.getElementById("rights-yes").click(); }).observe(document.getElementById("rights"), { attributes: true });
 const events = [];
 const stub = { count: (e) => events.push(e.path) };
