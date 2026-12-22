@@ -62,7 +62,8 @@ travels, encrypted.
 - **Choosing your part**: pick it from the parts list (matched across pages by
   staff layout; fine for SATB on two staves), or, for scores whose voicing
   changes, *mark it on the music*: in mark-up mode, tap the staff you sing in
-  each system (tap again on a shared staff for the lower voice, again to unmark).
+  each system (one tap marks them all when every system has the same staves; tap
+  again on a shared staff for the lower voice, again to unmark).
   Marks are shaded on the photos and, when there are any, take precedence over
   the list; unmarked systems have no part of yours. Your part plays at full
   volume, the others at the "Other parts" level; a pitch option shifts your part

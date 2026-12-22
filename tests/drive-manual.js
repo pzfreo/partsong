@@ -16,8 +16,12 @@ AudioParam.prototype.linearRampToValueAtTime = function (v, t) { played[ramps++]
 const resetPlayed = () => { played.length = 0; ramps = 0; };
 
 async function seed(id, set, n, title) {
-  const pages = await Promise.all([...Array(n).keys()].map((i) => fetch(`/testdata/${set}_${i}.musicxml`).then((r) => r.text())));
-  const images = await Promise.all([...Array(n).keys()].map((i) => fetch(`/testdata/${set}_${i}.png`).then((r) => r.blob())));
+  // (One at a time: a small server refuses this many at once.)
+  const pages = [], images = [];
+  for (let i = 0; i < n; i++) {
+    pages.push(await (await fetch(`/testdata/${set}_${i}.musicxml`)).text());
+    images.push(await (await fetch(`/testdata/${set}_${i}.png`)).blob());
+  }
   await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onupgradeneeded = () => q.result.createObjectStore("scores", { keyPath: "id" }); q.onsuccess = () => { const tx = q.result.transaction("scores", "readwrite"); tx.objectStore("scores").put({ id, title, created: id === "ang" ? 2 : 1, pages, images }); tx.oncomplete = res; }; });
 }
 await seed("ang", "angelus", 6, "Angelus");

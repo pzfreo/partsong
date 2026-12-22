@@ -2874,6 +2874,10 @@ async function readScan() {
   // Pages whose staves don't agree on the bars: said when the score opens
   // (showDoubts). Not copyist's, which leaves out what it's unsure of.
   entry.doubts = s.settings.sample ? [] : s.pages.flatMap((p, i) => (!COPYIST_XML.test(p.xml ?? "") && pageDoubt(p.xml) >= DOUBTFUL ? [i] : []));
+  // (No new photo is asked for of a page drawn from a PDF.)
+  entry.doubtsInPdf = [];
+  for (const i of entry.doubts) if (s.pages[i].from === "PDF" || (await isPdfPage(s.pages[i].blob))) entry.doubtsInPdf.push(i);
+  delete entry.oldDoubts;
   if (!s.settings.sample) track(`pages-doubtful (${deviceKind}): ${entry.doubts.length ? (entry.doubts.length === s.pages.length ? "all" : "some") : "none"}`);
   saved = await db.put(entry).then(() => true, () => false);
   // Another scan was opened while it was saved: the score is in the library,
@@ -3967,21 +3971,68 @@ function placeMap(from, to) {
   return map;
 }
 
+// Photos are any size; pdf-pages.js draws every page 2480 across (a very tall
+// one narrower), and a saved score doesn't say which its pages were.
+async function isPdfPage(blob) {
+  const bmp = await createImageBitmap(blob).catch(() => null);
+  const width = bmp?.width;
+  bmp?.close();
+  return width === 2480;
+}
+
+// The version whose reader is the first to read much better than those before
+// (homr 1.0's model). Raise it when a reader does so again. On 227 pages of the
+// test scores, those pageDoubt finds in the old reading went from 52 to 71 in
+// 100 notes right when read again; those whose staves agree stayed at 82.
+const BETTER_READER = 567;
+
+// The doubtful pages of a score an older reader read: worked out once, kept
+// with the score, and let go by Not now. null: nothing to offer.
+function oldDoubts() {
+  const by = current.readBy ? parseInt(String(current.readBy.version).replace(/^v/, ""), 10) : 0;
+  if (!(by < BETTER_READER) || current.locked || current.sample || current.doubts || !current.images?.length) return null;
+  if (!current.oldDoubts) {
+    current.oldDoubts = current.pages.flatMap((x, i) => (x && !COPYIST_XML.test(x) && pageDoubt(x) >= DOUBTFUL ? [i] : []));
+    updateEntry(current.id, { oldDoubts: current.oldDoubts });
+    if (current.oldDoubts.length) track("read-again-offered");
+  }
+  return current.oldDoubts.length ? current.oldDoubts : null;
+}
+
 // Pages that may have been misread (readScan: doubts), said under the title and
 // on the Part sheet that covers it, until answered. A new photo takes the
 // page's place, and only that page is read (not while the score is locked).
 function showDoubts() {
-  const pages = (current.doubts ?? []).filter((i) => current.images?.[i]);
+  const old = oldDoubts();
+  const pages = (old ?? current.doubts ?? []).filter((i) => current.images?.[i]);
   const one = pages.length === 1;
+  const retake = current.locked ? [] : pages.filter((i) => !current.doubtsInPdf?.includes(i));
   for (const id of ["doubt-note", "doubt-note-pane"]) {
     const el = $(id);
     el.hidden = !pages.length;
     if (!pages.length) continue;
     const which = pages.map((i) => i + 1);
-    const names = one ? `Page ${which[0]}` : current.locked ? `Pages ${which.slice(0, -1).join(", ")} and ${which.at(-1)}` : `${which.length} pages`;
-    el.replaceChildren(`${names} may have wrong notes: the lines of music on ${one ? "it" : "them"} don't match up. ${current.locked ? "" : "A clearer photo may read better. "}`);
-    if (!current.locked && !one) el.append("New photo of page ");
-    if (!current.locked) for (const i of pages) {
+    const listed = one ? `Page ${which[0]}` : `Pages ${which.slice(0, -1).join(", ")} and ${which.at(-1)}`;
+    const button = (textContent, onclick) => Object.assign(document.createElement("button"), { className: "link", textContent, onclick });
+    if (old) {
+      el.replaceChildren(
+        `Partsong reads music better than when this score was read. ${listed} may have wrong notes. `,
+        button("Read again", () => (track("read-again-offered: yes"), $("read-again").click())),
+        " \u00b7 ",
+        button("Not now", () => {
+          track("read-again-offered: not now");
+          current.oldDoubts = [];
+          updateEntry(current.id, { oldDoubts: [] });
+          showDoubts();
+        }),
+      );
+      continue;
+    }
+    // (Every page gets a link: the links give the numbers.)
+    const names = !one && retake.length === pages.length ? `${which.length} pages` : listed;
+    el.replaceChildren(`${names} may have wrong notes: the lines of music on ${one ? "it" : "them"} don't match up. ${retake.length ? "A clearer photo may read better. " : ""}`);
+    if (retake.length && !one) el.append("New photo of page ");
+    for (const i of retake) {
       const label = Object.assign(document.createElement("label"), { className: "link", tabIndex: 0, textContent: one ? "Take a new photo" : i + 1 });
       label.setAttribute("role", "button");
       if (!one) label.setAttribute("aria-label", `New photo of page ${i + 1}`);
@@ -3994,14 +4045,12 @@ function showDoubts() {
       label.append(input);
       el.append(label, " \u00b7 ");
     }
-    const ok = Object.assign(document.createElement("button"), { className: "link", textContent: "OK" });
-    ok.onclick = () => {
+    el.append(button("OK", () => {
       track("pages-doubtful: OK");
       current.doubts = [];
       db.update(current.id, { doubts: [] }).catch(() => {});
       showDoubts();
-    };
-    el.append(ok);
+    }));
   }
 }
 
@@ -4473,7 +4522,7 @@ function renderPartChoice() {
     left && marked ? " In a line you haven't marked, your part isn't picked out." : "",
   );
   $("markup-next").hidden = left === 0;
-  $("tap-hint").textContent = fixing ? "Green lines are where Partsong thinks one line of music (system) ends and the next begins. Tap between two staves to add or remove a line." : marking ? "Tap the staff you sing in each system." : "Tap a bar to start from there.";
+  $("tap-hint").textContent = fixing ? "Green lines are where Partsong thinks one line of music (system) ends and the next begins. Tap between two staves to add or remove a line." : marking ? "Tap the staff you sing." : "Tap a bar to start from there.";
 }
 
 // The sound is a preference for this device, not part of a score.
@@ -4717,6 +4766,18 @@ $("fix-done").onclick = () => {
 const VOICE_ORDER = { upper: 0, only: 1, lower: 2 };
 const voicesOn = (staff) => staff.lines.slice().sort((a, b) => VOICE_ORDER[score.lines[a].voice] - VOICE_ORDER[score.lines[b].voice] || a - b);
 
+let carried = null; // the marks one tap made on every line of music
+
+// Whether a staff is the same singers' in every line of music: each has the same
+// staves, and each part the same clef on every page (Angelus: three staves for
+// tenors and basses, then three for sopranos and altos). A treble clef with a
+// little 8 counts as one without, as the reader can miss the 8.
+function sameStaffThroughout() {
+  const same = (all) => all.every((x) => x === all[0]);
+  return same(score.systems.map((s) => s.staves.map((st) => st.key).join())) &&
+    same(current.pages.map((x) => parsePage(x).parts.map((p) => p.clef?.[0]).join()));
+}
+
 // Tap a staff to mark it as yours in that system. Tapping the marked staff
 // again steps upper voice -> lower voice -> unmarked (one-voice staff: unmarks).
 function toggleMark(page, e) {
@@ -4735,6 +4796,13 @@ function toggleMark(page, e) {
   // The same staff can belong to two systems the reader split one row into:
   // mark (or unmark) it in each, starting over unless it's marked in all.
   const targets = [best, ...cands.filter((c) => c.sys !== sys && c.dy === 0 && best.dy === 0 && c.staff.key === staff.key)];
+  // Where every line of music has the same staves, the first mark goes on that
+  // staff in them all (a report, 22 Dec: one line of 19 marked, and no part
+  // picked out in the rest). Tapped again before any other, it steps them all to
+  // the lower voice, then unmarks them; a tap on another line changes only that one.
+  const again = carried?.manual === current.manual && carried.sys === sys && carried.key === staff.key;
+  const carry = again || (!hasMarks() && sameStaffThroughout());
+  if (carry) for (const s of score.systems) if (!targets.some((c) => c.sys === s)) targets.push({ sys: s, staff: s.staves.find((st) => st.key === staff.key) });
   const onStaff = (c) => c.staff.lines.includes(current.manual[c.sys.index]) && (current.markedStaff?.[c.sys.index] ?? c.staff.key) === c.staff.key;
   const everywhere = targets.every(onStaff);
   const now = everywhere ? choices.indexOf(current.manual[sys.index]) : -1;
@@ -4748,6 +4816,7 @@ function toggleMark(page, e) {
     manual[c.sys.index] = voicesOn(c.staff)[choices.indexOf(next)] ?? c.staff.lines[0];
     markedStaff[c.sys.index] = c.staff.key;
   }
+  carried = carry ? { manual, sys, key: staff.key } : null;
   setMarks(manual, markedStaff);
 }
 
