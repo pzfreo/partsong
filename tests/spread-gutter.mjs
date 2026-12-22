@@ -30,6 +30,7 @@ check("not side by side", spreadGutter([...column(200, 1850, 2, 150), ...column(
 const flat = (l) => l.flat();
 check("open book, the right page beside", spreadGutter(column(200, 1850), W, H, flat(column(2150, 3800))), 2000);
 check("open book in an upright photo", spreadGutter(column(100, 1350), 3000, 4000, flat(column(1650, 2900))), 1500);
+check("a tight gutter", spreadGutter(column(200, 1970), W, H, flat(column(2030, 3800))), 2000);
 check("a strip of the next page", spreadGutter(column(200, 2400), W, H, flat(column(2700, 3990))), null);
 check("the left page cut off, the right whole", spreadGutter(column(10, 1300), W, H, flat(column(1600, 3800))), 1450);
 // Staves of different sizes that overlap in x (a staff across the gutter).

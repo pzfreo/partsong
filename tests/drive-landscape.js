@@ -21,7 +21,7 @@ const EXPECT = {
   "landscape-frame-96.jpg": { outcome: "read", bars: 22 },           // the page fills the frame's height
   // Smaller in the frame than that, the page has too few pixels for the reader (50%: 1050 across a 4167 photo;
   // 35%: 740), and cropping can't add them: no music found, with advice to move closer.
-  "landscape-frame-70.jpg": { outcome: "read", bars: 28 },           // reads, with errors (22 right): it was "no music" while the sideways test turned the page onto its side
+  "landscape-frame-70.jpg": { outcome: "read", bars: 22 },           // (28 with errors until homr 1.0 or flattening: right on 22 Dec)
   "landscape-frame-50.jpg": { outcome: "no music", advice: true },
   "landscape-frame-35.jpg": { outcome: "no music", advice: true },
   // The same pages as landscape PDFs (drawn 2480 wide): they failed too, and for the same reason (turned onto their side).

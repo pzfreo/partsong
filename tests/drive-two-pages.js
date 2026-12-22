@@ -56,7 +56,39 @@ await open("two");
 put($("doubt-note").querySelector("input"), spread, "new.jpg");
 r.retake = await waitFor(() => /^The new photo/.test($("status").textContent.trim()) && $("status").textContent.trim(), 200000, "said");
 const kept = await db.get("two");
-r.kept = kept.pages.length === 2 && kept.pages[1] === bad;
+// (Read music pressed again there says the same: it read the left page over page 2.)
+$("status").textContent = "";
+$("recognise").click();
+await waitFor(() => /^The new photo/.test($("status").textContent.trim()) || !$("practice").hidden, 200000, "said again");
+r.saidAgain = $("practice").hidden;
+r.kept = r.saidAgain && (await db.get("two")).pages[1] === bad && kept.pages.length === 2 && kept.pages[1] === bad;
 await shot(false);
-r.ok = r.upright.pages === 2 && Math.abs(r.upright.bars - want) <= 2 && /now pages 1 and 2/.test(r.uprightSaid) && r.again.pages === 2 && r.again.bars === want && /^2,2,2,2,/.test(r.marks) && /^Your part isn't marked in 3 lines/.test(r.toast) && r.kept;
+// 4. After a page with no music on it (Read music fails, and has checked the systems): a tightly
+// bound book, 3 degrees askew, in its place.
+const tight = await (async () => {
+  const b = await createImageBitmap(spread), cut = Math.round(0.5023 * b.width), less = Math.round(0.0365 * b.width / 2);
+  const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d");
+  g.fillStyle = "#8a7d6b"; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2); g.rotate((3 * Math.PI) / 180); g.scale(0.94, 0.94); g.translate(-c.width / 2, -c.height / 2);
+  g.drawImage(b, 0, 0, cut - less, b.height, less, 0, cut - less, b.height);
+  g.drawImage(b, cut + less, 0, b.width - cut - less, b.height, cut, 0, b.width - cut - less, b.height);
+  return c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+})();
+const paper = new OffscreenCanvas(3024, 4032); { const g = paper.getContext("2d"); g.fillStyle = "#f4f1ea"; g.fillRect(0, 0, 3024, 4032); g.fillStyle = "#333"; g.font = "120px serif"; for (let i = 0; i < 20; i++) g.fillText("Programme notes for the evening", 300, 400 + i * 170); }
+$("back").click(); await waitFor(() => !$("home").hidden, 5000, "home"); await sleep(500);
+const before = new Set((await scores()).map((e) => e.id));
+$("new-scan").click(); await waitFor(() => !$("scan").hidden, 10000, "scan");
+put($("gallery"), await paper.convertToBlob({ type: "image/jpeg" }), "words.jpg");
+await waitFor(() => !$("recognise").disabled && document.querySelectorAll("#pages li:not(.coming)").length === 1, 60000, "words added");
+$("recognise").click();
+await waitFor(() => /couldn't find music/.test($("status").textContent), 200000, "no music");
+[...document.querySelectorAll("#pages li button")].find((b) => b.textContent.trim() === "\u00d7").click(); await sleep(500);
+put($("gallery"), tight, "tight.jpg");
+await waitFor(() => !$("recognise").disabled && document.querySelectorAll("#pages li:not(.coming)").length === 1, 60000, "book added");
+delete r.said;
+$("recognise").click();
+await read();
+r.tight = { ...of((await scores()).find((e) => !before.has(e.id))), said: /now pages 1 and 2/.test(r.said ?? "") };
+await shot(false);
+r.ok = r.tight.pages === 2 && Math.abs(r.tight.bars - want) <= 2 && r.tight.said && r.upright.pages === 2 && Math.abs(r.upright.bars - want) <= 2 && /now pages 1 and 2/.test(r.uprightSaid) && r.again.pages === 2 && r.again.bars === want && /^2,2,2,2,/.test(r.marks) && /^half: Your part isn't marked in 3 lines/.test(r.toast) && r.kept;
 window.result = r;

@@ -1988,6 +1988,7 @@ async function addPage(image, from, mine, drawing) {
   if (drawing) p.drawing = drawing;
   scan.pages.push(p);
   scan.done = false; // changed: Read music reads it
+  delete scan.settings.systemsChecked; // its systems aren't yet (nor whether it's two pages)
   $("no-music-send").hidden = true; // the pages have changed
   // One tile more, not the grid again: for a long PDF that built every page's
   // picture again for each page added.
@@ -2388,15 +2389,18 @@ async function cutPhoto(blob, x, w) {
 // replaced by its left and right halves, whose systems are found next.
 // Read as one page its staves mix up into one muddled part (92 bars for 38).
 const TWO_PAGES = "two pages in the new photo"; // (a new photo of one page: retakePage)
+function uncut(s, i) { // read as it is, and said
+  s.pages[i].noSplit = true;
+  (s.splitNotes ??= []).push(`Page ${i + 1} looks like two pages side by side, but it couldn't be cut in two, so some of its music may be missed. A photo of each page reads better.`);
+}
 async function splitPage(s, i, x) {
   const p = s.pages[i];
   let left, right;
   try {
     [left, right] = await cutPhoto(p.blob, x, p.dims[0]);
-    if (p.from !== "PDF") [left, right] = [await flatPhoto(left, true), await flatPhoto(right, true)];
+    if (!isFromPdf(p)) [left, right] = [await flatPhoto(left, true), await flatPhoto(right, true)];
   } catch {
-    p.noSplit = true; // couldn't be cut (a picture too big, or lost): read as it is
-    (s.splitNotes ??= []).push(`Page ${i + 1} looks like two pages side by side, but it couldn't be cut in two, so some of its music may be missed. A photo of each page reads better.`);
+    uncut(s, i); // (a picture too big, or lost)
     return false;
   }
   URL.revokeObjectURL(p.url);
@@ -2457,16 +2461,18 @@ async function checkSystems(s, stopped) {
           finderRan = true;
           // (not asked for ahead: the halves of a page that was two)
           const r = await Promise.race([ahead?.get(s.pages[i]) ?? layoutPage(await pagePixels(s.pages[i].blob, s.pages[i]), s.settings.systemHints?.[i], s.pages[i].drawing), stopped]);
+          const dims = s.pages[i].dims;
+          const cut = s.pages[i].noSplit || !dims ? null : spreadGutter(r.systems, dims[0], dims[1], r.beside);
+          // (Before its systems are kept: Read music pressed again must find this again.)
+          if (cut != null && s.pages[i].retaken) throw new Error(TWO_PAGES);
           s.pages[i].layout = r.systems;
           s.pages[i].parts = r.parts;
           s.pages[i].classes = r.classes;
-          // Not for a scan with fixed systems: they go by the page's number.
-          // (A score read again too: from 18 to 22 Dec only the left page was read.)
-          const dims = s.pages[i].dims;
-          const two = s.pages[i].noSplit || !dims ? null : spreadGutter(r.systems, dims[0], dims[1], r.beside);
-          if (two != null && s.pages[i].retaken) throw new Error(TWO_PAGES);
-          const cut = Object.keys(s.settings.systemHints ?? {}).length ? null : two;
-          if (cut != null && (await splitPage(s, i, cut))) {
+          // Not where this page or a later one has fixed systems: they go by the page's number.
+          // (A score read again is cut too: from 18 to 22 Dec only the left page was read.)
+          const fixed = Object.keys(s.settings.systemHints ?? {}).some((k) => Number(k) >= i);
+          if (cut != null && fixed) uncut(s, i);
+          if (cut != null && !fixed && (await splitPage(s, i, cut))) {
             if (check) $("check-intro").textContent = CHECK_INTRO + splitNote(s);
             i--; // the left half
             continue;
@@ -2906,11 +2912,11 @@ async function readScan() {
     delete entry.oldDoubts;
     if (!s.settings.sample) track(`pages-doubtful (${deviceKind}): ${entry.doubts.length ? (entry.doubts.length === s.pages.length ? "all" : "some") : "none"}`);
   }
-  let unmarked = 0;
+  let lost = "";
   if (s.rereading) {
     const before = await db.get(s.id).catch(() => null);
     try {
-      if (before?.pages?.every(Boolean)) unmarked = moveChoices(entry, before.pages, s.pages);
+      if (before?.pages?.every(Boolean)) lost = lostChoices(moveChoices(entry, before.pages, s.pages), entry.title);
     } catch (e) {
       console.error("marks not moved", e);
     }
@@ -2918,6 +2924,7 @@ async function readScan() {
   saved = await db.put(entry).then(() => true, () => false);
   // Another scan was opened while it was saved: the score is in the library,
   // and that scan's screen and reader are left alone.
+  if (lost) setTimeout(toast, 0, lost); // (wherever the singer is by now)
   if (s !== scan) {
     if ($("scan").hidden) renderLibrary();
     return;
@@ -2930,10 +2937,8 @@ async function readScan() {
   s.id = null;
   s.rereading = false;
   // If they've gone back to the library meanwhile, it's just added there.
-  if (!$("scan").hidden) {
-    openScore(entry, "replace");
-    if (unmarked) toast(`Your part isn't marked in ${plural(unmarked, "line")} of the new reading. Tap Edit marks to mark it.`);
-  } else renderLibrary();
+  if (!$("scan").hidden) openScore(entry, "replace");
+  else renderLibrary();
 }
 
 // Phones' pickers grey out files of a type they don't know (.mxl, perhaps
@@ -3994,9 +3999,10 @@ function moveLines(entry, was) {
 // same staff, your part to the line now on most of its staves, repeats to the
 // same bar. (On a new photo of a page nothing is where it was: the same
 // system, staff and bar, counted, where there are as many.) pages: the scan's.
-// Returns how many lines of music are left without a mark, if none was before.
+// Returns how many lines of music are left without a mark, if none was before,
+// and how many repeats couldn't be placed.
 function moveChoices(entry, oldPages, pages) {
-  if (entry.mine == null && !Object.keys(entry.manual ?? {}).length && !Object.keys(entry.repeats ?? {}).length) return 0;
+  if (entry.mine == null && !Object.keys(entry.manual ?? {}).length && !Object.keys(entry.repeats ?? {}).length) return { unmarked: 0, repeats: 0 };
   const build = (xmls) => buildScore(xmls.map((x) => parsePage(x)));
   const old = build(oldPages);
   const now = build(entry.pages);
@@ -4058,11 +4064,12 @@ function moveChoices(entry, oldPages, pages) {
     const best = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (best != null) entry.mine = best;
   }
-  if (Object.keys(entry.repeats ?? {}).length) {
+  const repeats = Object.keys(entry.repeats ?? {}).length;
+  if (repeats) {
     const bars = (score, p) => score.measures.filter((m) => m.sheet === p);
     const bar = (n) => {
       const a = old.measures[n - 1];
-      const at = pages.findIndex((p) => p.was === a?.sheet);
+      const at = a ? pages.findIndex((p) => p.was === a.sheet) : -1;
       if (at < 0) return null;
       const news = bars(now, at);
       const olds = bars(old, a.sheet);
@@ -4073,8 +4080,15 @@ function moveChoices(entry, oldPages, pages) {
     };
     entry.repeats = Object.fromEntries(Object.entries(entry.repeats).map(([k, v]) => [bar(Number(k)), bar(Number(v))]).filter(([k, v]) => k != null && v != null));
   }
-  return wasMarked && entry.manual ? now.systems.filter((s) => s.staves.length && !(s.index in entry.manual)).length : 0;
+  return {
+    unmarked: wasMarked && entry.manual ? now.systems.filter((s) => s.staves.length && !(s.index in entry.manual)).length : 0,
+    repeats: repeats - Object.keys(entry.repeats ?? {}).length,
+  };
 }
+const lostChoices = ({ unmarked, repeats }, title) => [
+  unmarked && `Your part isn't marked in ${plural(unmarked, "line")} of the new reading. Tap Edit marks to mark it.`,
+  repeats && `${plural(repeats, "repeat")} you set couldn't be kept: check them under Bars.`,
+].filter(Boolean).map((x, i) => (i ? x : `${title}: ${x}`)).join(" ");
 
 // Index in `to` of the item (system or bar, with page and box) in the same
 // place as each item of `from`: same page, most vertical overlap, then

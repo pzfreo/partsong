@@ -1175,12 +1175,18 @@ function labelLines(partLines, info, partCount) {
 // over the same stretch of the page's height (one above the other is not a
 // spread). A page of full-width staves has no such gap.
 // beside: the staves of a page to the right of the one the reader read (homr
-// reads the left page only), where it saw two: an upright photo can then be two
-// pages too. Not when they're much shorter than the left's: a strip of a page
-// that runs off the photo.
+// reads the left page only), where it saw two, with a clear gutter between:
+// two pages then, however narrow the gutter (a tightly bound book, a little
+// askew) and in an upright photo too. Not when they're much shorter than the
+// left's: a strip of a page that runs off the photo.
 export function spreadGutter(systems, w, h, beside = []) {
-  if (!beside.length && !(w > 1.15 * h)) return null;
-  const staves = [...systems.flat(), ...beside];
+  const staves = systems.flat();
+  if (beside.length) {
+    const width = (l) => l.map((s) => s[2] - s[0]).sort((a, b) => a - b)[l.length >> 1];
+    if (!staves.length || width(beside) < 0.7 * width(staves)) return null;
+    return (Math.max(...staves.map((s) => s[2])) + Math.min(...beside.map((s) => s[0]))) / 2;
+  }
+  if (!(w > 1.15 * h)) return null;
   if (staves.length < 4) return null;
   const spans = staves.map((s) => [s[0], s[2]]).sort((a, b) => a[0] - b[0]);
   let reach = spans[0][1];
@@ -1193,8 +1199,6 @@ export function spreadGutter(systems, w, h, beside = []) {
   const left = staves.filter((s) => s[2] <= best.at);
   const right = staves.filter((s) => s[0] >= best.at);
   if (left.length < 2 || right.length < 2) return null;
-  const width = (l) => l.map((s) => s[2] - s[0]).sort((a, b) => a - b)[l.length >> 1];
-  if (beside.length && width(right) < 0.7 * width(left)) return null;
   const top = (l) => Math.min(...l.map((s) => s[1]));
   const bottom = (l) => Math.max(...l.map((s) => s[3]));
   const overlap = Math.min(bottom(left), bottom(right)) - Math.max(top(left), top(right));

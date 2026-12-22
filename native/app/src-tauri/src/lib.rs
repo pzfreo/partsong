@@ -1098,7 +1098,9 @@ async fn reading(
     // only: one asked for by itself is asked for by a page of the app that is stopped
     // out of sight, and iOS ended a task that stood still meanwhile.)
     let kept_going = (ahead.is_some() || !cfg!(target_os = "ios")).then(KeptGoing::new);
-    let _turn = if ahead.is_some() { Some(IN_TURN.lock().await) } else { None };
+    // (On an iPhone every request: the halves of a photo of two pages are asked for by
+    // themselves, and two pages' systems found at once is too much memory for a small one.)
+    let _turn = if ahead.is_some() || cfg!(target_os = "ios") { Some(IN_TURN.lock().await) } else { None };
     if let Some(asked) = ahead {
         if stop.load(Ordering::Relaxed) {
             return Err(serde_json::json!({ "msg": "stopped", "stopped": true }));
