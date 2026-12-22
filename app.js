@@ -1009,9 +1009,10 @@ async function renderLibrary() {
 // One scan's state, replaced whole when another scan opens: work still running
 // for the old one (files being added, a page being turned, a read being saved)
 // holds the old object, so it can't touch the new scan.
-// pages: { blob, url, from, mp, xml (once read), layout, parts, classes (its systems, once found) }
+// pages: { blob, url, from, mp, xml (once read), layout, parts, classes (its systems, once found) },
+// and for a saved score's: was (its page number there), first and loaded (its picture and music there)
 const newScan = (images = [], xmls = [], id = null, created = null) => ({
-  pages: images.map((blob, i) => ({ blob, url: URL.createObjectURL(blob), xml: xmls[i] ?? undefined })),
+  pages: images.map((blob, i) => ({ blob, url: URL.createObjectURL(blob), xml: xmls[i] ?? undefined, was: i, first: blob, loaded: xmls[i] ?? undefined })),
   id,
   created,
   settings: {}, // saved with the scan (the sample's repeats, systems you fixed)
@@ -1792,7 +1793,7 @@ async function saveProgress(s, changes) {
   const save = async () => {
     if (!s.photosChanged && (await db.progress(s.id, changes))) return;
     s.photosChanged = true;
-    await db.update(s.id, { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...changes }, () => !givenUp);
+    await db.update(s.id, { images: s.pages.map((p) => p.blob), drawings: s.pages.map((p) => p.drawing ?? null), fromPdf: s.pages.map(isFromPdf), pages: s.pages.map((p) => p.xml ?? null), found: foundLayouts(s), ...changes }, () => !givenUp);
   };
   try {
     await Promise.race([
@@ -1810,6 +1811,8 @@ async function saveProgress(s, changes) {
   clearTimeout(late);
 }
 
+// Whether a page was drawn from a PDF: null for a page saved before this was.
+const isFromPdf = (p) => (p.from ? p.from === "PDF" : p.fromPdf ?? null);
 function scanEntry(s, pending) {
   return {
     id: s.id,
@@ -1822,6 +1825,7 @@ function scanEntry(s, pending) {
     ...s.settings,
     ...(pending ? { found: foundLayouts(s) } : {}),
     // (Back in settings when loaded, and onto the pages when read: readScan.)
+    fromPdf: s.pages.map(isFromPdf),
     ...(s.pages.some((p) => p.drawing) ? { drawings: s.pages.map((p) => p.drawing ?? null) } : {}),
   };
 }
@@ -2394,7 +2398,7 @@ async function splitPage(s, i, x) {
     return false;
   }
   URL.revokeObjectURL(p.url);
-  const half = (blob) => ({ blob, url: URL.createObjectURL(blob), from: p.from, noSplit: true });
+  const half = (blob) => ({ blob, url: URL.createObjectURL(blob), from: p.from, fromPdf: p.fromPdf, noSplit: true });
   s.pages.splice(i, 1, half(left), half(right));
   (s.splitNotes ??= []).push(`Page ${i + 1} was two pages side by side, so it's now pages ${i + 1} and ${i + 2}.`);
   track("spread-split");
@@ -2625,8 +2629,13 @@ async function readScan() {
   reading = true;
   const s = scan; // this read's scan, whatever opens meanwhile
   // A saved scan's PDF drawings (scanEntry) back on their pages.
-  s.settings.drawings?.forEach((d, i) => d && s.pages[i] && (s.pages[i].drawing ??= d));
+  // (By the page's number there: pages may have been taken out since.)
+  for (const p of s.pages) {
+    p.drawing ??= s.settings.drawings?.[p.was] ?? undefined;
+    p.fromPdf ??= s.settings.fromPdf?.[p.was];
+  }
   delete s.settings.drawings;
+  delete s.settings.fromPdf;
   $("no-music-send").hidden = true;
   $("scan").classList.add("reading");
   $("recognise").textContent = "Stop reading";
@@ -2870,15 +2879,31 @@ async function readScan() {
   if (readSeconds) entry.readSeconds = readSeconds;
   // Which Partsong read it, on what: goes with the score when it's shared, so
   // a problem report says what read the music.
-  entry.readBy = { version: SHOWN_VERSION, device: deviceKind, browser: ua, at: Date.now() };
+  // Some pages read again of a score an older reader read (Fix systems): the
+  // others are still its, so the offer to read them again stays (oldDoubts).
+  const stillOld = s.rereading && byOldReader(entry.readBy) && s.pages.some((p) => p.loaded && p.xml === p.loaded && !COPYIST_XML.test(p.xml));
+  if (!stillOld) entry.readBy = { version: SHOWN_VERSION, device: deviceKind, browser: ua, at: Date.now() };
   // Pages whose staves don't agree on the bars: said when the score opens
   // (showDoubts). Not copyist's, which leaves out what it's unsure of.
-  entry.doubts = s.settings.sample ? [] : s.pages.flatMap((p, i) => (!COPYIST_XML.test(p.xml ?? "") && pageDoubt(p.xml) >= DOUBTFUL ? [i] : []));
-  // (No new photo is asked for of a page drawn from a PDF.)
-  entry.doubtsInPdf = [];
-  for (const i of entry.doubts) if (s.pages[i].from === "PDF" || (await isPdfPage(s.pages[i].blob))) entry.doubtsInPdf.push(i);
-  delete entry.oldDoubts;
-  if (!s.settings.sample) track(`pages-doubtful (${deviceKind}): ${entry.doubts.length ? (entry.doubts.length === s.pages.length ? "all" : "some") : "none"}`);
+  if (stillOld) {
+    if (entry.oldDoubts?.length) delete entry.oldDoubts; // (worked out again; Not now stays)
+  } else {
+    entry.doubts = s.settings.sample ? [] : s.pages.flatMap((p, i) => (!COPYIST_XML.test(p.xml ?? "") && pageDoubt(p.xml) >= DOUBTFUL ? [i] : []));
+    // (No new photo is asked for of a page drawn from a PDF.)
+    entry.doubtsInPdf = [];
+    for (const i of entry.doubts) if (isFromPdf(s.pages[i]) ?? (await isPdfPage(s.pages[i].blob))) entry.doubtsInPdf.push(i);
+    delete entry.oldDoubts;
+    if (!s.settings.sample) track(`pages-doubtful (${deviceKind}): ${entry.doubts.length ? (entry.doubts.length === s.pages.length ? "all" : "some") : "none"}`);
+  }
+  let unmarked = 0;
+  if (s.rereading) {
+    const before = await db.get(s.id).catch(() => null);
+    try {
+      if (before?.pages?.every(Boolean)) unmarked = moveChoices(entry, before.pages, s.pages);
+    } catch (e) {
+      console.error("marks not moved", e);
+    }
+  }
   saved = await db.put(entry).then(() => true, () => false);
   // Another scan was opened while it was saved: the score is in the library,
   // and that scan's screen and reader are left alone.
@@ -2894,8 +2919,10 @@ async function readScan() {
   s.id = null;
   s.rereading = false;
   // If they've gone back to the library meanwhile, it's just added there.
-  if (!$("scan").hidden) openScore(entry, "replace");
-  else renderLibrary();
+  if (!$("scan").hidden) {
+    openScore(entry, "replace");
+    if (unmarked) toast(`Your part isn't marked in ${plural(unmarked, "line")} of the new reading. Tap Edit marks to mark it.`);
+  } else renderLibrary();
 }
 
 // Phones' pickers grey out files of a type they don't know (.mxl, perhaps
@@ -3951,6 +3978,93 @@ function moveLines(entry, was) {
   entry.markedStaff = markedStaff;
 }
 
+// A score read again: the reader may find other systems, staves and lines, so
+// what was chosen moves to what's in the same place on the page: marks to the
+// same staff, your part to the line now on most of its staves, repeats to the
+// same bar. (On a new photo of a page nothing is where it was: the same
+// system, staff and bar, counted, where there are as many.) pages: the scan's.
+// Returns how many lines of music are left without a mark, if none was before.
+function moveChoices(entry, oldPages, pages) {
+  if (entry.mine == null && !Object.keys(entry.manual ?? {}).length && !Object.keys(entry.repeats ?? {}).length) return 0;
+  const build = (xmls) => buildScore(xmls.map((x) => parsePage(x)));
+  const old = build(oldPages);
+  const now = build(entry.pages);
+  const manual = entry.manual ?? {};
+  const wasMarked = old.systems.every((s) => manual[s.index] != null);
+  const mid = (st) => (st.y0 + st.y1) / 2;
+  const onPage = (score, p) => score.systems.filter((s) => s.page === p);
+  const across = (a, b) => (a && b ? Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) : 0);
+  // Each new system's staves with the old system and staff in the same place.
+  const pairs = now.systems.map((sys) => {
+    const p = pages[sys.page];
+    if (p?.was == null) return [];
+    const olds = onPage(old, p.was);
+    if (p.retaken || p.blob !== p.first) {
+      const from = olds[onPage(now, sys.page).indexOf(sys)];
+      return olds.length === onPage(now, sys.page).length && from.staves.length === sys.staves.length ? sys.staves.map((staff, i) => ({ staff, from, was: from.staves[i] })) : [];
+    }
+    // (A staff out of place, its outline read differently: counted, where the line has as many.)
+    const down = (a) => (a.box && sys.box ? Math.min(a.box.y1, sys.box.y1) - Math.max(a.box.y0, sys.box.y0) : 0);
+    const line = olds.filter((a) => across(a.box, sys.box) > 0 && down(a) > 0).sort((a, b) => down(b) - down(a))[0];
+    return sys.staves.flatMap((staff, i) => {
+      const near = olds.filter((from) => across(from.box, sys.box) > 0)
+        .flatMap((from) => from.staves.map((was) => ({ staff, from, was, d: Math.abs(mid(was) - mid(staff)) })))
+        .sort((a, b) => a.d - b.d || across(b.from.box, sys.box) - across(a.from.box, sys.box))[0];
+      return near && near.d <= Math.max(near.was.y1 - near.was.y0, staff.y1 - staff.y0) * 0.6 ? [near]
+        : line?.staves.length === sys.staves.length ? [{ staff, from: line, was: line.staves[i] }] : [];
+    });
+  });
+  // The lower voice of a staff two share stays the lower, here and where they
+  // sang together before.
+  const lowerOn = new Set();
+  for (const s of old.systems) for (const st of s.staves) if (st.lines.length > 1 && voicesOn(st, old).indexOf(Number(manual[s.index])) === 1) lowerOn.add(st.key);
+  const to = (pair, lower) => voicesOn(pair.staff, now)[lower ? 1 : 0] ?? voicesOn(pair.staff, now)[0];
+  const isLower = (pair, id) => (pair.was.lines.length > 1 ? voicesOn(pair.was, old).indexOf(id) === 1 : null);
+  if (entry.manual) {
+    const next = {};
+    const markedStaff = {};
+    now.systems.forEach((sys, i) => {
+      const pair = pairs[i].find(({ from, was }) => {
+        const id = manual[from.index];
+        if (id == null || !was.lines.includes(Number(id))) return false;
+        const key = entry.markedStaff?.[from.index];
+        return key == null || key === was.key || !from.staves.some((st) => st.key === key && st.lines.includes(Number(id)));
+      });
+      if (!pair) return;
+      next[sys.index] = to(pair, isLower(pair, Number(manual[pair.from.index])) ?? lowerOn.has(pair.was.key));
+      markedStaff[sys.index] = pair.staff.key;
+    });
+    entry.manual = next;
+    entry.markedStaff = markedStaff;
+  }
+  if (entry.mine != null) {
+    const votes = new Map();
+    for (const pair of pairs.flat()) {
+      if (!pair.was.lines.includes(entry.mine)) continue;
+      const id = to(pair, isLower(pair, entry.mine) ?? old.lines[entry.mine]?.voice === "lower");
+      votes.set(id, (votes.get(id) ?? 0) + 1);
+    }
+    const best = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (best != null) entry.mine = best;
+  }
+  if (Object.keys(entry.repeats ?? {}).length) {
+    const bars = (score, p) => score.measures.filter((m) => m.sheet === p);
+    const bar = (n) => {
+      const a = old.measures[n - 1];
+      const at = pages.findIndex((p) => p.was === a?.sheet);
+      if (at < 0) return null;
+      const news = bars(now, at);
+      const olds = bars(old, a.sheet);
+      if (pages[at].retaken || pages[at].blob !== pages[at].first || !a.area) return news.length === olds.length ? news[olds.indexOf(a)].number : null;
+      const best = news.filter((b) => b.area && Math.min(a.area.y1, b.area.y1) - Math.max(a.area.y0, b.area.y0) > (a.area.y1 - a.area.y0) / 2)
+        .sort((b, c) => across(c.area, a.area) - across(b.area, a.area))[0];
+      return best && across(best.area, a.area) > 0 ? best.number : null;
+    };
+    entry.repeats = Object.fromEntries(Object.entries(entry.repeats).map(([k, v]) => [bar(Number(k)), bar(Number(v))]).filter(([k, v]) => k != null && v != null));
+  }
+  return wasMarked && entry.manual ? now.systems.filter((s) => s.staves.length && !(s.index in entry.manual)).length : 0;
+}
+
 // Index in `to` of the item (system or bar, with page and box) in the same
 // place as each item of `from`: same page, most vertical overlap, then
 // nearest left edge. Without boxes, the same index.
@@ -3985,12 +4099,13 @@ async function isPdfPage(blob) {
 // test scores, those pageDoubt finds in the old reading went from 52 to 71 in
 // 100 notes right when read again; those whose staves agree stayed at 82.
 const BETTER_READER = 567;
+// (Scores from before this was saved have none. A test build's "639_test" is 639.)
+const byOldReader = (readBy) => !readBy || parseInt(String(readBy.version).replace(/^v/, ""), 10) < BETTER_READER;
 
 // The doubtful pages of a score an older reader read: worked out once, kept
 // with the score, and let go by Not now. null: nothing to offer.
 function oldDoubts() {
-  const by = current.readBy ? parseInt(String(current.readBy.version).replace(/^v/, ""), 10) : 0;
-  if (!(by < BETTER_READER) || current.locked || current.sample || current.doubts || !current.images?.length) return null;
+  if (!byOldReader(current.readBy) || current.locked || current.sample || current.doubts || !current.images?.length) return null;
   if (!current.oldDoubts) {
     current.oldDoubts = current.pages.flatMap((x, i) => (x && !COPYIST_XML.test(x) && pageDoubt(x) >= DOUBTFUL ? [i] : []));
     updateEntry(current.id, { oldDoubts: current.oldDoubts });
@@ -4077,6 +4192,7 @@ async function retakePage(i, file) {
   loadScan(swap(images, blob), swap(pages, null), id, created, title);
   scan.settings = { ...settings, systemsChecked: false };
   if (settings.drawings) scan.settings.drawings = swap(settings.drawings, null);
+  if (settings.fromPdf) scan.settings.fromPdf = swap(settings.fromPdf, false);
   forgetHints(scan, i, false);
   scan.rereading = true;
   scan.pages[i].retaken = true;
@@ -4517,9 +4633,10 @@ function renderPartChoice() {
   $("marked-count").textContent = `${marked} of ${score.systems.length} systems`;
   // While marking: how far it has got, and what an unmarked line means.
   const left = score.systems.length - marked;
+  const all = carried?.manual === current.manual && score.systems.length > 1;
   $("markup-count").replaceChildren(
-    Object.assign(document.createElement("strong"), { textContent: `${marked} of ${plural(score.systems.length, "line")} marked.` }),
-    left && marked ? " In a line you haven't marked, your part isn't picked out." : "",
+    Object.assign(document.createElement("strong"), { textContent: all ? `All ${score.systems.length} lines marked.` : `${marked} of ${plural(score.systems.length, "line")} marked.` }),
+    all && carried.shared ? ` Where two voices share your staff: the ${carried.step ? "lower" : "upper"}.` : left && marked ? " In a line you haven't marked, your part isn't picked out." : "",
   );
   $("markup-next").hidden = left === 0;
   $("tap-hint").textContent = fixing ? "Green lines are where Partsong thinks one line of music (system) ends and the next begins. Tap between two staves to add or remove a line." : marking ? "Tap the staff you sing." : "Tap a bar to start from there.";
@@ -4764,18 +4881,26 @@ $("fix-done").onclick = () => {
 // staves change) have no upper/lower of their own: the lower-numbered part is
 // the upper voice.
 const VOICE_ORDER = { upper: 0, only: 1, lower: 2 };
-const voicesOn = (staff) => staff.lines.slice().sort((a, b) => VOICE_ORDER[score.lines[a].voice] - VOICE_ORDER[score.lines[b].voice] || a - b);
+const voicesOn = (staff, of = score) => staff.lines.slice().sort((a, b) => VOICE_ORDER[of.lines[a].voice] - VOICE_ORDER[of.lines[b].voice] || a - b);
 
-let carried = null; // the marks one tap made on every line of music
+// The marks one tap made on every line of music: { manual, sys and key (where),
+// step (0: upper voice, 1: lower), shared (a staff of two voices among them),
+// untouched (systems not tapped since) }.
+let carried = null;
 
 // Whether a staff is the same singers' in every line of music: each has the same
-// staves, and each part the same clef on every page (Angelus: three staves for
+// staves, and each staff starts it in the same clef (Angelus: three staves for
 // tenors and basses, then three for sopranos and altos). A treble clef with a
-// little 8 counts as one without, as the reader can miss the 8.
+// little 8 counts as one without, as the reader can miss the 8. A piano's clefs
+// come and go, so the parts on two staves don't count where others are on one.
 function sameStaffThroughout() {
   const same = (all) => all.every((x) => x === all[0]);
-  return same(score.systems.map((s) => s.staves.map((st) => st.key).join())) &&
-    same(current.pages.map((x) => parsePage(x).parts.map((p) => p.clef?.[0]).join()));
+  if (!same(score.systems.map((s) => s.staves.map((st) => st.key).join()))) return false;
+  const pages = current.pages.map((x) => parsePage(x).parts);
+  const single = pages.flat().some((p) => p.staves === 1);
+  const parts = pages.map((all) => all.filter((p) => !single || p.staves === 1));
+  return same(parts.map((all) => all.length)) &&
+    (parts[0] ?? []).every((_, i) => same(parts.flatMap((all) => all[i].measures.filter((m, b) => !b || m.newSystem).map((m) => m.clefs))));
 }
 
 // Tap a staff to mark it as yours in that system. Tapping the marked staff
@@ -4792,7 +4917,6 @@ function toggleMark(page, e) {
   const best = cands[0];
   if (!best) return;
   const { sys, staff } = best;
-  const choices = voicesOn(staff);
   // The same staff can belong to two systems the reader split one row into:
   // mark (or unmark) it in each, starting over unless it's marked in all.
   const targets = [best, ...cands.filter((c) => c.sys !== sys && c.dy === 0 && best.dy === 0 && c.staff.key === staff.key)];
@@ -4803,20 +4927,26 @@ function toggleMark(page, e) {
   const again = carried?.manual === current.manual && carried.sys === sys && carried.key === staff.key;
   const carry = again || (!hasMarks() && sameStaffThroughout());
   if (carry) for (const s of score.systems) if (!targets.some((c) => c.sys === s)) targets.push({ sys: s, staff: s.staves.find((st) => st.key === staff.key) });
+  // (Taught to tap your staff in each line, a singer may tap one filled in
+  // already: that first tap marks it, as if it hadn't been.)
+  const untouched = carried?.untouched;
+  const fresh = !again && targets.every((c) => untouched?.has(c.sys));
   const onStaff = (c) => c.staff.lines.includes(current.manual[c.sys.index]) && (current.markedStaff?.[c.sys.index] ?? c.staff.key) === c.staff.key;
   const everywhere = targets.every(onStaff);
-  const now = everywhere ? choices.indexOf(current.manual[sys.index]) : -1;
-  const next = now < 0 ? choices[0] : choices[now + 1];
+  const voices = Math.max(...(carry ? targets : [best]).map((c) => c.staff.lines.length));
+  const now = again ? carried.step : everywhere && !fresh ? voicesOn(staff).indexOf(current.manual[sys.index]) : -1;
+  const next = now + 1 < voices ? now + 1 : null;
   const manual = { ...current.manual };
   const markedStaff = { ...current.markedStaff };
   for (const c of targets) {
     delete manual[c.sys.index];
     delete markedStaff[c.sys.index];
     if (next == null) continue;
-    manual[c.sys.index] = voicesOn(c.staff)[choices.indexOf(next)] ?? c.staff.lines[0];
+    manual[c.sys.index] = voicesOn(c.staff)[next] ?? voicesOn(c.staff)[0];
     markedStaff[c.sys.index] = c.staff.key;
   }
-  carried = carry ? { manual, sys, key: staff.key } : null;
+  if (carry) carried = next == null ? null : { manual, sys, key: staff.key, step: next, shared: voices > 1, untouched: new Set(score.systems.filter((s) => s !== sys)) };
+  else for (const c of targets) untouched?.delete(c.sys);
   setMarks(manual, markedStaff);
 }
 

@@ -60,8 +60,10 @@ export function parsePage(xmlText, { restaff = true } = {}) {
     let staves = 1;
     let timeLength = 4;
     let clef = null; // the top staff's first clef sign (G, F, C; G8 with the little 8 a tenor's has)
+    const clefNow = {}; // staff number -> its clef sign as the bars go by
     const measures = [...part.children].filter((m) => m.tagName === "measure").map((measure) => {
       const notes = [];
+      let clefs = null; // each staff's clef sign as the bar starts ("GF")
       let pos = 0;
       let maxPos = 0;
       let lastStart = 0;
@@ -71,6 +73,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
           staves = Math.max(staves, num(el, "staves", staves));
           const c = el.querySelector('clef[number="1"], clef:not([number])');
           clef ??= c ? c.querySelector("sign")?.textContent + (num(c, "clef-octave-change") === -1 ? "8" : "") : null;
+          for (const x of el.querySelectorAll("clef")) clefNow[x.getAttribute("number") ?? 1] = x.querySelector("sign")?.textContent;
           const time = el.querySelector("time");
           if (time) timeLength = (num(time, "beats", 4) * 4) / num(time, "beat-type", 4);
         } else if (el.tagName === "backup") {
@@ -78,6 +81,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
         } else if (el.tagName === "forward") {
           pos += num(el, "duration") / divisions;
         } else if (el.tagName === "note") {
+          clefs ??= Object.values(clefNow).join("");
           if (el.querySelector("grace")) continue;
           const dur = num(el, "duration") / divisions;
           const chord = !!el.querySelector("chord");
@@ -107,7 +111,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
       }
       // The reader marks the first bar of each new line of music.
       const newSystem = !!measure.querySelector('print[new-system="yes"]');
-      return { notes, length: maxPos || timeLength, meter: timeLength, newSystem, ...repeatMarks(measure) };
+      return { notes, length: maxPos || timeLength, meter: timeLength, newSystem, clefs: clefs ?? Object.values(clefNow).join(""), ...repeatMarks(measure) };
     });
     // A pair of staves the reader took for a piano's (braced) can come out as
     // one staff, both clefs on it (homr keeps the lower staff only if it finds

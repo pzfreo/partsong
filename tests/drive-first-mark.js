@@ -70,7 +70,9 @@ $("markup-done").click(); await sleep(400);
 
 // Three staves for tenors and basses, then three for sopranos and altos
 // (Angelus), or a part whose clef changes from page to page: that line only.
-const others = [["ang", await Promise.all([...Array(6).keys()].map((i) => fetch(`/testdata/angelus_${i}.musicxml`).then((r) => r.text()))), await Promise.all([...Array(6).keys()].map((i) => fetch(`/testdata/angelus_${i}.png`).then((r) => r.blob())))],
+// (One at a time: a small server refuses this many at once.)
+const each = async (n, get) => { const out = []; for (let i = 0; i < n; i++) out.push(await get(i)); return out; };
+const others = [["ang", await each(6, async (i) => (await fetch(`/testdata/angelus_${i}.musicxml`)).text()), await each(6, async (i) => (await fetch(`/testdata/angelus_${i}.png`)).blob())],
   ["clef", [first.pages[0], first.pages[1].replace("<sign>G</sign>", "<sign>F</sign>")], first.images]];
 r.others = {};
 const goTo = async (id) => {

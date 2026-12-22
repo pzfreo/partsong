@@ -8,7 +8,7 @@ const app = async () => {
   f.style.cssText = "width:412px;height:900px;border:0";
   f.src = "/index.html?" + Math.random();
   document.body.prepend(f);
-  await waitFor(() => f.contentWindow.document.getElementById("new-scan"), 20000, "app");
+  await waitFor(() => f.contentWindow.document.getElementById("header-version")?.textContent, 20000, "app"); // (its script has run: a tap before it is lost)
   return { f, w: f.contentWindow, $: (id) => f.contentWindow.document.getElementById(id) };
 };
 // (through db.js, opened afresh: an unfinished scan's progress is kept apart from it)
