@@ -1017,7 +1017,7 @@ const newScan = (images = [], xmls = [], id = null, created = null) => ({
   settings: {}, // saved with the scan (the sample's repeats, systems you fixed)
   resumes: 0, // launches that carried this scan on without progress (kept by readScan's save)
   rereading: false, // reading a saved score's photos again: keep the old music until done
-  adding: 0, // addFiles calls under way: Read music waits for every page
+  adding: 0, // addFiles calls and pages being turned: Read music waits for every page
   done: false, // read, and being saved or saved
 });
 let scan = newScan();
@@ -1930,30 +1930,35 @@ function keepAwake() {
 // same photo when it's flat already, or it can't be done. One wider than it's
 // tall may be two pages, each curled its own way: its halves are flattened once
 // it's cut (splitPage: half).
-let flattener = null;
 let flattening = Promise.resolve(); // one at a time, for memory
+let flattenerHung = false; // the rest of the visit's photos aren't kept waiting for it
 function flatPhoto(blob, half = false) {
   const made = flattening.then(async () => {
+    if (flattenerHung) return blob;
     const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
     if (!half && bitmap.width > bitmap.height) {
       bitmap.close();
       return blob;
     }
-    flattener ??= new Worker("flatten.js", { type: "module" });
+    const flattener = new Worker("flatten.js", { type: "module" }); // (a new one each time: one kept holds on to over 100 MB)
     let timer; // (a worker the browser ends may say nothing, and the photo would never be added)
     const { blob: flat, said, error } = await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("the worker didn't answer")), 30000);
+      timer = setTimeout(() => {
+        flattenerHung = true;
+        reject(new Error("the worker didn't answer"));
+      }, 30000);
       flattener.onmessage = ({ data }) => resolve(data);
       flattener.onerror = (e) => reject(new Error(e.message || "the worker failed"));
       flattener.postMessage({ bitmap }, [bitmap]);
-    }).finally(() => clearTimeout(timer));
+    }).finally(() => {
+      clearTimeout(timer);
+      flattener.terminate();
+    });
     if (error) throw new Error(error);
     // How often singers' photos need it, and how much.
     track(`photo-shape (${deviceKind}): ${flat ? "flattened" : said.patches ? "flat already" : "too few lines to tell"}`);
     return flat ?? blob;
   }).catch(() => {
-    flattener?.terminate();
-    flattener = null;
     track(`photo-shape (${deviceKind}): failed`);
     return blob; // as it was taken
   });
@@ -2039,7 +2044,7 @@ async function unreadableReason(file) {
 // saved (and, restarted, carried on with) only the pages added so far.
 async function addFiles(files, from = "photo") {
   const mine = scan;
-  const problems = mine.adding ? mine.problems : (mine.problems = []); // (with those of the photos still being added)
+  const problems = (mine.problems = (mine.adding && mine.problems) || []); // (with those of the photos still being added)
   mine.adding++;
   $("recognise").disabled = true;
   // A place for each photo at once: getting one ready can take seconds, with
@@ -2129,26 +2134,43 @@ function forgetHints(s, i, gone) {
 
 async function rotatePage(p) {
   const s = scan;
+  const put = (blob) => {
+    p.blob = blob;
+    URL.revokeObjectURL(p.url);
+    p.url = URL.createObjectURL(blob);
+    renderPages();
+    if (zoomed === p) $("page-zoom-img").src = p.url;
+  };
+  s.adding++; // Read music waits: it would find the systems on one picture and read the notes on another
+  $("recognise").disabled = true;
   try {
-    const turned = await rotateBlob(p.blob, 90);
-    p.blob = p.from === "PDF" ? turned : await flatPhoto(turned);
+    // (after a turn still being made: tapped twice quickly, it's turned twice)
+    const turning = (p.turning = Promise.resolve(p.turning).catch(() => {}).then(async () => {
+      const turned = await rotateBlob(p.blob, 90);
+      if (s !== scan || !s.pages.includes(p)) return null; // another scan was opened meanwhile, or the page removed
+      // Turned, it's another picture: its music and its systems are found (and checked) again.
+      s.done = false;
+      delete p.xml;
+      delete p.layout;
+      delete p.parts;
+      delete p.classes;
+      delete p.drawing; // drawn upright
+      forgetHints(s, s.pages.indexOf(p), false);
+      delete s.settings.systemsChecked;
+      put(turned);
+      return turned;
+    }));
+    const turned = await turning;
+    if (!turned || p.from === "PDF") return;
+    // Shown turned at once, and flattened when that's done, unless it has been turned again by then.
+    const flat = await flatPhoto(turned);
+    if (flat !== turned && p.blob === turned && s === scan && s.pages.includes(p)) put(flat);
   } catch {
     if (s === scan) setPageStatus(`Couldn't turn page ${s.pages.indexOf(p) + 1}: ${LOST_PICTURE}.`);
-    return;
+  } finally {
+    s.adding--;
+    if (s === scan) $("recognise").disabled = s.adding > 0 || !s.pages.length;
   }
-  if (s !== scan) return; // another scan was opened meanwhile
-  // Turned, it's another picture: its music and its systems are found (and checked) again.
-  s.done = false;
-  delete p.xml;
-  delete p.layout;
-  delete p.parts;
-  delete p.classes;
-  delete p.drawing; // drawn upright
-  forgetHints(s, s.pages.indexOf(p), false);
-  delete s.settings.systemsChecked;
-  URL.revokeObjectURL(p.url);
-  p.url = URL.createObjectURL(p.blob);
-  renderPages();
 }
 
 // A page full-screen, to check it's the right way up and readable; Rotate
@@ -2168,11 +2190,7 @@ function closeZoom(nav = true) {
   if (nav && history.state?.zoom) history.back();
 }
 $("page-zoom-close").onclick = () => closeZoom();
-$("page-zoom-rotate").onclick = async () => {
-  if (!zoomed || reading) return;
-  await rotatePage(zoomed);
-  if (zoomed) $("page-zoom-img").src = zoomed.url; // (closed meanwhile: nothing to show)
-};
+$("page-zoom-rotate").onclick = () => zoomed && !reading && rotatePage(zoomed);
 
 function pageTile(p, i) {
   const li = document.createElement("li");
@@ -2696,7 +2714,8 @@ async function readScan() {
       } catch (e) {
         // A cover or words-only page: leave it out and read the rest (unless
         // it's the only page left, when the error is the answer).
-        if (e instanceof Stopped || s.pages.length === 1 || !NO_MUSIC.test(e.message)) throw e;
+        // Nor a new photo of a page of a saved score: the score keeps the page it had.
+        if (e instanceof Stopped || s.pages.length === 1 || s.pages[i].retaken || !NO_MUSIC.test(e.message)) throw e;
         track("read-skipped-page");
         URL.revokeObjectURL(s.pages[i].url);
         s.pages.splice(i, 1);
@@ -2820,7 +2839,9 @@ async function readScan() {
     }
     setPageStatus(
       NO_MUSIC.test(e.message)
-        ? s.pages[page - 1]?.from === "PDF"
+        ? s.pages[page - 1]?.retaken
+          ? `Partsong couldn't find music it can read in the new photo of page ${page}, so the score is as it was.\nOpen the score to take another, closer, so the page fills the screen. If this one's sideways, tap ↻ on it and press Read music again.`
+          : s.pages[page - 1]?.from === "PDF"
           ? `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves.\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
           : `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, and the music may be too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
         : outOfMemory
@@ -3948,25 +3969,30 @@ function placeMap(from, to) {
 
 // Pages that may have been misread (readScan: doubts), said under the title and
 // on the Part sheet that covers it, until answered. A new photo takes the
-// page's place, and only that page is read.
+// page's place, and only that page is read (not while the score is locked).
 function showDoubts() {
   const pages = (current.doubts ?? []).filter((i) => current.images?.[i]);
-  const names = pages.map((i) => i + 1);
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const one = pages.length === 1;
   for (const id of ["doubt-note", "doubt-note-pane"]) {
     const el = $(id);
     el.hidden = !pages.length;
     if (!pages.length) continue;
-    const one = names.length === 1;
-    el.replaceChildren(`${one ? "Page" : "Pages"} ${list} may have wrong notes: the lines of music on ${one ? "it" : "them"} don't match up. A new photo, with the page flat and filling the screen, may read better. `);
-    for (const i of pages) {
-      const label = Object.assign(document.createElement("label"), { className: "link", tabIndex: 0, textContent: one ? "Take a new photo" : `New photo of page ${i + 1}` });
+    const which = pages.map((i) => i + 1);
+    const names = one ? `Page ${which[0]}` : current.locked ? `Pages ${which.slice(0, -1).join(", ")} and ${which.at(-1)}` : `${which.length} pages`;
+    el.replaceChildren(`${names} may have wrong notes: the lines of music on ${one ? "it" : "them"} don't match up. ${current.locked ? "" : "A clearer photo may read better. "}`);
+    if (!current.locked && !one) el.append("New photo of page ");
+    if (!current.locked) for (const i of pages) {
+      const label = Object.assign(document.createElement("label"), { className: "link", tabIndex: 0, textContent: one ? "Take a new photo" : i + 1 });
+      label.setAttribute("role", "button");
+      if (!one) label.setAttribute("aria-label", `New photo of page ${i + 1}`);
       const input = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", hidden: true });
       input.setAttribute("capture", "environment");
+      // (before the camera opens, not after)
+      input.onclick = (e) => reading && (e.preventDefault(), toast("Another score is being read. Take the new photo when it's done."));
       input.onchange = () => input.files[0] && retakePage(i, input.files[0]);
       label.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), input.click());
       label.append(input);
-      el.append(label, " · ");
+      el.append(label, " \u00b7 ");
     }
     const ok = Object.assign(document.createElement("button"), { className: "link", textContent: "OK" });
     ok.onclick = () => {
@@ -3980,16 +4006,20 @@ function showDoubts() {
 }
 
 async function retakePage(i, file) {
-  if (reading) return show("scan");
   const entry = current;
+  for (const id of ["doubt-note", "doubt-note-pane"]) $(id).textContent = `Getting the new photo of page ${i + 1} ready\u2026`;
   let blob;
   try {
     blob = await flatPhoto(await uprightPhoto(new Blob([await file.arrayBuffer()], { type: file.type })));
     (await createImageBitmap(blob)).close();
   } catch {
+    if (current === entry) showDoubts();
     return toast("That photo couldn't be opened");
   }
-  if (current !== entry || reading) return; // (another score was opened meanwhile)
+  if (current !== entry || reading) { // (another score was opened, or is being read, meanwhile)
+    if (current === entry) showDoubts();
+    return toast(`The new photo of page ${i + 1} wasn't used, as another score was opened`);
+  }
   track("pages-doubtful: new photo");
   // As Fix systems reads some pages again: the score stays as it was until it's done.
   const { id, created, title, images, pages, pending: _pending, excluded: _excluded, doubts: _doubts, ...settings } = liveEntry(entry);
@@ -4000,6 +4030,7 @@ async function retakePage(i, file) {
   if (settings.drawings) scan.settings.drawings = swap(settings.drawings, null);
   forgetHints(scan, i, false);
   scan.rereading = true;
+  scan.pages[i].retaken = true;
   readScan();
 }
 
@@ -4804,6 +4835,7 @@ function applyLock() {
     $("doubt-fix"),
   ]) el.disabled = locked;
   renderPartChoice();
+  showDoubts();
   $("read-again").hidden = !current.images?.length;
 }
 

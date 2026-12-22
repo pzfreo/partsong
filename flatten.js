@@ -19,6 +19,11 @@ const STEP = 48; // from one patch to the next
 const MOST_SLOPE = 0.4; // lines rising or falling more than this (22 degrees) aren't looked for
 const INK = 0.05; // darker than its paper by this much is a line
 const KNOTS = 9; // points across the music, between which the slope changes evenly
+// Paper at least this bright, against the page's: darker is the table. (Wood
+// grain on a pale table can still pass for lines, and a page small in the
+// photo be bent by it; at 0.6 paper in shadow goes too, and 3 of the 77
+// careless test pages weren't flattened.)
+const PAPER = 0.45;
 const ENOUGH = 60; // patches with lines in, to know a page's shape by
 // What's worth putting right: degrees askew, and how much the slope changes
 // across the page. Below these (the test scores' good photos: up to 3.5 and
@@ -143,7 +148,7 @@ function slopes({ a, w, h }) {
   const COARSE = 0.02;
   const tries = Math.round(MOST_SLOPE / COARSE);
   for (let top = 0; top + N <= h; top += STEP) for (let left = 0; left + N <= w; left += STEP) {
-    if (paper.p[((top + N / 2) >> 3) * paper.bw + ((left + N / 2) >> 3)] < 0.45 * paper.bright) continue; // the table
+    if (paper.p[((top + N / 2) >> 3) * paper.bw + ((left + N / 2) >> 3)] < PAPER * paper.bright) continue; // the table
     n = 0;
     let sum = 0;
     for (let y = 0; y < N; y++) for (let x = 0, i = (top + y) * w + left; x < N; x++, i++) if (d[i]) {

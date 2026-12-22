@@ -142,9 +142,11 @@ export function parsePage(xmlText, { restaff = true } = {}) {
 
 // How much of a page the reader read may be wrong: the share of its staves'
 // bars that don't agree with the other staves', in how many there are or how
-// long each is. (The ten test scores as careless photos: of the pages with
-// DOUBTFUL or more, two in three had under 80 in 100 notes right, and only one
-// page of the rest did; pages with none had 98.)
+// long each is. (The ten test scores as simulated photos, as the app now adds
+// them: of 77 careless pages 11 have DOUBTFUL or more, all 5 with under 80 in
+// 100 notes right among them, and 3 with over 95; of 77 good ones 5 have, 3 of
+// them with over 95. A staff with a bar too many counts in full: counted as
+// one bar, 3 of the 5 are missed.)
 export const DOUBTFUL = 0.1;
 export function pageDoubt(xmlText) {
   const parts = parsePage(xmlText, { restaff: false }).parts.map((p) => p.measures);
