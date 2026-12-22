@@ -55,6 +55,8 @@ pub struct Page {
     crop: (usize, usize),
     cropped: (usize, usize),
     mapping: Option<PageMapping>,
+    /// The staffs of a page beside it, to its right (staffs.rs analyse_page): not read.
+    beside: Vec<Staff>,
     multi: Vec<MultiStaff>,
     /// The systems came from a program-made PDF's drawing: kept as they are.
     drawn: bool,
@@ -228,6 +230,7 @@ impl Page {
             origins,
             mapping: None,
             multi: vec![],
+            beside: vec![],
             drawn: false,
             user_ranges,
             read: HashMap::new(),
@@ -259,7 +262,7 @@ impl Page {
         let m = postprocess(masks(&merged, h, w), &mut self.gray);
         self.mapping = Some(PageMapping { cropped: self.cropped, preprocessed: (h, w), crop: (self.crop.0 as f64, self.crop.1 as f64) });
         let pm = PageMasks { h, w, preprocessed: &self.gray.data, notehead: &m.notehead, symbols: &m.symbols, staff: &m.staff, clefs_keys: &m.clefs_keys, stem_rests: &m.stems_rest };
-        self.multi = analyse_page(&pm, models)?;
+        (self.multi, self.beside) = analyse_page(&pm, models)?;
         Ok(())
     }
 
@@ -281,6 +284,7 @@ impl Page {
     /// As JSON: the systems top to bottom, per system its staves (a grand
     /// staff as its two halves), each [x0, y0, x1, y1] on the input image;
     /// and the parts they give, as each part's staves (1, or 2 for a grand staff).
+    /// Where another page is beside it, to its right, that one's staves too ("beside").
     pub fn layout(&self) -> String {
         let rows: Vec<Row> = self.multi.iter().map(|m| Row { staffs: m.staffs.iter().cloned().zip(m.grand.iter().copied()).collect() }).collect();
         let (systems, parts) = layout_systems(rows, &self.user_ranges, self);
@@ -304,7 +308,9 @@ impl Page {
             })
             .collect();
         let parts: Vec<&str> = parts.iter().map(|&g| if g { "2" } else { "1" }).collect();
-        format!("{{\"systems\":[{}],\"parts\":[{}]}}", sys.join(","), parts.join(","))
+        let beside: Vec<String> = self.beside.iter().map(bx).collect();
+        let beside = if beside.is_empty() { String::new() } else { format!(",\"beside\":[{}]", beside.join(",")) };
+        format!("{{\"systems\":[{}],\"parts\":[{}]{}}}", sys.join(","), parts.join(","), beside)
     }
 
     pub fn input(&self) -> (&[f32], (usize, usize)) {

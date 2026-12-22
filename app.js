@@ -2387,6 +2387,7 @@ async function cutPhoto(blob, x, w) {
 // Page i is two pages side by side (an open book, or a page in two columns):
 // replaced by its left and right halves, whose systems are found next.
 // Read as one page its staves mix up into one muddled part (92 bars for 38).
+const TWO_PAGES = "two pages in the new photo"; // (a new photo of one page: retakePage)
 async function splitPage(s, i, x) {
   const p = s.pages[i];
   let left, right;
@@ -2395,11 +2396,13 @@ async function splitPage(s, i, x) {
     if (p.from !== "PDF") [left, right] = [await flatPhoto(left, true), await flatPhoto(right, true)];
   } catch {
     p.noSplit = true; // couldn't be cut (a picture too big, or lost): read as it is
+    (s.splitNotes ??= []).push(`Page ${i + 1} looks like two pages side by side, but it couldn't be cut in two, so some of its music may be missed. A photo of each page reads better.`);
     return false;
   }
   URL.revokeObjectURL(p.url);
-  const half = (blob) => ({ blob, url: URL.createObjectURL(blob), from: p.from, fromPdf: p.fromPdf, noSplit: true });
-  s.pages.splice(i, 1, half(left), half(right));
+  // (Of a saved score, the left half is what was read before: moveChoices. Its picture isn't the same.)
+  const half = (blob, was) => ({ blob, url: URL.createObjectURL(blob), from: p.from, fromPdf: p.fromPdf, noSplit: true, was });
+  s.pages.splice(i, 1, half(left, p.was), half(right));
   (s.splitNotes ??= []).push(`Page ${i + 1} was two pages side by side, so it's now pages ${i + 1} and ${i + 2}.`);
   track("spread-split");
   renderPages();
@@ -2457,9 +2460,12 @@ async function checkSystems(s, stopped) {
           s.pages[i].layout = r.systems;
           s.pages[i].parts = r.parts;
           s.pages[i].classes = r.classes;
-          // Not for a scan read again or with fixed systems: its pages are numbered, and were split when first read.
+          // Not for a scan with fixed systems: they go by the page's number.
+          // (A score read again too: from 18 to 22 Dec only the left page was read.)
           const dims = s.pages[i].dims;
-          const cut = s.rereading || s.pages[i].noSplit || !dims || Object.keys(s.settings.systemHints ?? {}).length ? null : spreadGutter(r.systems, dims[0], dims[1]);
+          const two = s.pages[i].noSplit || !dims ? null : spreadGutter(r.systems, dims[0], dims[1], r.beside);
+          if (two != null && s.pages[i].retaken) throw new Error(TWO_PAGES);
+          const cut = Object.keys(s.settings.systemHints ?? {}).length ? null : two;
           if (cut != null && (await splitPage(s, i, cut))) {
             if (check) $("check-intro").textContent = CHECK_INTRO + splitNote(s);
             i--; // the left half
@@ -2818,10 +2824,13 @@ async function readScan() {
     }
     // onnxruntime that didn't start won't in this reader: the next read gets a new one.
     if (/no available backend found|initWasm/.test(e.message)) resetWorker();
-    report(NO_MUSIC.test(e.message) ? "no-music" : "read-failed", e.message, facts);
-    track("read-failed");
-    track(`read-failed (${deviceTag})`);
-    track(`read-failed (${deviceTag}): ${failureReason(e)}${lowMemory ? " (low memory)" : ""}`);
+    if (e.message === TWO_PAGES) track("retake-two-pages");
+    else {
+      report(NO_MUSIC.test(e.message) ? "no-music" : "read-failed", e.message, facts);
+      track("read-failed");
+      track(`read-failed (${deviceTag})`);
+      track(`read-failed (${deviceTag}): ${failureReason(e)}${lowMemory ? " (low memory)" : ""}`);
+    }
     if (!s.rereading && !s.settings.sample) countOutcome(NO_MUSIC.test(e.message) ? "no music" : "failed");
     if (started && fresh && !s.settings.sample && !NO_MUSIC.test(e.message)) countPages("failed", s.pages.length);
     if (outOfMemory || e.panic || (NATIVE && window.PartsongNativeReader.ahead)) resetWorker(); // (ahead: the pages after it aren't read for nobody)
@@ -2847,7 +2856,9 @@ async function readScan() {
       }
     }
     setPageStatus(
-      NO_MUSIC.test(e.message)
+      e.message === TWO_PAGES
+        ? `The new photo of page ${page} shows two pages side by side, so the score is as it was.\nOpen the score to take another, of just that page.`
+        : NO_MUSIC.test(e.message)
         ? s.pages[page - 1]?.retaken
           ? `Partsong couldn't find music it can read in the new photo of page ${page}, so the score is as it was.\nOpen the score to take another, closer, so the page fills the screen. If this one's sideways, tap ↻ on it and press Read music again.`
           : s.pages[page - 1]?.from === "PDF"

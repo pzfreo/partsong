@@ -31,7 +31,7 @@ const EXPECT = {
   "landscape-frame-35.pdf": { outcome: "no music", advice: false },
   "landscape-spread.jpg": { outcome: "read", bars: 38, pages: 2, note: true },   // split into its two pages (it read as one muddled part, 92 bars)
   "landscape-spread.pdf": { outcome: "read", bars: 38, pages: 2, note: true },
-  "landscape-spread.jpg#failcut": { outcome: "read", bars: 92, pages: 1 },       // the cut failed: read whole, as before
+  "landscape-spread.jpg#failcut": { outcome: "read", bars: 22, pages: 1, note: true }, // the cut failed: its left page, and it says so
 };
 const seen = [], systems = [];
 const log = console.log;

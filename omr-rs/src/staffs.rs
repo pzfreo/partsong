@@ -6,22 +6,25 @@ use homr_rs::braces::MultiStaff;
 use homr_rs::geom::{RBox, NO_FRAGMENT};
 use homr_rs::page::PageMasks;
 use homr_rs::relations::{group_staffs_steps, PageLayers, RelationModels};
-use homr_rs::staff::{detect_staff, Fragments, Staff, StaffPoint};
+use homr_rs::staff::{detect_staff_pages, Fragments, Staff, StaffPoint};
 use homr_rs::symbols::{page_symbols, Masks};
 use homr_rs::systems::repair_systems;
 
-pub fn analyse_page(m: &PageMasks, models: &RelationModels) -> Result<Vec<MultiStaff>, String> {
+/// The page's systems, and the staffs left out of them because they are on the right
+/// one of two pages side by side (homr reads the left one only): the app cuts the photo.
+pub fn analyse_page(m: &PageMasks, models: &RelationModels) -> Result<(Vec<MultiStaff>, Vec<Staff>), String> {
     let s = page_symbols(&Masks { h: m.h, w: m.w, notehead: m.notehead, staff: m.staff, clefs_keys: m.clefs_keys, stem_rests: m.stem_rests })?;
     let boxes: Vec<RBox> = s.fragments.iter().enumerate().map(|(i, f)| f.to_rbox(i)).collect();
     let contours: Vec<Vec<[i32; 2]>> = s.fragments.iter().map(|f| f.contour.clone()).collect();
     let clefs: Vec<RBox> = s.clefs_keys.iter().map(|c| c.to_rbox(NO_FRAGMENT)).collect();
     let bars: Vec<RBox> = s.bar_lines.iter().map(|c| c.to_rbox(NO_FRAGMENT)).collect();
-    let staffs = detect_staff(m.staff, Some(m.symbols), m.h, m.w, &Fragments { boxes: &boxes, contours: &contours }, &clefs, &bars)?;
+    let (staffs, beside) = detect_staff_pages(m.staff, Some(m.symbols), m.h, m.w, &Fragments { boxes: &boxes, contours: &contours }, &clefs, &bars)?;
     if staffs.is_empty() {
         return Err("No staffs found".into());
     }
     let page = PageLayers { h: m.h, w: m.w, preprocessed: m.preprocessed, staff: m.staff, symbols: m.symbols, stems_rest: m.stem_rests, clefs_keys: m.clefs_keys };
-    repair_systems(group_staffs_steps(&page, extend_to_clefs(staffs, &clefs), models)?.systems)
+    let systems = repair_systems(group_staffs_steps(&page, extend_to_clefs(staffs, &clefs), models)?.systems)?;
+    Ok((systems, beside))
 }
 
 /// A staff whose lines fade out before its clef (a faint photocopy) starts

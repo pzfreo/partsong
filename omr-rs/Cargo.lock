@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "homr-rs"
-version = "0.2.0"
-source = "git+https://github.com/pzfreo/homr-rs?rev=99ae47b221c7222003f075657e817d1882c7073b#99ae47b221c7222003f075657e817d1882c7073b"
+version = "0.2.1"
+source = "git+https://github.com/pzfreo/homr-rs?rev=b060b7596280a9baa06de8457391db0a98b4fc18#b060b7596280a9baa06de8457391db0a98b4fc18"
 dependencies = [
  "libm",
  "serde_json",

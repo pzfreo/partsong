@@ -26,6 +26,12 @@ check("narrow gap", spreadGutter([...column(200, 1950), ...column(2000, 3800)], 
 check("gap at the edge", spreadGutter([...column(200, 700), ...column(1000, 3800)], W, H), null);
 // Side by side but one above the other (a short column at the bottom only).
 check("not side by side", spreadGutter([...column(200, 1850, 2, 150), ...column(2150, 3800, 2, 1900)], W, H), null);
+// homr 1.0 reads the left page only, and says what's beside it.
+const flat = (l) => l.flat();
+check("open book, the right page beside", spreadGutter(column(200, 1850), W, H, flat(column(2150, 3800))), 2000);
+check("open book in an upright photo", spreadGutter(column(100, 1350), 3000, 4000, flat(column(1650, 2900))), 1500);
+check("a strip of the next page", spreadGutter(column(200, 2400), W, H, flat(column(2700, 3990))), null);
+check("the left page cut off, the right whole", spreadGutter(column(10, 1300), W, H, flat(column(1600, 3800))), 1450);
 // Staves of different sizes that overlap in x (a staff across the gutter).
 check("one stave across", spreadGutter([...column(200, 1850), ...column(2150, 3800), [[200, 2700, 3800, 2790]]], W, H), null);
 process.exit(failed ? 1 : 0);
