@@ -59,7 +59,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
     let divisions = 1;
     let staves = 1;
     let timeLength = 4;
-    let clef = null; // the top staff's first clef sign (G, F, C)
+    let clef = null; // the top staff's first clef sign (G, F, C; G8 with the little 8 a tenor's has)
     const measures = [...part.children].filter((m) => m.tagName === "measure").map((measure) => {
       const notes = [];
       let pos = 0;
@@ -70,7 +70,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
           divisions = num(el, "divisions", divisions);
           staves = Math.max(staves, num(el, "staves", staves));
           const c = el.querySelector('clef[number="1"], clef:not([number])');
-          clef ??= c?.querySelector("sign")?.textContent ?? null;
+          clef ??= c ? c.querySelector("sign")?.textContent + (num(c, "clef-octave-change") === -1 ? "8" : "") : null;
           const time = el.querySelector("time");
           if (time) timeLength = (num(time, "beats", 4) * 4) / num(time, "beat-type", 4);
         } else if (el.tagName === "backup") {
@@ -137,7 +137,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
     for (let staff = 1; staff <= staves; staff++) placeNoteheads(measures, staff);
     return { staves, measures, clef, restaffed, kind, name: name && !/^(Voice|Piano)$/.test(name) ? name : "" };
   });
-  return { title, parts };
+  return { title, parts, copyist };
 }
 
 // Repeat signs and 1st/2nd-time endings on a bar's barlines. (homr puts a
@@ -341,6 +341,32 @@ function strayChordOnly(a, b, measures) {
   return bars.size === 1 && !bars.has(measures.length - 1) && !bars.has(-1);
 }
 
+// A PDF read partly by copyist and partly by the reader (app.js, useReading):
+// both have the same staves top to bottom, but the reader goes by the brackets,
+// and can take two sopranos bracketed together for one part of two staves, as a
+// piano is. Its pages' staves are grouped as copyist's are, where there are as
+// many of them, so that parts match from page to page.
+function regroupStaves(pages) {
+  const like = pages.find((p) => p.copyist)?.parts;
+  if (!like) return;
+  const total = (parts) => parts.reduce((n, p) => n + p.staves, 0);
+  for (const page of pages) {
+    if (page.copyist || total(page.parts) !== total(like)) continue;
+    if (page.parts.every((p, i) => p.staves === like[i]?.staves && !p.restaffed)) continue;
+    const staves = page.parts.flatMap((part) => Array.from({ length: part.staves }, (_, k) => ({ part, staff: k + 1 })));
+    page.parts = like.map(({ staves: n, clef }) => {
+      const mine = staves.splice(0, n);
+      const bars = Math.max(...mine.map((m) => m.part.measures.length));
+      const measures = Array.from({ length: bars }, (_, i) => {
+        const here = mine.map((m) => m.part.measures[i]);
+        const notes = here.flatMap((m, k) => (m?.notes ?? []).filter((x) => x.staff === mine[k].staff).map((x) => ({ ...x, staff: k + 1 })));
+        return { ...here.find(Boolean), notes, length: Math.max(...here.map((m) => m?.length ?? 0)) };
+      });
+      return { staves: n, measures, clef, restaffed: false, kind: null, name: "" };
+    });
+  }
+}
+
 // A choir written on two staves (SA, TB) may switch to four staves, one per
 // voice, partway down a page; the reader then gives those staves as four new
 // parts. Fold them back into the choir's empty bars, voice by voice, keeping
@@ -358,7 +384,7 @@ function foldSplitChoir(page) {
     const notes = voices.flatMap((v, k) =>
       (v.measures[i]?.notes ?? []).map((n) => ({
         ...n,
-        // A tenor in treble clef is the octave-lower treble clef (see below).
+        // A tenor in a plain treble clef sounds an octave lower (see below).
         midi: k === 2 && v.clef === "G" && n.midi != null ? n.midi - 12 : n.midi,
         staff: k < 2 ? 1 : 2,
         tag: k % 2 ? "upper2" : "upper",
@@ -588,6 +614,7 @@ export function playOrder(measures, from, to, targets = {}) {
 // layout 5.
 export function buildScore(pages, { legacyAlign = false, numbers = true, fillShort = true } = {}) {
   pages.forEach((page) => alignBars(page, legacyAlign, fillShort));
+  regroupStaves(pages);
   pages.forEach(foldSplitChoir);
   // Match parts across pages by staff layout: the k-th 2-staff part on each
   // page is the same part, etc. Pages may lack a part (e.g. a solo line).
@@ -605,6 +632,7 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
       info.restaffed ||= !!part.restaffed;
       info.name ||= part.name;
       info.kind ||= part.kind;
+      info.little8 ||= part.clef === "G8";
       info.order.push(idx / Math.max(1, page.parts.length - 1));
       partInfo.set(part.key, info);
     });
@@ -772,6 +800,7 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
   // double the voices by default.
   const singing = built.filter((b) => b.info.staves === 1 && b.partLines.length === 1);
   const piano = built.filter((b) => b.info.staves > 1 && !b.info.key.startsWith("1#"));
+  const oneStaff = built.filter((b) => b.info.staves === 1).length;
   // The file's own names for the voices, if it gives each a different one.
   const own = singing.map((b) => b.info.name);
   const named = own.every(Boolean) && new Set(own).size === own.length;
@@ -780,10 +809,12 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
     for (const b of built) {
       if (singing.includes(b)) {
         const line = { ...b.partLines[0], label: names[singing.indexOf(b)], fixedLabel: true };
-        // A tenor part in treble clef is always the octave-lower treble clef,
-        // whose little 8 the reader doesn't report. (A file naming its own
-        // parts was written by notation software, which keeps the 8.)
-        if (!named && line.label === "Tenor" && b.info.clef === "G") line.notes = line.notes.map((n) => ({ ...n, midi: n.midi - 12 }));
+        // A tenor part in a plain treble clef sounds an octave lower than
+        // written. (With the clef's little 8 on any page, its notes come at
+        // their sounding pitch; a file naming its own parts was written by
+        // notation software, which keeps the 8.) Not where there's a fifth
+        // one-staff part: the third voice may be a soprano (Schubert's Ständchen).
+        if (!named && line.label === "Tenor" && b.info.clef === "G" && !b.info.little8 && oneStaff === 4) line.notes = line.notes.map((n) => ({ ...n, midi: n.midi - 12 }));
         lines.push(line);
       }
       else if (piano.includes(b)) {

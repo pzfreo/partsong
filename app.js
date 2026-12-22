@@ -1968,6 +1968,9 @@ function useReading(mine, added, read, widths) {
   } catch {}
   if (!xmls || xmls.every((x) => !x)) return 0;
   let n = 0;
+  // (Some pages' music from the reader, for bars copyist left unread: checked
+  // against copyist's when they're read, see sameStaves.)
+  if (read.skip) mine.settings.mixed = true;
   added.forEach(({ page, blob }, i) => {
     if (xmls[i] && page.blob === blob && scan.pages.includes(page)) {
       page.xml = xmls[i];
@@ -1977,6 +1980,13 @@ function useReading(mine, added, read, widths) {
   });
   renderPages();
   return n;
+}
+
+// Whether the pages the reader read have as many staves as those copyist read
+// of the same score: they are matched from page to page by their order (and
+// grouped into parts as copyist's are: score.js, regroupStaves).
+function sameStaves(pages) {
+  return new Set(pages.map((p) => parsePage(p.xml).parts.reduce((n, x) => n + x.staves, 0))).size === 1;
 }
 
 // Why a picked file can't be used, in words a user can act on.
@@ -2620,7 +2630,19 @@ async function readScan() {
     let pagesRead = 0;
     let perPage = 0;
     try { perPage = Number(localStorage.getItem(PAGE_SECONDS_KEY)) || 0; } catch {}
-    for (let i = 0; i < s.pages.length; i++) {
+    for (let i = 0; ; i++) {
+      if (i >= s.pages.length) {
+        if (!s.settings.mixed) break;
+        // Every page read, some by copyist and some by the reader: if their
+        // staves don't match, the reader reads copyist's pages too.
+        delete s.settings.mixed;
+        const agree = sameStaves(s.pages);
+        track(`pdf-pages (${deviceTag}): ${agree ? "copyist's and the reader's joined" : "all read again"}`);
+        if (agree) break;
+        for (const p of s.pages) if (COPYIST_XML.test(p.xml)) [p.xml, p.byCopyist] = [undefined, false];
+        i = -1;
+        continue;
+      }
       if (s.pages[i].xml) continue;
       if (pagesRead) perPage = (performance.now() - began) / 1000 / pagesRead;
       const left = perPage * s.pages.slice(i).filter((q) => !q.xml).length;

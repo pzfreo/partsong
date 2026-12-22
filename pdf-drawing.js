@@ -52,7 +52,9 @@ function pack(page) {
 // For a PDF copyist reads through (every bar, none left unread), its reading
 // is used as it is: the same notes and lengths as Partsong's own reader on
 // the corpus PDFs (Dec 2026), in a fraction of a second instead of minutes on
-// a phone, and with no models to download. Everything else goes to the reader.
+// a phone, and with no models to download. Where it leaves a few bars unread,
+// only the pages they're on go to the reader (unreadPages). Everything else
+// goes to the reader.
 
 // The PDF's drawing (as pdfDrawings) and, when copyist reads it through, its
 // reading (for pageXml once the pages' pictures are made), and why not when
@@ -75,13 +77,43 @@ export async function pdfReading(bytes) {
     const text = new TextDecoder().decode(new Uint8Array(rs.memory.buffer, rs.msg_ptr(), rs.msg_len()));
     if (ok) read = JSON.parse(text);
     if (read && read.unread !== 0) why = `bars unread: ${group(read.unread / Math.max(1, read.bars.length + read.unread))}`;
-    else if (!read) why = "copyist failed";
-    if (read?.unread !== 0) read = null;
-  } catch {
+    else if (!read) why = `copyist failed: ${refusal(text)}`;
+    if (read && read.unread !== 0) {
+      read.skip = unreadPages(read);
+      if (!read.skip) read = null;
+    }
+  } catch (e) {
     read = null;
-    why = "copyist failed";
+    why = `copyist failed: ${e instanceof WebAssembly.RuntimeError ? "stopped" : e instanceof RangeError ? "out of memory" : "error"}`;
   }
   return { drawings, read, why, program };
+}
+
+// The pages (from 0) with a bar copyist left unread, for the reader to read
+// instead, or null when it should read them all: where more than an eighth of
+// the staves' bars are unread (copyist's own limit for a reading to be used),
+// where no page would be left, or where some line of music shows fewer staves
+// than another (the two readers' parts are matched by their order on the page,
+// which only holds with every staff there).
+export function unreadPages(read) {
+  const most = Math.max(0, ...read.bars.map((b) => b.staves.length));
+  if (!read.bars.length || read.bars.some((b) => b.staves.length !== most)) return null;
+  if (read.unread > (read.bars.length * most) / 8) return null;
+  const pageOf = new Map(read.bars.map((b) => [b.bar, b.page]));
+  const pages = new Set(read.unreadBars.map((b) => pageOf.get(b)));
+  if (!pages.size || pages.has(undefined)) return null;
+  return read.bars.some((b) => !pages.has(b.page)) ? pages : null;
+}
+
+// Why copyist refused a whole PDF, for the usage counts: one of a few fixed
+// phrases, never its own message (which can quote the music and its words).
+function refusal(text) {
+  if (/does not compile/.test(text)) return "reading not valid";
+  if (/no barline/i.test(text)) return "no barlines";
+  if (/no staves/i.test(text)) return "no staves";
+  if (/music font/i.test(text)) return "music font not known";
+  if (/encrypt|password/i.test(text)) return "locked";
+  return "other";
 }
 
 // The program that made a PDF, for the usage counts (which programs' PDFs
@@ -128,7 +160,8 @@ function group(f) {
 // one: the clefs, key and time restated where a page starts, and each note's
 // head (imgpos) and its staff's outline (staff-box) on the page's picture.
 // widths: the pages' pictures' widths in pixels, as the reader would get them.
-// A page with no music (a cover) is null. null when the reading and its
+// A page with no music (a cover), or with a bar left unread (read.skip), is
+// null. null when the reading and its
 // places don't fit together.
 export function pageXml(read, widths) {
   if (widths.length !== read.pages.length) return null;
@@ -203,7 +236,7 @@ export function pageXml(read, widths) {
   const out = [];
   for (let pg = 0; pg < read.pages.length; pg++) {
     const on = read.bars.map((b, i) => (b.page === pg ? i : -1)).filter((i) => i >= 0);
-    if (!on.length) {
+    if (!on.length || read.skip?.has(pg)) {
       out.push(null);
       continue;
     }
