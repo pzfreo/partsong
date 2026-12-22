@@ -9,8 +9,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 NODE=(flatten help-links loop-position panic-message received-settings spread-gutter tenor-octave unread-pages week-of)
+# (name@page: run on that page, not the app's)
 BROWSER=(adding-photos choices-move computer-discard copy-retry db-reopen error-kind error-where foreign-error
-  large-photo low-memory-stored part-shading pdf-retry progress restart-crumbs save-fails share-app sheet-music
+  large-photo low-memory-stored part-shading pdf-retry progress@privacy.html restart-crumbs save-fails share-app sheet-music
   short-part-migrate)
 PORT=${PORT:-8796}
 OUT=$(mktemp -d)
@@ -24,10 +25,11 @@ if [ "${1:-}" != node ]; then
   trap 'kill $server 2>/dev/null' EXIT
   sleep 1
   mkdir -p shots
-  for t in "${BROWSER[@]}"; do
+  for entry in "${BROWSER[@]}"; do
+    t=${entry%@*}; page=index.html; [ "$t" = "$entry" ] || page=${entry#*@}
     for try in 1 2; do
       rm -f "$OUT/$t.json"
-      if node scripts/headless-test.mjs "http://localhost:$PORT/index.html" "$OUT/$t.json" 90 "tests/drive-$t.js" check > "$OUT/$t.txt" 2>&1; then echo "ok    $t"; break; fi
+      if node scripts/headless-test.mjs "http://localhost:$PORT/$page" "$OUT/$t.json" 90 "tests/drive-$t.js" check > "$OUT/$t.txt" 2>&1; then echo "ok    $t"; break; fi
       [ $try = 1 ] && { echo "again $t"; continue; }
       echo "FAIL  $t"; head -c 1500 "$OUT/$t.json" 2>/dev/null || tail -5 "$OUT/$t.txt"; echo; failed+=("$t")
     done
