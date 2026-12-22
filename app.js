@@ -1,4 +1,4 @@
-import { buildScore, parsePage, playOrder, spreadGutter } from "./score.js";
+import { buildScore, DOUBTFUL, pageDoubt, parsePage, playOrder, spreadGutter } from "./score.js";
 import { Player } from "./player.js";
 import { AUDIO_RATE, audioFile } from "./audio.js";
 import * as db from "./db.js";
@@ -1926,6 +1926,41 @@ function keepAwake() {
   };
 }
 
+// A photo of a page askew or curled, laid flat (flatten.js, in a worker): the
+// same photo when it's flat already, or it can't be done. One wider than it's
+// tall may be two pages, each curled its own way: its halves are flattened once
+// it's cut (splitPage: half).
+let flattener = null;
+let flattening = Promise.resolve(); // one at a time, for memory
+function flatPhoto(blob, half = false) {
+  const made = flattening.then(async () => {
+    const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
+    if (!half && bitmap.width > bitmap.height) {
+      bitmap.close();
+      return blob;
+    }
+    flattener ??= new Worker("flatten.js", { type: "module" });
+    let timer; // (a worker the browser ends may say nothing, and the photo would never be added)
+    const { blob: flat, said, error } = await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("the worker didn't answer")), 30000);
+      flattener.onmessage = ({ data }) => resolve(data);
+      flattener.onerror = (e) => reject(new Error(e.message || "the worker failed"));
+      flattener.postMessage({ bitmap }, [bitmap]);
+    }).finally(() => clearTimeout(timer));
+    if (error) throw new Error(error);
+    // How often singers' photos need it, and how much.
+    track(`photo-shape (${deviceKind}): ${flat ? "flattened" : said.patches ? "flat already" : "too few lines to tell"}`);
+    return flat ?? blob;
+  }).catch(() => {
+    flattener?.terminate();
+    flattener = null;
+    track(`photo-shape (${deviceKind}): failed`);
+    return blob; // as it was taken
+  });
+  flattening = made;
+  return made;
+}
+
 // False (and nothing added) when another scan was opened meanwhile.
 // drawing: a PDF page's drawing (pdf-drawing.js), its staves for the reader.
 async function addPage(image, from, mine, drawing) {
@@ -1938,7 +1973,7 @@ async function addPage(image, from, mine, drawing) {
   // turned onto its side, and "couldn't find music it can read", v376).
   // (Test switch ?noupright: as taken, to tell the reader's reading from the turning.)
   const keep = from === "PDF" || new URLSearchParams(location.search).has("noupright");
-  const blob = keep ? copy : await uprightPhoto(copy);
+  const blob = keep ? copy : await flatPhoto(await uprightPhoto(copy));
   if (mine !== scan) return false;
   const p = { blob, url: URL.createObjectURL(blob), from };
   if (drawing) p.drawing = drawing;
@@ -2095,7 +2130,8 @@ function forgetHints(s, i, gone) {
 async function rotatePage(p) {
   const s = scan;
   try {
-    p.blob = await rotateBlob(p.blob, 90);
+    const turned = await rotateBlob(p.blob, 90);
+    p.blob = p.from === "PDF" ? turned : await flatPhoto(turned);
   } catch {
     if (s === scan) setPageStatus(`Couldn't turn page ${s.pages.indexOf(p) + 1}: ${LOST_PICTURE}.`);
     return;
@@ -2334,6 +2370,7 @@ async function splitPage(s, i, x) {
   let left, right;
   try {
     [left, right] = await cutPhoto(p.blob, x, p.dims[0]);
+    if (p.from !== "PDF") [left, right] = [await flatPhoto(left, true), await flatPhoto(right, true)];
   } catch {
     p.noSplit = true; // couldn't be cut (a picture too big, or lost): read as it is
     return false;
@@ -2813,6 +2850,10 @@ async function readScan() {
   // Which Partsong read it, on what: goes with the score when it's shared, so
   // a problem report says what read the music.
   entry.readBy = { version: SHOWN_VERSION, device: deviceKind, browser: ua, at: Date.now() };
+  // Pages whose staves don't agree on the bars: said when the score opens
+  // (showDoubts). Not copyist's, which leaves out what it's unsure of.
+  entry.doubts = s.settings.sample ? [] : s.pages.flatMap((p, i) => (!COPYIST_XML.test(p.xml ?? "") && pageDoubt(p.xml) >= DOUBTFUL ? [i] : []));
+  if (!s.settings.sample) track(`pages-doubtful (${deviceKind}): ${entry.doubts.length ? (entry.doubts.length === s.pages.length ? "all" : "some") : "none"}`);
   saved = await db.put(entry).then(() => true, () => false);
   // Another scan was opened while it was saved: the score is in the library,
   // and that scan's screen and reader are left alone.
@@ -3905,6 +3946,63 @@ function placeMap(from, to) {
   return map;
 }
 
+// Pages that may have been misread (readScan: doubts), said under the title and
+// on the Part sheet that covers it, until answered. A new photo takes the
+// page's place, and only that page is read.
+function showDoubts() {
+  const pages = (current.doubts ?? []).filter((i) => current.images?.[i]);
+  const names = pages.map((i) => i + 1);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  for (const id of ["doubt-note", "doubt-note-pane"]) {
+    const el = $(id);
+    el.hidden = !pages.length;
+    if (!pages.length) continue;
+    const one = names.length === 1;
+    el.replaceChildren(`${one ? "Page" : "Pages"} ${list} may have wrong notes: the lines of music on ${one ? "it" : "them"} don't match up. A new photo, with the page flat and filling the screen, may read better. `);
+    for (const i of pages) {
+      const label = Object.assign(document.createElement("label"), { className: "link", tabIndex: 0, textContent: one ? "Take a new photo" : `New photo of page ${i + 1}` });
+      const input = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", hidden: true });
+      input.setAttribute("capture", "environment");
+      input.onchange = () => input.files[0] && retakePage(i, input.files[0]);
+      label.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), input.click());
+      label.append(input);
+      el.append(label, " · ");
+    }
+    const ok = Object.assign(document.createElement("button"), { className: "link", textContent: "OK" });
+    ok.onclick = () => {
+      track("pages-doubtful: OK");
+      current.doubts = [];
+      db.update(current.id, { doubts: [] }).catch(() => {});
+      showDoubts();
+    };
+    el.append(ok);
+  }
+}
+
+async function retakePage(i, file) {
+  if (reading) return show("scan");
+  const entry = current;
+  let blob;
+  try {
+    blob = await flatPhoto(await uprightPhoto(new Blob([await file.arrayBuffer()], { type: file.type })));
+    (await createImageBitmap(blob)).close();
+  } catch {
+    return toast("That photo couldn't be opened");
+  }
+  if (current !== entry || reading) return; // (another score was opened meanwhile)
+  track("pages-doubtful: new photo");
+  // As Fix systems reads some pages again: the score stays as it was until it's done.
+  const { id, created, title, images, pages, pending: _pending, excluded: _excluded, doubts: _doubts, ...settings } = liveEntry(entry);
+  prepared = preparedAudio = null;
+  const swap = (all, one) => all.map((x, k) => (k === i ? one : x));
+  loadScan(swap(images, blob), swap(pages, null), id, created, title);
+  scan.settings = { ...settings, systemsChecked: false };
+  if (settings.drawings) scan.settings.drawings = swap(settings.drawings, null);
+  forgetHints(scan, i, false);
+  scan.rereading = true;
+  readScan();
+}
+
 function openScore(entry, nav = "push") {
   const partChosen = entry.mine != null || Object.keys(entry.manual ?? {}).length > 0; // before defaults below
   current = entry;
@@ -3961,6 +4059,7 @@ function openScore(entry, nav = "push") {
     $(id).onclick = () => reportShared($(id), words);
   }
   $("received-ok").onclick = $("received-ok-pane").onclick = () => answered();
+  showDoubts();
   player.onPosition = (beat) => {
     // Called every frame: the text is written only when the bar changes.
     const text = `Bar ${barAt(beat).number}`;

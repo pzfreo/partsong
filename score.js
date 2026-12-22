@@ -140,6 +140,31 @@ export function parsePage(xmlText, { restaff = true } = {}) {
   return { title, parts, copyist };
 }
 
+// How much of a page the reader read may be wrong: the share of its staves'
+// bars that don't agree with the other staves', in how many there are or how
+// long each is. (The ten test scores as careless photos: of the pages with
+// DOUBTFUL or more, two in three had under 80 in 100 notes right, and only one
+// page of the rest did; pages with none had 98.)
+export const DOUBTFUL = 0.1;
+export function pageDoubt(xmlText) {
+  const parts = parsePage(xmlText, { restaff: false }).parts.map((p) => p.measures);
+  const usual = (values) => {
+    const count = new Map();
+    for (const v of values) count.set(v, (count.get(v) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  const bars = usual(parts.map((p) => p.length));
+  if (!bars) return 0;
+  const same = parts.filter((p) => p.length === bars);
+  let off = (parts.length - same.length) * bars;
+  for (let i = 0; i < bars; i++) {
+    const lengths = same.filter((p) => p[i].notes.length).map((p) => Math.round(p[i].length * 24));
+    const length = usual(lengths);
+    off += lengths.filter((l) => l !== length).length;
+  }
+  return off / (parts.length * bars);
+}
+
 // Repeat signs and 1st/2nd-time endings on a bar's barlines. (homr puts a
 // forward repeat on the right-hand barline of the bar it starts, so go by
 // direction, not location.)

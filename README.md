@@ -215,6 +215,15 @@ travels, encrypted.
   down is turned the way a portrait photo would have been (using the stored
   pixels' EXIF tag). A tall photo is never turned. Singers are asked to check
   each page, and each thumbnail has a ↻ button.
+- **Curled and askew pages** (`flatten.js`, in a worker): the slope of the staff
+  lines is measured all over a photo as it's added, and a page more than a little
+  askew or curved is laid flat before it's kept. No model. On the ten scores of
+  [partsong-test-scores](https://github.com/pzfreo/partsong-test-scores), as
+  simulated careless photos, 94 in 100 notes come out right, and 80 without it;
+  good photos are kept as taken.
+- **Doubtful pages** (`score.js`, `pageDoubt`): a page whose staves don't agree on
+  how many bars there are, or how long each is, is named when the score opens,
+  with a way to take a new photo of just that page.
 - **Navigation**: screens and the settings panel are history entries, so the
   phone's back button steps back through the app instead of closing it.
 - **Interrupted reading**: a scan is saved to the library as each page is read.

@@ -318,6 +318,8 @@
       <div id="app-offer-practice" class="app-offer" hidden></div>
       <!-- A score that came by a link, when it's first opened: seen now, so it can be reported now. -->
       <p id="received-note" class="received-note" hidden>This score was sent to you. If it isn't music, or it's offensive: <button id="received-report" class="link">Report it</button> · <button id="received-ok" class="link">It's fine</button></p>
+      <!-- Pages that may have been misread (app.js, showDoubts). -->
+      <p id="doubt-note" class="received-note doubt-note" hidden></p>
 
       <p class="big-hint muted">Turn your phone sideways.</p>
 
@@ -338,6 +340,7 @@
         </div>
         <!-- The same line as under the title (received-note), which this sheet covers while it's open. -->
         <p id="received-note-pane" class="received-note" data-pane="part" hidden>This score was sent to you. If it isn't music, or it's offensive: <button id="received-report-pane" class="link">Report it</button> · <button id="received-ok-pane" class="link">It's fine</button></p>
+        <p id="doubt-note-pane" class="received-note doubt-note" data-pane="part" hidden></p>
         <h2 data-pane="part">Which part do you sing? <button class="q" aria-controls="part-help" aria-expanded="false" aria-label="About choosing your part">?</button></h2>
         <p id="part-help" class="hint" data-pane="part" hidden>Marking works for any score: tap the staff you sing in each system. Picking from the list is quicker if your part stays on the same staff throughout. <a href="learn-your-choir-part.html#part" target="_blank" rel="noopener">More help</a></p>
         <div id="auto-part" data-pane="part">
