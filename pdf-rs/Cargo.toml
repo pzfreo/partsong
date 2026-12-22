@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # copyist (upstream main, with all our reading fixes) plus its drawing exported (layout_json), the parts-after-a-score fix (PR #13) a system's first accidental kept from its key signature (system-start-accidental) and the Cantique's unmarked and shared triplets (cantique-triplets), and small staves' pitches and stems and hairpins drawn in many strokes (small-staff-pitch), and staves under ties drawn in slices (tie-slices), on its fork
-fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "07352b3198bb47a537210de665b1bd97d0b810f8" }
+fm-vector = { git = "https://github.com/pzfreo/copyist", rev = "1dab848a50eea0fe90a7314f5bfc2e5661d34cc0" }
 
 [profile.release]
 opt-level = 3
