@@ -12,10 +12,16 @@ f.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;backgr
 document.body.append(f);
 let n = 0;
 async function open(stores, askedNow = false) {
+  f.src = "about:blank"; // (the page before gone, so that it can't ask in this one's place)
+  await sleep(500);
   localStorage.setItem("test.stores", JSON.stringify(stores));
   if (!askedNow) localStorage.setItem("partsong.appUpdate.asked", "0");
   f.src = `/index.html?opening=${++n}`;
-  await sleep(12500); // (the first check is at 10 s)
+  // (The first check is at 10 s, or some seconds after on a busy computer: it's
+  // waited for, except where there's to be none.)
+  if (askedNow) await sleep(16000);
+  else for (let i = 0; i < 120 && localStorage.getItem("partsong.appUpdate.asked") === "0"; i++) await sleep(250);
+  await sleep(1000);
   const $ = (id) => f.contentDocument.getElementById(id);
   return { $, opened: f.contentWindow.opened, shown: !$("update-banner").hidden, text: $("update-text").textContent };
 }
