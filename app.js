@@ -3934,7 +3934,11 @@ let score;
 // (score.js numberParts), which can merge and reorder them: the same again.
 // Layout 5: a part short of bars in a system is filled (score.js alignSegment),
 // which can change where systems break: marks keyed by system move with them.
-const LAYOUT = 5;
+// Layout 6: a staff the reader made up goes (score.js inventedStaves), and with
+// it a line of music or a part that was nothing else.
+const LAYOUT = 6;
+// The score as an earlier layout (2 or later) had it.
+const builtAs = (entry, was) => buildScore(entry.pages.map((x) => parsePage(x, { restaff: was >= 3, invented: true })), { numbers: was >= 4, fillShort: was >= 5 });
 function migrateLayout(entry) {
   const was = entry.layout ?? 1;
   if (was >= LAYOUT) return;
@@ -3942,9 +3946,9 @@ function migrateLayout(entry) {
   const refs = [entry.manual, entry.markedStaff, entry.repeats].some((o) => o && Object.keys(o).length);
   if (refs) {
     const old = was < 2
-      ? buildScore(entry.pages.map((x) => parsePage(x, { restaff: false })), { legacyAlign: true })
-      : buildScore(entry.pages.map((x) => parsePage(x, { restaff: was >= 3 })), { numbers: was >= 4, fillShort: false });
-    // (Since layout 2, systems and bars stay put unless a short part was filled.)
+      ? buildScore(entry.pages.map((x) => parsePage(x, { restaff: false, invented: true })), { legacyAlign: true })
+      : builtAs(entry, was);
+    // (Since layout 2, systems and bars stay put unless a short part was filled or an invented staff went.)
     const same = was >= 2 && old.measures.length === score.measures.length && old.systems.length === score.systems.length
       && old.systems.every((x, i) => x.page === score.systems[i].page && x.bars.length === score.systems[i].bars.length);
     if (!same) {
@@ -3973,36 +3977,47 @@ function migrateLayout(entry) {
 function moveLines(entry, was) {
   const used = entry.mine != null || entry.excluded?.length || Object.keys(entry.manual ?? {}).length;
   if (!used) return;
-  const old = buildScore(entry.pages.map((x) => parsePage(x, { restaff: was >= 3 })), { numbers: was >= 4, fillShort: false });
+  const old = builtAs(entry, was);
   const sig = (s) => JSON.stringify(s.lines.map((l) => [l.label, l.staffKey, l.voice, l.notes.length]));
   if (sig(old) === sig(score)) return;
-  const notes = score.lines.map((l) => new Set(l.notes.map((n) => `${n.t}:${n.midi}`)));
+  // The same note in both: by its place on the page, or in its bar where an
+  // earlier layout placed notes otherwise. (Not by its time: a bar gone moves
+  // all after it.)
+  const same = (s) => (n) => {
+    if (was >= 5 && n.pos) return `${n.pos.page}:${n.pos.x},${n.pos.y}:${n.midi}`;
+    const bar = s.measures.findLast((m) => m.start <= n.t + 1e-6);
+    return `${bar.sheet}/${bar.sheetBar}/${(n.t - bar.start).toFixed(3)}:${n.midi}`;
+  };
+  const notes = score.lines.map((l) => new Set(l.notes.map(same(score))));
   const line = (id) => {
     const from = old.lines[id];
     if (!from) return id;
+    const keys = from.notes.map(same(old));
     let best = null;
     let most = 0;
     notes.forEach((set, j) => {
-      const n = from.notes.filter((x) => set.has(`${x.t}:${x.midi}`)).length;
+      const n = keys.filter((x) => set.has(x)).length;
       if (n > most || (n === most && n && score.lines[j].label === from.label)) [best, most] = [j, n];
     });
-    return best ?? id;
+    return best; // (null: none of its music is left, a staff made up)
   };
   if (entry.mine != null) entry.mine = line(entry.mine);
-  if (entry.excluded) entry.excluded = [...new Set(entry.excluded.map(line))];
+  if (entry.excluded) entry.excluded = [...new Set(entry.excluded.map(line))].filter((id) => id != null);
   if (!entry.manual) return;
   const markedStaff = {};
+  const before = placeMap(score.systems, old.systems); // (the marks are on this layout's systems by now)
   entry.manual = Object.fromEntries(
     Object.entries(entry.manual).map(([sys, id]) => {
       const to = line(id);
-      const was = old.systems[sys]?.staves.find((st) => st.key === entry.markedStaff?.[sys]) ?? old.systems[sys]?.staves.find((st) => st.lines.includes(id));
+      const staves = old.systems[before.get(Number(sys))]?.staves;
+      const was = staves?.find((st) => st.key === entry.markedStaff?.[sys]) ?? staves?.find((st) => st.lines.includes(id));
       const mid = was && (was.y0 + was.y1) / 2;
       const staff = score.systems[sys]?.staves
         .filter((st) => st.lines.includes(to))
         .sort((a, b) => (mid == null ? 0 : Math.abs((a.y0 + a.y1) / 2 - mid) - Math.abs((b.y0 + b.y1) / 2 - mid)))[0];
       if (staff) markedStaff[sys] = staff.key;
       return [sys, to];
-    }),
+    }).filter(([, to]) => to != null),
   );
   entry.markedStaff = markedStaff;
 }

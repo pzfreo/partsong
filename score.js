@@ -37,9 +37,58 @@ function voiceTag(note) {
   return null;
 }
 
-// restaff: false reads it as before the lower staff went back on staff 2
-// (for moving saved choices on; see migrateLayout in app.js).
-export function parsePage(xmlText, { restaff = true } = {}) {
+// Staves the reader made of chord names, words and print showing through from
+// the back of the page: hardly a note on them, and squeezed in against a real
+// staff, where the page has no other two so close. One alone on its line of
+// music plays as a bar that isn't there (a singer's report, 23 Dec: "a delay
+// between bars 4 & 5"). (Of 14,176 staves in 1,090 readings only that score's
+// two are taken for one. A tilted staff's outline is taller than the staff and
+// overlaps the next one's: those are left alone.) Returns their outlines.
+const outline = (b) => `${b.x0},${b.y0},${b.x1},${b.y1}`;
+function inventedStaves(doc) {
+  const staves = new Map();
+  for (const note of doc.querySelectorAll("note")) {
+    const b = staffBox(note);
+    if (!b) continue;
+    const s = staves.get(outline(b)) ?? { ...b, mid: (b.y0 + b.y1) / 2, notes: 0 };
+    if (note.querySelector("pitch")) s.notes++;
+    staves.set(outline(b), s);
+  }
+  const all = [...staves.values()];
+  const beside = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > Math.min(a.x1 - a.x0, b.x1 - b.x0) / 2;
+  // How far the nearest staff above or below is, middle to middle.
+  const nearest = (a, among) => Math.min(...among.filter((b) => b !== a && beside(a, b)).map((b) => Math.abs(a.mid - b.mid)));
+  return new Set(all.filter((a) => {
+    const height = a.y1 - a.y0;
+    const gap = nearest(a, all);
+    if (a.notes > 2 || gap < height || gap > height * 1.5) return false;
+    const others = all.filter((b) => b !== a);
+    const usual = Math.min(...others.map((b) => nearest(b, others)));
+    return Number.isFinite(usual) && gap < usual * 0.65;
+  }).map(outline));
+}
+
+// A page's parts without the invented staves' notes (left out as it was
+// parsed): a line of music only they were on goes, and so does a part with
+// nothing else. The bars left keep their place in the page's MusicXML (at).
+function dropEmptied(parts) {
+  parts = parts.filter((p) => !p.invented || p.measures.some((m) => m.notes.some((n) => n.box || n.midi != null)));
+  const lines = parts.map(({ measures }) => {
+    let line = -1;
+    return measures.map((m, i) => (i === 0 || m.newSystem ? ++line : line));
+  });
+  // (Only where every part has the same lines of music: else which bars go together isn't known.)
+  if (new Set(lines.map((l) => l.at(-1))).size > 1) return parts;
+  const gone = new Set(parts.flatMap((p, k) => lines[k].filter((_, i) => p.measures[i].invented)));
+  parts.forEach((p, k) => p.measures.forEach((m, i) => m.notes.some((n) => n.box || n.midi != null) && gone.delete(lines[k][i])));
+  if (gone.size) parts.forEach((p, k) => (p.measures = p.measures.map((m, i) => ({ ...m, at: i })).filter((_, i) => !gone.has(lines[k][i]))));
+  return parts;
+}
+
+// restaff: false reads it as before the lower staff went back on staff 2, and
+// invented: true with the staves the reader made up (for moving saved choices
+// on; see migrateLayout in app.js).
+export function parsePage(xmlText, { restaff = true, invented = false } = {}) {
   const doc = new DOMParser().parseFromString(xmlText, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("Not valid MusicXML");
   const title = doc.querySelector("work-title, movement-title")?.textContent?.trim() || "";
@@ -53,7 +102,8 @@ export function parsePage(xmlText, { restaff = true } = {}) {
   const kinds = new Map(
     [...doc.querySelectorAll("score-part")].map((sp) => [sp.id, copyist ? /^(voice|keyboard)/.exec(sp.querySelector("instrument-sound")?.textContent ?? "")?.[1] ?? null : null]),
   );
-  const parts = [...doc.querySelectorAll("score-partwise > part")].map((part) => {
+  const madeUp = invented ? new Set() : inventedStaves(doc);
+  let parts = [...doc.querySelectorAll("score-partwise > part")].map((part) => {
     const name = partNames.get(part.id);
     const kind = kinds.get(part.id);
     let divisions = 1;
@@ -67,6 +117,7 @@ export function parsePage(xmlText, { restaff = true } = {}) {
       let pos = 0;
       let maxPos = 0;
       let lastStart = 0;
+      let dropped = false; // had notes on an invented staff
       for (const el of measure.children) {
         if (el.tagName === "attributes") {
           divisions = num(el, "divisions", divisions);
@@ -90,6 +141,11 @@ export function parsePage(xmlText, { restaff = true } = {}) {
             lastStart = pos;
             pos += dur;
           }
+          const box = staffBox(el);
+          if (box && madeUp.has(outline(box))) {
+            dropped = true;
+            continue;
+          }
           const pitch = el.querySelector("pitch");
           notes.push({
             start,
@@ -104,14 +160,14 @@ export function parsePage(xmlText, { restaff = true } = {}) {
             tieStop: !!el.querySelector('tie[type="stop"]'),
             pos: imagePosition(el),
             tag: voiceTag(el),
-            box: staffBox(el),
+            box,
           });
         }
         maxPos = Math.max(maxPos, pos);
       }
       // The reader marks the first bar of each new line of music.
       const newSystem = !!measure.querySelector('print[new-system="yes"]');
-      return { notes, length: maxPos || timeLength, meter: timeLength, newSystem, clefs: clefs ?? Object.values(clefNow).join(""), ...repeatMarks(measure) };
+      return { notes, length: maxPos || timeLength, meter: timeLength, newSystem, clefs: clefs ?? Object.values(clefNow).join(""), ...repeatMarks(measure), ...(dropped && { invented: true }) };
     });
     // A pair of staves the reader took for a piano's (braced) can come out as
     // one staff, both clefs on it (homr keeps the lower staff only if it finds
@@ -122,25 +178,25 @@ export function parsePage(xmlText, { restaff = true } = {}) {
     // be marked on its own.
     let restaffed = false;
     if (staves === 1 && restaff) {
-      const key = (b) => `${b.x0},${b.y0},${b.x1},${b.y1}`;
       const lowers = new Set();
       for (const m of measures) {
         const boxed = m.notes.filter((n) => n.box);
-        const outlines = [...new Map(boxed.map((n) => [key(n.box), n.box])).values()].sort((a, b) => a.y0 - b.y0);
+        const outlines = [...new Map(boxed.map((n) => [outline(n.box), n.box])).values()].sort((a, b) => a.y0 - b.y0);
         if (outlines.length !== 2 || outlines[0].y1 > outlines[1].y0) continue;
         const span = (b) => {
-          const on = boxed.filter((n) => key(n.box) === key(b));
+          const on = boxed.filter((n) => outline(n.box) === outline(b));
           return [Math.min(...on.map((n) => n.start)), Math.max(...on.map((n) => n.start + n.dur))];
         };
         const [a, b] = outlines.map(span);
-        if (a[0] < b[1] - 1e-6 && b[0] < a[1] - 1e-6) lowers.add(key(outlines[1]));
+        if (a[0] < b[1] - 1e-6 && b[0] < a[1] - 1e-6) lowers.add(outline(outlines[1]));
       }
-      for (const m of measures) for (const n of m.notes) if (n.box && lowers.has(key(n.box))) n.staff = 2;
+      for (const m of measures) for (const n of m.notes) if (n.box && lowers.has(outline(n.box))) n.staff = 2;
       if (lowers.size) [staves, restaffed] = [2, true];
     }
     for (let staff = 1; staff <= staves; staff++) placeNoteheads(measures, staff);
-    return { staves, measures, clef, restaffed, kind, name: name && !/^(Voice|Piano)$/.test(name) ? name : "" };
+    return { staves, measures, clef, restaffed, kind, name: name && !/^(Voice|Piano)$/.test(name) ? name : "", invented: measures.some((m) => m.invented) };
   });
+  if (madeUp.size) parts = dropEmptied(parts);
   return { title, parts, copyist };
 }
 
@@ -691,7 +747,7 @@ export function buildScore(pages, { legacyAlign = false, numbers = true, fillSho
       // sheet/sheetBar: which page's MusicXML, and which bar in it (for the As read view)
       const marks = page.parts.map((p) => p.measures[i]).filter(Boolean);
       measures.push({
-        number: measures.length + 1, start: t, length, sheet, sheetBar: i,
+        number: measures.length + 1, start: t, length, sheet, sheetBar: here.find((m) => m.at != null)?.at ?? i,
         repeatForward: marks.some((m) => m.repeatForward),
         repeatBackward: marks.some((m) => m.repeatBackward),
         endingStart: [...new Set(marks.flatMap((m) => m.endingStart))],

@@ -28,4 +28,4 @@ await waitFor(() => [...d.querySelectorAll("#library button")].find((b) => b.tex
 await sleep(1500);
 const saved = await new Promise((res) => { const q = indexedDB.open("partscanner", 1); q.onsuccess = () => { const g = q.result.transaction("scores").objectStore("scores").get("short-migrate"); g.onsuccess = () => res(g.result); }; });
 const r = { layout: saved.layout, manual: saved.manual, systems: $("panel")?.textContent.match(/(\d+) systems? in all/)?.[1] };
-window.result = { ...r, ok: r.layout === 5 && JSON.stringify(Object.keys(r.manual)) === '["1"]' };
+window.result = { ...r, ok: r.layout === 6 && JSON.stringify(Object.keys(r.manual)) === '["1"]' };

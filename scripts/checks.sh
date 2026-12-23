@@ -10,7 +10,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 NODE=(flatten help-links loop-position panic-message received-settings spread-gutter tenor-octave unread-pages week-of)
 # (name@page: run on that page, not the app's)
-BROWSER=(adding-photos choices-move computer-discard copy-retry db-reopen error-kind error-where foreign-error
+BROWSER=(adding-photos choices-move computer-discard copy-retry db-reopen error-kind error-where foreign-error invented-staff
   large-photo low-memory-stored part-shading pdf-retry progress@privacy.html restart-crumbs save-fails share-app sheet-music
   short-part-migrate)
 PORT=${PORT:-8796}
