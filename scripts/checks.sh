@@ -24,6 +24,7 @@ if [ "${1:-}" != node ]; then
   server=$!
   trap 'kill $server 2>/dev/null' EXIT
   sleep 1
+  kill -0 $server 2>/dev/null || { echo "port $PORT is in use: PORT=another scripts/checks.sh"; exit 1; }
   mkdir -p shots
   for entry in "${BROWSER[@]}"; do
     t=${entry%@*}; page=index.html; [ "$t" = "$entry" ] || page=${entry#*@}

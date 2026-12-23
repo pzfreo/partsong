@@ -2938,7 +2938,11 @@ async function readScan() {
     if ($("scan").hidden) renderLibrary();
     return;
   }
-  if (!saved) setPageStatus("Read OK, but couldn't save it on this phone (storage full?).");
+  if (!saved) {
+    const words = "Read OK, but couldn't save it on this phone (storage full?).";
+    setPageStatus(words);
+    setTimeout(toast, 0, words); // (the score opens over that line)
+  }
   // The reader isn't kept while the score is practised (its models and
   // working memory are hundreds of MB); the next read loads it from storage.
   // Kept when it holds the models itself: the next read would download them.

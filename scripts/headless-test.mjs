@@ -1,8 +1,8 @@
 // Opens a page in headless Chrome, streams its console, and waits until
 // `window.result` is set (or times out). Writes the result JSON to argv[3].
 // Usage: node scripts/headless-test.mjs <url> <out.json> [timeoutSec] [drive.js] [screenshot-prefix]
-// Exits 0 only if the result is a pass: 1 for { error }, for ok: false, and when
-// it times out.
+// Exits 0 only if the result says ok: true. Otherwise 1: an { error }, ok: false,
+// a time-out, and a drive that gives no verdict (its result is to be looked at).
 // drive.js (optional) is evaluated in the page after load; it may call
 // `await shot()` to request a screenshot and must set window.result.
 import { spawn } from "node:child_process";
@@ -30,12 +30,18 @@ const chrome = process.env.CDP_HOST ? null : spawn(CHROME, [
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let wsUrl;
-for (let i = 0; i < 50 && !wsUrl; i++) {
+for (let i = 0; i < 300 && !wsUrl; i++) { // (a minute: a build machine's first start is slow)
   await sleep(200);
   try {
     const tabs = await (await fetch(`http://${host}:${port}/json`)).json();
     wsUrl = tabs.find((t) => t.type === "page")?.webSocketDebuggerUrl;
   } catch {}
+}
+// (Left running, it would be the next test's browser, with this one's scores.)
+if (!wsUrl) {
+  console.log("Chrome didn't start");
+  chrome?.kill();
+  process.exit(1);
 }
 const ws = new WebSocket(wsUrl);
 await new Promise((r) => (ws.onopen = r));
@@ -131,7 +137,11 @@ const deadline = Date.now() + Number(timeoutSec) * 1000;
 let result = null;
 while (Date.now() < deadline) {
   await sleep(2000);
-  const r = await send("Runtime.evaluate", { expression: "JSON.stringify(window.result ?? null)", returnByValue: true });
+  // (A page that hangs never answers.)
+  const r = await Promise.race([
+    send("Runtime.evaluate", { expression: "JSON.stringify(window.result ?? null)", returnByValue: true }),
+    sleep(Math.max(0, deadline - Date.now())),
+  ]);
   if (r?.result?.value && r.result.value !== "null") {
     result = r.result.value;
     break;
@@ -141,5 +151,6 @@ if (result) writeFileSync(out, result);
 console.log(result ? `DONE in ${((Date.now() - t0) / 1000).toFixed(1)}s -> ${out}` : "TIMEOUT");
 ws.close();
 chrome?.kill();
-const passed = (r) => r != null && !r.error && r.ok !== false;
-process.exit(result && passed(JSON.parse(result)) ? 0 : 1);
+const verdict = result && JSON.parse(result);
+if (verdict && !verdict.error && typeof verdict.ok !== "boolean") console.log("no verdict (ok isn't true or false): look at the result");
+process.exit(verdict && !verdict.error && verdict.ok === true ? 0 : 1);

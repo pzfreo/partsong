@@ -49,8 +49,10 @@ try {
     if (--left === 0) IDBDatabase.prototype.transaction = real;
     throw new DOMException("closing", "InvalidStateError");
   };
-  await Promise.all([db.update("none", {}), db.update("none", {})]); // (these go straight to the scores)
-  r.together = { opens, ok: true };
+  // (These go straight to the scores, and get as far as finding there's none.)
+  const none = () => db.update("none", {}).then(() => "none", (e) => e.name);
+  r.together = { found: await Promise.all([none(), none()]), opens };
+  r.together.ok = r.together.found.every((n) => n === "NotFoundError");
   indexedDB.open = realOpen;
   // Other errors still surface.
   IDBDatabase.prototype.transaction = () => { throw new DOMException("no", "NotFoundError"); };

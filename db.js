@@ -248,6 +248,8 @@ export async function put(entry) {
 // it is: a save given up as too slow mustn't land on a newer one). Such a save
 // is only for a scan still unfinished: another tab may have read it all since,
 // and a part-read scan mustn't go over the score.
+// Without still, a score that isn't stored (its own save failed, or another tab
+// deleted it) is an error: the change is kept nowhere.
 export async function update(id, changes, still = null) {
   // (no record, its first save having failed: the photos aren't read for nothing)
   if (still && !(await run("readonly", (store) => store.count(id)))) return;
@@ -257,10 +259,12 @@ export async function update(id, changes, still = null) {
   const next = looked ? crypto.randomUUID() : still ? await newKey() : null;
   let key = null; // an unfinished scan's, as found
   let pending = false; // it still is one
+  let missing = false;
   const r = await run("readwrite", (store) => {
     const req = store.get(id);
     req.onsuccess = () => {
-      if (!req.result || (still && !(req.result.pending && still()))) return;
+      missing = !req.result;
+      if (missing || (still && !(req.result.pending && still()))) return;
       key = keyOf(req.result);
       if (key && !looked) return; // (one this page hasn't opened: again, with its progress)
       const entry = { ...withProgress(req.result, progress), ...stored };
@@ -269,6 +273,7 @@ export async function update(id, changes, still = null) {
     };
     return {};
   });
+  if (missing && !still) throw new DOMException("the score isn't stored", "NotFoundError");
   if (key && !looked) {
     keys.set(id, key);
     return update(id, changes, still);

@@ -1,6 +1,7 @@
 // A change to a saved score that can't be stored (the device's storage full):
 // the singer is told, and one record goes to the problem log, with what was
-// being saved and never the score. A change that's stored says nothing.
+// being saved and never the score. A change that's stored says nothing. The same
+// for a score that isn't stored at all (its own save failed).
 // Run against http://localhost:8765/index.html.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => document.getElementById(id);
@@ -29,7 +30,11 @@ r.full = await tempo(70);
 r.again = await tempo(71);
 IDBObjectStore.prototype.put = put;
 r.after = await tempo(75);
+const [{ id }] = await db.all();
+await db.remove(id);
+$("tempo").value = 80; $("toast").hidden = true; $("tempo").dispatchEvent(new Event("change")); await sleep(500);
+r.gone = $("toast").hidden ? "" : $("toast").textContent;
 r.sent = sent.map((x) => ({ kind: x.kind, message: x.message, detail: x.detail }));
 r.ok = r.stored.kept === 90 && !r.stored.said && r.full.kept === 90 && /^Couldn't save that change: this device's storage is full\. It will be lost/.test(r.full.said) && !!r.again.said &&
-  r.after.kept === 75 && !r.after.said && r.sent.length === 1 && r.sent[0].kind === "error" && r.sent[0].message === "save failed: QuotaExceededError" && /tempo/.test(JSON.stringify(r.sent[0].detail)) && !/If ye love me/i.test(JSON.stringify(sent));
+  r.after.kept === 75 && !r.after.said && /^Couldn't save that change\. It will be lost/.test(r.gone) && r.sent.length === 2 && r.sent[1].message === "save failed: NotFoundError" && r.sent[0].kind === "error" && r.sent[0].message === "save failed: QuotaExceededError" && /tempo/.test(JSON.stringify(r.sent[0].detail)) && !/If ye love me/i.test(JSON.stringify(sent));
 window.result = r;
