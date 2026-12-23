@@ -3982,9 +3982,10 @@ function moveLines(entry, was) {
   if (sig(old) === sig(score)) return;
   // The same note in both: by its place on the page, or in its bar where an
   // earlier layout placed notes otherwise. (Not by its time: a bar gone moves
-  // all after it.)
+  // all after it. Nor by its octave: with a made-up part gone, the third of
+  // four voices is a tenor, played an octave lower.)
   const same = (s) => (n) => {
-    if (was >= 5 && n.pos) return `${n.pos.page}:${n.pos.x},${n.pos.y}:${n.midi}`;
+    if (was >= 3 && n.pos) return `${n.pos.page}:${n.pos.x},${n.pos.y}:${n.midi % 12}`;
     const bar = s.measures.findLast((m) => m.start <= n.t + 1e-6);
     return `${bar.sheet}/${bar.sheetBar}/${(n.t - bar.start).toFixed(3)}:${n.midi}`;
   };
@@ -5559,10 +5560,16 @@ function followRead(beat, playing = true) {
 }
 
 // homr numbers each page's bars from 1; renumber to match the bar counter.
-function numberBars(xml, first) {
+// (A bar left out of the score, on a staff made up, has the number of the one before.)
+function numberBars(xml, sheet) {
+  const bars = score.measures.filter((b) => b.sheet === sheet);
+  const first = bars[0]?.number ?? 1;
+  const kept = new Set(bars.map((b) => b.sheetBar));
+  const last = Math.max(...kept);
+  const out = (i) => Array.from({ length: Math.min(i, last) + 1 }, (_, k) => k).filter((k) => !kept.has(k)).length;
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   for (const part of doc.querySelectorAll("part")) {
-    [...part.children].filter((m) => m.tagName === "measure").forEach((m, i) => m.setAttribute("number", first + i));
+    [...part.children].filter((m) => m.tagName === "measure").forEach((m, i) => m.setAttribute("number", Math.max(first, first + i - out(i))));
   }
   return new XMLSerializer().serializeToString(doc);
 }
@@ -5689,7 +5696,7 @@ async function renderRead() {
       osmd.EngravingRules.UseXMLMeasureNumbers = true;
       const sheet = readViews.length;
       try {
-        await osmd.load(numberBars(xml, score.measures.find((b) => b.sheet === sheet)?.number ?? 1));
+        await osmd.load(numberBars(xml, sheet));
         // An imported file is drawn like its printed page, scaled to the
         // screen: four bars a line, as CPDL's PDF has, not two. A score the
         // app read keeps the larger size, to check its notes by.

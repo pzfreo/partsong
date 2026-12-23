@@ -594,7 +594,7 @@ function alignSegment(partsBars, tol, fill = true) {
     // marks stay at the start. (fill false: as before layout 5.)
     if (extra < 0 && fill) {
       const keep = mode >= 4 && ms0.length * 2 <= mode ? [] : ms0.map((m) => ({ ...m }));
-      const blank = { repeatForward: false, repeatBackward: false, endingStart: [], endingStop: false, newSystem: false };
+      const blank = { at: undefined, repeatForward: false, repeatBackward: false, endingStart: [], endingStop: false, newSystem: false };
       const filler = refBars.slice(keep.length).map((r) => ({ ...ms0.at(-1), ...blank, notes: [], length: r.length }));
       if (!keep.length) Object.assign(filler[0], { newSystem: ms0[0].newSystem, repeatForward: ms0[0].repeatForward, endingStart: ms0[0].endingStart });
       const ends = keep.length ? [keep.at(-1)] : ms0;
