@@ -424,6 +424,20 @@ class NativeReader {
   static ready(title) {
     invoke("read_ready", { title }).catch(() => {});
   }
+  // Why the app last closed, as Android has it (from Android 11; MainActivity.kt,
+  // lastExit): { why, says, memoryMB, secsAgo }, or null.
+  static async lastExit() {
+    try {
+      const { at, ...exit } = JSON.parse(await invoke("last_exit"));
+      return { ...exit, secsAgo: Math.round((Date.now() - at) / 1000) };
+    } catch {
+      return null;
+    }
+  }
+  // A line for a test run's log (prototype.log).
+  static note(line) {
+    invoke("note", { line }).catch(() => {});
+  }
   onmessage = null;
   onerror = null;
   #stopped = false;

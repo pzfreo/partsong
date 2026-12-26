@@ -1,6 +1,8 @@
 package app.partsong
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -27,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.lang.ref.WeakReference
+import org.json.JSONObject
 
 // tauri's activity (prepare.sh puts this file over the one tauri makes), which
 // also asks the singer to allow notices when they ask to be told a score is
@@ -35,6 +38,7 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     // (light status icons: the bar behind them is the page's dark header)
     enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
+    lastExit() // (before the page can ask)
     super.onCreate(savedInstanceState)
     current = WeakReference(this)
     @Suppress("DEPRECATION")
@@ -122,6 +126,33 @@ class MainActivity : TauriActivity() {
           }
         }.start()
       }
+    }
+  }
+
+  // Why Android last closed the app, for the record of a read that was cut short
+  // (app.js, resumeUnfinished; src/lib.rs, last_exit). Android has kept this since 11.
+  private fun lastExit() {
+    val file = File(cacheDir, "last-exit.json")
+    file.delete()
+    if (Build.VERSION.SDK_INT < 30) return
+    try {
+      val exit = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return
+      val why = when (exit.reason) {
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by the user"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "user stopped"
+        ApplicationExitInfo.REASON_CRASH -> "crash"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+        ApplicationExitInfo.REASON_ANR -> "not responding"
+        ApplicationExitInfo.REASON_SIGNALED -> "signal ${exit.status}"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "too much of the phone used"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "something it needs closed"
+        else -> "reason ${exit.reason}" // (Android's own number: ApplicationExitInfo)
+      }
+      file.writeText(JSONObject().put("why", why).put("says", (exit.description ?: "").take(120)).put("memoryMB", exit.rss / 1024).put("at", exit.timestamp).toString())
+    } catch (e: Exception) {
+      android.util.Log.e("Partsong", "last exit: $e")
     }
   }
 

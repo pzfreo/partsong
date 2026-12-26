@@ -1398,15 +1398,19 @@ function checkDevice() {
 // so a failure can be understood, not only counted: the error and where in
 // the code, what was happening, the device, and the music reader's last
 // messages. Never a score, its name or a page. The first of each problem in a
-// visit, and 20 at most: something failing in a loop sends one.
+// visit, and 20 at most: something failing in a loop sends one. The site and
+// the Android app send them, the iPhone app doesn't (privacy.html says so).
 let reportsSent = 0;
 const VISIT = crypto.randomUUID().slice(0, 13); // new each time the app opens, kept nowhere: ties a visit's records together
 const reported = new Map(); // problem -> times sent
 // more: { stage, place (a stack), detail (an object of facts), reader (in place of the reader's log) }
 function report(kind, message, more = {}) {
   try {
-    // (Tests run on localhost: only to a relay of their own.)
-    if ((NATIVE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !localStorage.getItem("partsong.relay")) return;
+    // (Tests run on localhost: only to a relay of their own. The app on an
+    // emulator, which isn't counted either, writes them in its own log.)
+    const ownRelay = !!localStorage.getItem("partsong.relay");
+    const testApp = NATIVE && localStorage.getItem("skipgc") === "t";
+    if (!ownRelay && (NATIVE ? deviceKind !== "Android" : /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) return;
     // An error once; a failed or interrupted read up to three times (the second
     // "no music" is the one after the page was turned or retaken).
     const key = `${kind}: ${message}`;
@@ -1418,7 +1422,7 @@ function report(kind, message, more = {}) {
       visit: VISIT,
       kind,
       version: SHOWN_VERSION,
-      device: deviceKind,
+      device: NATIVE ? `${deviceKind} app` : deviceKind,
       browser: ua,
       stage: more.stage ?? screens.find((s) => !$(s).hidden) ?? "",
       message: String(message).slice(0, 2000),
@@ -1426,6 +1430,7 @@ function report(kind, message, more = {}) {
       detail: { lowMemory, isolated: self.crossOriginIsolated, cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory, singer: experience(), ...more.detail },
       reader: more.reader ?? readerLog.slice(-20).join("\n"),
     });
+    if (testApp && !ownRelay) return window.PartsongNativeReader.note?.(`problem record: ${body}`);
     // (A string body is text/plain: a "simple" request, with no preflight.)
     fetch(relayUrl() + "/log", { method: "POST", body, keepalive: true }).catch(() => {});
   } catch {}
@@ -1772,7 +1777,9 @@ async function resumeUnfinished() {
   // (Only the first time: a tab that goes twice may be short of memory after all.)
   const slowly = !(hidden && resumes === 0 && !iDevice && deviceKind !== "Android");
   if (hidden && (resumes === 2 || !(NATIVE && iDevice))) stayOpen(resumes === 2 ? "gave up" : "restarted"); // (the iPhone app may have read on meanwhile)
-  report(resumes === 2 ? "read-gave-up" : "read-restarted", at, { stage: where, reader: before?.reader, detail: { resumes, pages: n, background: hidden, carriesOnSlowly: slowly, ...before?.detail } });
+  // Why Android closed the app (memory, swiped away, updated...), as it says: secsAgo beside goneSecs tells whether it was this time.
+  const closed = NATIVE ? await window.PartsongNativeReader.lastExit?.() : null;
+  report(resumes === 2 ? "read-gave-up" : "read-restarted", at, { stage: where, reader: before?.reader, detail: { resumes, pages: n, background: hidden, carriesOnSlowly: slowly, ...before?.detail, ...(closed && { closed }) } });
   // (Gave up: its last try was in low memory, as each restart carries on in it.)
   if (resumes === 2) { if (!entry.sample) { countOutcome("gave up"); countPages("gave up", n, true); } return track(`read-gave-up (${deviceTag}): ${at}`); } // once
   if (!entry.sample) countOutcome("restarted");
