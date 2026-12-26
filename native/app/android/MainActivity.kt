@@ -136,7 +136,8 @@ class MainActivity : TauriActivity() {
     file.delete()
     if (Build.VERSION.SDK_INT < 30) return
     try {
-      val exit = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return
+      val exit = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10)
+        .firstOrNull { it.processName == packageName } ?: return // (not the webview's own process, which goes with it)
       val why = when (exit.reason) {
         ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
         ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by the user"
@@ -150,7 +151,7 @@ class MainActivity : TauriActivity() {
         ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "something it needs closed"
         else -> "reason ${exit.reason}" // (Android's own number: ApplicationExitInfo)
       }
-      file.writeText(JSONObject().put("why", why).put("says", (exit.description ?: "").take(120)).put("memoryMB", exit.rss / 1024).put("at", exit.timestamp).toString())
+      file.writeText(JSONObject().put("why", why).put("says", (exit.description ?: "").take(120)).put("memoryMB", if (exit.rss > 0) exit.rss / 1024 else JSONObject.NULL).put("at", exit.timestamp).toString())
     } catch (e: Exception) {
       android.util.Log.e("Partsong", "last exit: $e")
     }
