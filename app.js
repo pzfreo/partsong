@@ -1399,18 +1399,18 @@ function checkDevice() {
 // the code, what was happening, the device, and the music reader's last
 // messages. Never a score, its name or a page. The first of each problem in a
 // visit, and 20 at most: something failing in a loop sends one. The site and
-// the Android app send them, the iPhone app doesn't (privacy.html says so).
+// both apps send them.
 let reportsSent = 0;
 const VISIT = crypto.randomUUID().slice(0, 13); // new each time the app opens, kept nowhere: ties a visit's records together
 const reported = new Map(); // problem -> times sent
 // more: { stage, place (a stack), detail (an object of facts), reader (in place of the reader's log) }
 function report(kind, message, more = {}) {
   try {
-    // (Tests run on localhost: only to a relay of their own. The app on an
-    // emulator, which isn't counted either, writes them in its own log.)
+    // (Tests run on localhost: only to a relay of their own. An app's test
+    // run, which isn't counted either, writes them in its own log.)
     const ownRelay = !!localStorage.getItem("partsong.relay");
     const testApp = NATIVE && localStorage.getItem("skipgc") === "t";
-    if (!ownRelay && (NATIVE ? deviceKind !== "Android" : /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) return;
+    if (!ownRelay && !NATIVE && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
     // An error once; a failed or interrupted read up to three times (the second
     // "no music" is the one after the page was turned or retaken).
     const key = `${kind}: ${message}`;

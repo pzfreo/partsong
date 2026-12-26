@@ -1,6 +1,6 @@
-// The Android app sends the problem log's records as the site does, named
-// "Android app", with why Android closed it (MainActivity.kt, lastExit) in a
-// restart's; an emulator's go to the app's own log, and the iPhone app sends none.
+// The apps send the problem log's records as the site does, named "Android app"
+// and "iPhone app", with why Android closed it (MainActivity.kt, lastExit) in a
+// restart's (iOS doesn't say); a test run's go to the app's own log.
 // Run against http://localhost:8765/privacy.html (any page but the app's).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const page = await new Promise((r) => Object.assign(document.createElement("canvas"), { width: 60, height: 80 }).toBlob(r, "image/jpeg"));
@@ -27,7 +27,7 @@ async function open(ua, { test = false } = {}) {
   const got = { sent: [], noted: [] };
   window.appStub = (w) => {
     Object.defineProperty(w.navigator, "userAgent", { get: () => ua });
-    w.PartsongNativeReader = class { postMessage() {} terminate() {} static lastExit = async () => closed; static note(line) { got.noted.push(line); } static notices = async () => false; static progress() {} static ready() {} static readsOn = async () => false; };
+    w.PartsongNativeReader = class { postMessage() {} terminate() {} static lastExit = async () => (ua === ANDROID ? closed : null); static note(line) { got.noted.push(line); } static notices = async () => false; static progress() {} static ready() {} static readsOn = async () => false; };
     const real = w.fetch.bind(w);
     w.fetch = (url, init) => (String(url).endsWith("/log") ? (got.sent.push(JSON.parse(init.body)), Promise.resolve(new Response(null, { status: 201 }))) : real(url, init));
   };
@@ -42,9 +42,11 @@ async function open(ua, { test = false } = {}) {
 }
 const phone = await open(ANDROID), emulator = await open(ANDROID, { test: true }), iphone = await open(IPHONE);
 localStorage.removeItem("skipgc"); localStorage.removeItem("partsong-read-crumbs");
-const rec = phone.sent.find((s) => s.kind === "read-restarted");
+const restart = (got) => got.sent.find((s) => s.kind === "read-restarted");
+const rec = restart(phone), apple = restart(iphone);
 window.result = {
-  rec, sent: [phone.sent.length, emulator.sent.length, iphone.sent.length], noted: [phone.noted.length, emulator.noted.length, iphone.noted.length],
+  rec, apple, sent: [phone.sent.length, emulator.sent.length, iphone.sent.length], noted: [phone.noted.length, emulator.noted.length, iphone.noted.length],
   ok: rec?.device === "Android app" && rec.detail.closed?.why === "low memory" && rec.detail.closed.secsAgo === 12 && /staff image 3$/.test(rec.reader) && !JSON.stringify(phone.sent).includes("Secret") &&
-    phone.noted.length === 0 && emulator.sent.length === 0 && emulator.noted.some((l) => /^problem record: .*read-restarted/.test(l)) && iphone.sent.length === 0,
+    phone.noted.length === 0 && emulator.sent.length === 0 && emulator.noted.some((l) => /^problem record: .*read-restarted/.test(l)) &&
+    apple?.device === "iPhone app" && !("closed" in apple.detail) && /staff image 3$/.test(apple.reader) && !JSON.stringify(iphone.sent).includes("Secret"),
 };
