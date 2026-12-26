@@ -1408,8 +1408,11 @@ function report(kind, message, more = {}) {
   try {
     // (Tests run on localhost: only to a relay of their own. An app's test
     // run, which isn't counted either, writes them in its own log.)
-    const ownRelay = !!localStorage.getItem("partsong.relay");
-    const testApp = NATIVE && localStorage.getItem("skipgc") === "t";
+    let ownRelay = false, testApp = false;
+    try {
+      ownRelay = !!localStorage.getItem("partsong.relay");
+      testApp = NATIVE && localStorage.getItem("skipgc") === "t";
+    } catch {} // (a browser that blocks storage: its records are sent all the same)
     if (!ownRelay && !NATIVE && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
     // An error once; a failed or interrupted read up to three times (the second
     // "no music" is the one after the page was turned or retaken).

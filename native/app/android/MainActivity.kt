@@ -145,8 +145,8 @@ class MainActivity : TauriActivity() {
         ApplicationExitInfo.REASON_CRASH -> "crash"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
         ApplicationExitInfo.REASON_ANR -> "not responding"
-        ApplicationExitInfo.REASON_SIGNALED -> "signal ${exit.status}"
-        ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+        ApplicationExitInfo.REASON_SIGNALED -> "signal ${exit.status}" // (9 may be low memory: some phones don't tell the two apart)
+        ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself" // (as when it's swiped away)
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "too much of the phone used"
         ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "something it needs closed"
         else -> "reason ${exit.reason}" // (Android's own number: ApplicationExitInfo)

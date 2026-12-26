@@ -643,7 +643,7 @@ async fn incoming(app: AppHandle) -> Result<Option<(String, String)>, String> {
 /// Why Android last closed the app, as the activity left it when it opened
 /// (MainActivity.kt, lastExit): JSON, or nothing (Android 10 and before, iPhone).
 #[tauri::command]
-fn last_exit(app: AppHandle) -> Option<String> {
+async fn last_exit(app: AppHandle) -> Option<String> {
     std::fs::read_to_string(app.path().app_cache_dir().ok()?.join("last-exit.json")).ok()
 }
 

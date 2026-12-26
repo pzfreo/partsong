@@ -2,6 +2,7 @@
 // answers when the test says so (window.answer), noting what it was asked.
 // The systems are found at once, unless window.hold; each page is handed over
 // at once, unless window.handing is a promise to wait for.
+try { localStorage.setItem("skipgc", "t"); } catch {} // (a test run: no problem records from it, app.js, report)
 window.asked = [];
 window.layouts = [];
 window.steps = [];

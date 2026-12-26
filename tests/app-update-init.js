@@ -1,5 +1,6 @@
 // For drive-app-update.js: the page as in an app (a reader that isn't asked to
 // read), the live site's two files from the test's own, and what's opened noted.
+try { localStorage.setItem("skipgc", "t"); } catch {} // (a test run: no problem records from it, app.js, report)
 window.PartsongNativeReader = class { postMessage() {} terminate() {} addEventListener() {} };
 window.opened = [];
 HTMLAnchorElement.prototype.click = function () { window.opened.push(this.href); };
