@@ -223,6 +223,17 @@ impl Drop for KeptGoing {
     }
 }
 
+/// The page's own hold, for a whole read (native-reader.js, hold).
+static HELD: Mutex<Option<KeptGoing>> = Mutex::new(None);
+
+#[tauri::command]
+async fn hold_read(on: bool) {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if on != held.is_some() {
+        *held = on.then(KeptGoing::new);
+    }
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn keep_reading(_on: bool) -> bool {
     false
@@ -1325,7 +1336,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![read_progress, reads_on, away_said, read_page, load_models, note, reader_init, reader_hand, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file, last_exit])
+        .invoke_handler(tauri::generate_handler![read_progress, hold_read, reads_on, away_said, read_page, load_models, note, reader_init, reader_hand, reader_layout, reader_recognise, reader_stop, reader_gpu, reader_context, encoder_model, encoder_speed, page_hidden, notices, read_ready, sideways, share, incoming, incoming_file, last_exit])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
         .run(|_app, _event| {

@@ -2544,7 +2544,9 @@ async function checkSystems(s, stopped) {
       startWorker();
     }
     if (check) {
+      if (NATIVE) window.PartsongNativeReader.hold?.(false); // (it's waiting for the singer)
       const hints = await Promise.race([check.done(doubtfulPages(s, todo)), stopped]);
+      if (NATIVE) window.PartsongNativeReader.hold?.(true);
       if (Object.keys(hints).length) {
         track("systems-check-fixed");
         s.settings.systemHints = { ...(s.settings.systemHints ?? {}), ...hints };
@@ -2698,6 +2700,7 @@ async function readScan() {
     const byCopyist = s.pages.every((p) => p.byCopyist);
     const needsReader = s.pages.some((p) => !p.xml);
     if (needsReader) {
+      if (NATIVE) window.PartsongNativeReader.hold?.(true); // (Android keeps the app going to the end of the read: finally, below)
       startWorker();
       await Promise.race([workerReady, stopped]);
     }
@@ -2900,6 +2903,7 @@ async function readScan() {
     return;
   } finally {
     reading = false;
+    if (NATIVE) window.PartsongNativeReader.hold?.(false);
     endCrumbs();
     $("scan").classList.remove("reading");
     stopReading = null;

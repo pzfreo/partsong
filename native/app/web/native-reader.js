@@ -390,10 +390,14 @@ async function startGpuEncoder() {
 // there, and the app's own models read on.
 // (Back in sight only once it has been for a second: Android shows the page to its
 // webview for a moment now and then, to keep it from being frozen: MainActivity.kt, stir.)
-let backInSight;
+let backInSight = null;
 document.addEventListener("visibilitychange", () => {
   clearTimeout(backInSight);
-  const say = () => invoke("page_hidden", { hidden: document.hidden }).catch(() => {});
+  backInSight = null;
+  const say = () => {
+    backInSight = null;
+    return invoke("page_hidden", { hidden: document.hidden }).catch(() => {});
+  };
   if (document.hidden || IOS) say();
   else backInSight = setTimeout(say, 1000);
 });
@@ -429,8 +433,16 @@ class NativeReader {
   static readsOn() {
     return invoke("reads_on").catch(() => false);
   }
-  static ready(title) {
+  static async ready(title) {
+    while (backInSight) await new Promise((r) => setTimeout(r, 200)); // (no notice to someone who has just come back)
     invoke("read_ready", { title }).catch(() => {});
+  }
+  // A read under way, from its start to its end (Android: the app is kept going
+  // between the reader's requests too, as when a photo of two pages is cut and
+  // flattened here. The service stopped there couldn't be started again out of
+  // sight, from Android 12 on).
+  static hold(on) {
+    if (!IOS) invoke("hold_read", { on }).catch(() => {});
   }
   // Why the app last closed, as Android has it (from Android 11; MainActivity.kt,
   // lastExit): { why, says, memoryMB, secsAgo }, or null.
@@ -542,3 +554,5 @@ NativeReader.size = (bytes) => {
   return pic && [pic.w, pic.h];
 };
 window.PartsongNativeReader = NativeReader;
+// (A page loaded afresh is reading nothing yet.)
+NativeReader.hold(false);
