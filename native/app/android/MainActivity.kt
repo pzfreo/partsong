@@ -22,12 +22,15 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import java.lang.ref.WeakReference
 import org.json.JSONObject
 
@@ -179,6 +182,28 @@ class MainActivity : TauriActivity() {
       if (Build.VERSION.SDK_INT < 33) return
       if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
       activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    // Android's webview freezes a page that has been out of sight for a minute
+    // (five in version 133, one by 159: Chromium's kDefaultDelayForBackgroundTabFreezing),
+    // whatever the app is doing; the page then never asks for the next page of a
+    // read, and the read ends there (problem log, 29 Dec 2026). So while it reads
+    // (ReadingService), the webview is told for a moment that it can be seen,
+    // which starts that minute again. The page takes no notice of a moment
+    // (web/native-reader.js, page_hidden).
+    fun stir() {
+      val activity = current?.get() ?: return
+      val inView = { activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+      val page = activity.webView(activity.window.decorView) ?: return
+      if (inView()) return
+      page.onResume()
+      page.dispatchWindowVisibilityChanged(View.VISIBLE)
+      Handler(Looper.getMainLooper()).postDelayed({
+        if (!inView()) {
+          page.dispatchWindowVisibilityChanged(page.windowVisibility) // (as it really is)
+          page.onPause()
+        }
+      }, 300)
     }
 
     // Landscape view (the page's button): the screen turns sideways whatever

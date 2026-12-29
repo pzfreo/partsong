@@ -7,7 +7,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
@@ -18,6 +20,17 @@ import androidx.core.app.NotificationCompat
 class ReadingService : Service() {
     private var awake: PowerManager.WakeLock? = null
     private var reading = false
+
+    // While it reads, every 20 s: the page is kept from being frozen out of
+    // sight (MainActivity.stir), and the processor from sleeping.
+    private val main = Handler(Looper.getMainLooper())
+    private val stir = object : Runnable {
+        override fun run() {
+            MainActivity.stir()
+            awake?.acquire(AWAKE)
+            main.postDelayed(this, 20_000)
+        }
+    }
 
     private fun ready(title: String) {
         val notices = getSystemService(NotificationManager::class.java)
@@ -84,8 +97,10 @@ class ReadingService : Service() {
         reading = true
         // With the screen off the processor may sleep, service or not.
         if (awake == null) {
-            awake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partsong:reading").apply { acquire(30 * 60 * 1000L) }
+            awake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partsong:reading").apply { setReferenceCounted(false) }
         }
+        main.removeCallbacks(stir)
+        main.post(stir)
         return START_NOT_STICKY
     }
 
@@ -93,9 +108,15 @@ class ReadingService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
     override fun onDestroy() {
+        main.removeCallbacks(stir)
         awake?.let { if (it.isHeld) it.release() }
         awake = null
         reading = false
         super.onDestroy()
+    }
+
+    companion object {
+        // (renewed as it reads, so it ends by itself only if the service is forgotten)
+        private const val AWAKE = 5 * 60 * 1000L
     }
 }

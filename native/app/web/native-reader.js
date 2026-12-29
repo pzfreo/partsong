@@ -388,7 +388,15 @@ async function startGpuEncoder() {
 }
 // The app is told when the page is out of sight: a webview may stop its GPU
 // there, and the app's own models read on.
-document.addEventListener("visibilitychange", () => invoke("page_hidden", { hidden: document.hidden }).catch(() => {}));
+// (Back in sight only once it has been for a second: Android shows the page to its
+// webview for a moment now and then, to keep it from being frozen: MainActivity.kt, stir.)
+let backInSight;
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(backInSight);
+  const say = () => invoke("page_hidden", { hidden: document.hidden }).catch(() => {});
+  if (document.hidden || IOS) say();
+  else backInSight = setTimeout(say, 1000);
+});
 
 const per = (keys, n) => keys.map((k) => `${k} ${Math.round(gpuWork[k] / n)}`).join(", ");
 const gpuLines = () => [
