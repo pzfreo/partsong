@@ -1147,14 +1147,21 @@ function startWorker() {
 // Why the reader's file didn't load, for the problem log: what fetching it from
 // the page gives (the browser doesn't say), and whether the service worker is
 // there. An isolated page refuses a worker sent without its embedder header (sw.js).
+// Said by 5 s, or as the page goes (the singer is told to reload it).
 async function whyUnstarted() {
   const out = { online: navigator.onLine, controlled: !!navigator.serviceWorker?.controller };
+  navigator.serviceWorker?.getRegistration().then((r) => (out.registered = !!r), () => {});
   const asked = (async () => {
-    out.registered = !!(await navigator.serviceWorker?.getRegistration().catch(() => null));
     const res = await fetch(`omr-worker.js${VERSION === "dev" ? "" : `?v=${VERSION}`}`);
-    Object.assign(out, { status: res.status, type: res.headers.get("content-type"), embedder: res.headers.get("cross-origin-embedder-policy"), bytes: (await res.blob()).size });
+    Object.assign(out, { status: res.status, type: res.headers.get("content-type"), embedder: res.headers.get("cross-origin-embedder-policy") });
+    out.bytes = (await res.blob()).size;
   })().catch((e) => (out.fetch = `${e.name}: ${e.message}`.slice(0, 200)));
-  await Promise.race([asked, new Promise((r) => setTimeout(() => r((out.fetch ??= "no answer in 5 s")), 5000))]);
+  const late = (why) => (out.fetch ??= why);
+  await Promise.race([
+    asked,
+    new Promise((r) => setTimeout(() => r(late("not done in 5 s")), 5000)),
+    new Promise((r) => addEventListener("pagehide", () => r(late("not done when the page went")), { once: true })),
+  ]);
   return { ...out };
 }
 
@@ -2887,6 +2894,8 @@ async function readScan() {
     const lines = e.message.trim().split("\n");
     const why = lines.length > 1 ? `${lines.at(-1)}\n\n${e.message}` : e.message;
     const page = at + 1;
+    // (Not saved this time, storage being full, the scan may still be there from before.)
+    const kept = saved || (e.unstarted && !s.rereading && (await db.get(s.id).catch(() => null))?.images?.length === s.pages.length);
     if (NO_MUSIC.test(e.message)) {
       countNoMusic(s.pages[page - 1], e);
       // Asked of singers who have read a score before (so they know what a
@@ -2913,7 +2922,7 @@ async function readScan() {
           ? `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves.\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
           : `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, and the music may be too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
         : e.unstarted
-          ? `The music reader couldn't start.\nReload the page, or close Partsong and open it again${s.rereading ? ", then read the score again. It's as it was." : saved ? ". Then tap this scan in your scores to carry on: its pages are kept." : ", then add the pages again."}`
+          ? `The music reader couldn't start.\nReload the page, or close Partsong and open it again${s.rereading ? ". The score is as it was, so any change you've just made to its pages needs making again." : kept ? ". Then tap this scan in your scores to carry on: its pages are kept." : ", then add the pages again."}`
         : outOfMemory
           ? `Couldn't read page ${page}: there wasn't enough memory.\nClose other apps and browser tabs, then tap Read music to carry on from this page.`
           : /SIMD unsupported/i.test(e.message)
