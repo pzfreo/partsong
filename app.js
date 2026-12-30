@@ -1055,9 +1055,11 @@ function startWorker() {
   worker = NATIVE ? new window.PartsongNativeReader() : new Worker("omr-worker.js", { type: "module" });
   const born = performance.now();
   let up = false;
+  let ran = false; // it has said something: its file loaded
   readerHeld = false;
   workerReady = new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {
+      ran = true;
       if (data.type === "progress" && data.stage === "download") {
         download.set(data.name, data);
         const loaded = [...download.values()].reduce((s, d) => s + d.loaded, 0);
@@ -1123,7 +1125,10 @@ function startWorker() {
       // v377) told us nothing.
       const at = e.filename ? ` at ${e.filename.split("/").pop()}:${e.lineno}` : "";
       remember(readerLog, `Reader stopped: ${e.constructor?.name ?? e.type}${e.message ? ` "${e.message}"` : ""}${at}, ${up ? "started" : "not started"}, ${Math.round((performance.now() - born) / 1000)} s after it began`, 40);
-      const err = new Error(e.message || "the music reader stopped (low memory?)");
+      // Nothing said and no message: its file didn't load (an iPad, 29 Dec: four
+      // times running). Not memory, and trying again in this page didn't help.
+      const unstarted = !ran && !e.message && !NATIVE;
+      const err = Object.assign(new Error(e.message || (unstarted ? "the music reader didn't start" : "the music reader stopped (low memory?)")), { unstarted });
       for (const p of pending.values()) p.reject(err);
       pending.clear();
       resetWorker();
@@ -1137,6 +1142,20 @@ function startWorker() {
   worker.postMessage({ type: "init", exact: exactEncoder() || lowMemory, plain: lowMemory && !exactEncoder(), noGpu: lowMemory, lowMemory,
     // Test switch (?strictsimd): the reader build without relaxed SIMD, as Safari has.
     strictSimd: new URLSearchParams(location.search).has("strictsimd"), notKept, noStore: { "": "all", later: "later", vanish: "vanish" }[new URLSearchParams(location.search).get("nostore")] ?? false, ios: iDevice, threads: tunedThreads(), gpu: tunedGpu(), memoryMax: memoryMaxTest() });
+}
+
+// Why the reader's file didn't load, for the problem log: what fetching it from
+// the page gives (the browser doesn't say), and whether the service worker is
+// there. An isolated page refuses a worker sent without its embedder header (sw.js).
+async function whyUnstarted() {
+  const out = { online: navigator.onLine, controlled: !!navigator.serviceWorker?.controller };
+  const asked = (async () => {
+    out.registered = !!(await navigator.serviceWorker?.getRegistration().catch(() => null));
+    const res = await fetch(`omr-worker.js${VERSION === "dev" ? "" : `?v=${VERSION}`}`);
+    Object.assign(out, { status: res.status, type: res.headers.get("content-type"), embedder: res.headers.get("cross-origin-embedder-policy"), bytes: (await res.blob()).size });
+  })().catch((e) => (out.fetch = `${e.name}: ${e.message}`.slice(0, 200)));
+  await Promise.race([asked, new Promise((r) => setTimeout(() => r((out.fetch ??= "no answer in 5 s")), 5000))]);
+  return { ...out };
 }
 
 // The exact encoder's thread count, measured once on this device (see tune()
@@ -2854,7 +2873,8 @@ async function readScan() {
     if (/no available backend found|initWasm/.test(e.message)) resetWorker();
     if (e.message === TWO_PAGES) track("retake-two-pages");
     else {
-      report(NO_MUSIC.test(e.message) ? "no-music" : "read-failed", e.message, facts);
+      if (e.unstarted) whyUnstarted().then((file) => report("read-failed", e.message, { ...facts, detail: { ...facts.detail, file } }));
+      else report(NO_MUSIC.test(e.message) ? "no-music" : "read-failed", e.message, facts);
       track("read-failed");
       track(`read-failed (${deviceTag})`);
       track(`read-failed (${deviceTag}): ${failureReason(e)}${lowMemory ? " (low memory)" : ""}`);
@@ -2892,6 +2912,8 @@ async function readScan() {
           : s.pages[page - 1]?.from === "PDF"
           ? `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves.\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
           : `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, and the music may be too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
+        : e.unstarted
+          ? `The music reader couldn't start.\nReload the page, or close Partsong and open it again${s.rereading ? ", then read the score again. It's as it was." : saved ? ". Then tap this scan in your scores to carry on: its pages are kept." : ", then add the pages again."}`
         : outOfMemory
           ? `Couldn't read page ${page}: there wasn't enough memory.\nClose other apps and browser tabs, then tap Read music to carry on from this page.`
           : /SIMD unsupported/i.test(e.message)

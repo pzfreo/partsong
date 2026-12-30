@@ -12,7 +12,7 @@ NODE=(flatten help-links loop-position panic-message received-settings spread-gu
 # (name@page: run on that page, not the app's)
 BROWSER=(adding-photos app-problem-log@privacy.html choices-move computer-discard copy-retry db-reopen error-kind error-where foreign-error invented-staff
   large-photo low-memory-stored part-shading pdf-retry progress@privacy.html restart-crumbs save-fails share-app sheet-music
-  short-part-migrate)
+  short-part-migrate reader-unstarted)
 PORT=${PORT:-8796}
 OUT=$(mktemp -d)
 failed=()
