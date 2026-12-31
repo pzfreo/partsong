@@ -250,20 +250,45 @@ fn keep_page_going() {
         if !HIDDEN.load(Ordering::Relaxed) {
             continue;
         }
-        let _nothing_on_the_gpu = ON_GPU.write().unwrap_or_else(|e| e.into_inner());
-        // (work given up on is still there for a while)
-        let gave_up = *GAVE_UP_AT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(rest) = gave_up.and_then(|t| std::time::Duration::from_secs(15).checked_sub(t.elapsed())) {
-            std::thread::sleep(rest);
-        }
-        let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if *kept {
-            service_told("stir", ""); // (not once the service has been stopped: this would start it)
-        }
-        drop(kept);
-        std::thread::sleep(std::time::Duration::from_millis(600)); // (it's 300 ms, once the service has been told)
+        // With nothing on the GPU: work given up on is still there for a while. (The rest
+        // is waited for without holding up the reading, then asked about again.)
+        let _nothing_on_the_gpu = loop {
+            let turn = ON_GPU.write().unwrap_or_else(|e| e.into_inner());
+            let gave_up = *GAVE_UP_AT.lock().unwrap_or_else(|e| e.into_inner());
+            match gave_up.and_then(|t| std::time::Duration::from_secs(15).checked_sub(t.elapsed())) {
+                Some(rest) if !rest.is_zero() => {
+                    drop(turn);
+                    std::thread::sleep(rest);
+                }
+                _ => break turn,
+            }
+        };
+        show_page_for_a_moment();
     });
 }
+
+/// Asks the activity to (MainActivity.kt, stirPage), and waits until it has. Posted to the
+/// main thread, not sent through the service: Android closes an app that is slow to take
+/// what its service is sent.
+#[cfg(target_os = "android")]
+fn show_page_for_a_moment() {
+    let Some(page) = APP.get().and_then(|app| app.get_webview_window("main")) else { return };
+    let (done, shown) = std::sync::mpsc::channel();
+    let asked = page.with_webview(move |webview| {
+        webview.jni_handle().exec(move |env, activity, _| {
+            if let Err(e) = env.call_method(activity, "stirPage", "()V", &[]) {
+                eprintln!("stirPage: {e}");
+                let _ = env.exception_clear();
+            }
+            let _ = done.send(());
+        });
+    });
+    if asked.is_ok() && shown.recv_timeout(std::time::Duration::from_secs(5)).is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(400)); // (it's shown for 300)
+    }
+}
+#[cfg(target_os = "android")]
+static APP: OnceLock<AppHandle> = OnceLock::new();
 
 /// The page's own hold, for a whole read (native-reader.js, hold).
 static HELD: Mutex<Option<KeptGoing>> = Mutex::new(None);
@@ -1381,7 +1406,9 @@ pub fn run() {
         )
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|_| {
+        .setup(|_app| {
+            #[cfg(target_os = "android")]
+            let _ = APP.set(_app.handle().clone());
             // kept for the read that fails: a panic on one of the reader's threads says only "panicked"
             let before = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {

@@ -54,13 +54,11 @@ class ReadingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Things the app passes through here, not reading itself: the singer's
         // wish to be told (Android asks them to allow notices), the notice that a
-        // score is ready, the page's Landscape view, and the page to be kept from
-        // being frozen (src/lib.rs, keep_page_going).
-        if (intent?.action in listOf("ask", "ready", "landscape", "portrait", "stir")) {
+        // score is ready, and the page's Landscape view.
+        if (intent?.action in listOf("ask", "ready", "landscape", "portrait")) {
             when (intent?.action) {
                 "ask" -> MainActivity.askToNotify()
                 "ready" -> ready(intent.getStringExtra("title") ?: "")
-                "stir" -> MainActivity.stir()
                 else -> MainActivity.sideways(intent?.action == "landscape") // (the page's Landscape view)
             }
             if (!reading) stopSelf()

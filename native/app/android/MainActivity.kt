@@ -52,9 +52,6 @@ class MainActivity : TauriActivity() {
       window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     clearOfBars()
-    // Out of sight, the window isn't drawn: showing the page to its webview (stir)
-    // had Android draw it, unseen, and the main thread waits for the GPU there.
-    window.decorView.viewTreeObserver.addOnPreDrawListener { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
     take(intent)
   }
 
@@ -163,17 +160,31 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // Where the main thread was when Android found the app not responding: the
-  // functions it was in, from the trace Android keeps.
+  // Where the main thread was when Android found the app not responding, from the trace
+  // Android keeps: its state (with how long it ran and waited for a processor), the
+  // functions it was in, any lock it waited for; and where Android's drawing thread
+  // was, which it waits for. No file paths: an installed app's has its own random part.
   private fun stuckAt(exit: ApplicationExitInfo): Any {
     if (Build.VERSION.SDK_INT < 30) return JSONObject.NULL
     return try {
-      val main = exit.traceInputStream?.bufferedReader()?.useLines { lines ->
-        lines.dropWhile { !it.startsWith("\"main\"") }.drop(1).takeWhile { it.isNotBlank() }
-          .map { it.trim() }.filter { it.startsWith("at ") || it.startsWith("native: #") }
-          .map { it.removePrefix("native: ").replace(Regex("""^#\d+ pc \S+\s+|\(BuildId.*"""), "").removePrefix("at ").trim().take(110) }.take(16).toList()
+      val threads = mutableMapOf<String, MutableList<String>>()
+      exit.traceInputStream?.bufferedReader()?.useLines { lines ->
+        var into: MutableList<String>? = null
+        for (raw in lines) {
+          val line = raw.trim()
+          if (raw.startsWith("\"")) {
+            val name = raw.substring(1).substringBefore('"')
+            into = if (name in listOf("main", "RenderThread") && name !in threads) mutableListOf<String>().also { threads[name] = it } else null
+          } else if (line.isEmpty()) {
+            into = null
+            if (threads.size == 2) break
+          } else if (line.startsWith("at ") || line.startsWith("native: #") || line.startsWith("- waiting") || line.startsWith("| state=")) {
+            into?.add(line.replace(Regex("""^(at |native: #\d+ pc \S+\s+|\| )|\s*\(BuildId.*|<0x\w+>\s*|\S*/"""), "").trim().take(90))
+          }
+        }
       }
-      if (main.isNullOrEmpty()) JSONObject.NULL else main.joinToString(" < ").take(1200)
+      if (threads.isEmpty()) JSONObject.NULL
+      else threads.entries.joinToString(" || ") { (name, at) -> "$name: " + at.take(if (name == "main") 14 else 7).joinToString(" < ") }.take(1500)
     } catch (e: Exception) {
       JSONObject.NULL
     }
@@ -192,6 +203,10 @@ class MainActivity : TauriActivity() {
     return null
   }
 
+  // Called by the app (src/lib.rs, keep_page_going), on the main thread.
+  @androidx.annotation.Keep
+  fun stirPage() = stir()
+
   companion object {
     private var current: WeakReference<MainActivity>? = null
 
@@ -209,7 +224,7 @@ class MainActivity : TauriActivity() {
     // read, and the read ends there (problem log, 29 Dec 2026). So while it reads
     // (src/lib.rs, keep_page_going), the webview is told for a moment that it can be seen,
     // which starts that minute again. The page takes no notice of a moment
-    // (web/native-reader.js, page_hidden), and nothing is drawn for it (onCreate).
+    // (web/native-reader.js, page_hidden).
     fun stir() {
       val activity = current?.get() ?: return
       val inView = { activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
