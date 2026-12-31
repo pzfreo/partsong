@@ -2919,8 +2919,8 @@ async function readScan() {
         ? s.pages[page - 1]?.retaken
           ? `Partsong couldn't find music it can read in the new photo of page ${page}, so the score is as it was.\nOpen the score to take another, closer, so the page fills the screen. If this one's sideways, tap ↻ on it and press Read music again.`
           : s.pages[page - 1]?.from === "PDF"
-          ? `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves.\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
-          : `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, and the music may be too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
+          ? `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, not sol-fa letters (d r m).\nIf it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
+          : `Partsong couldn't find music it can read on page ${page}. It reads printed music on five-line staves, not sol-fa letters (d r m). If this is staff music, it may be too small in the photo.\nMove closer so the page fills the screen, and retake it${s.pages[page - 1]?.shape === "landscape" ? " (hold the phone upright for an upright page)" : ""}. If it's sideways, tap ↻ on it to turn it. Or remove it (×) and press Read music again.`
         : e.unstarted
           ? `The music reader couldn't start.\nReload the page, or close Partsong and open it again${s.rereading ? ". The score is as it was, so any change you've just made to its pages needs making again." : kept ? ". Then tap this scan in your scores to carry on: its pages are kept." : ", then add the pages again."}`
         : outOfMemory
