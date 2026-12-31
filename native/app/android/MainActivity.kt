@@ -52,6 +52,9 @@ class MainActivity : TauriActivity() {
       window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     clearOfBars()
+    // Out of sight, the window isn't drawn: showing the page to its webview (stir)
+    // had Android draw it, unseen, and the main thread waits for the GPU there.
+    window.decorView.viewTreeObserver.addOnPreDrawListener { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
     take(intent)
   }
 
@@ -154,9 +157,25 @@ class MainActivity : TauriActivity() {
         ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "something it needs closed"
         else -> "reason ${exit.reason}" // (Android's own number: ApplicationExitInfo)
       }
-      file.writeText(JSONObject().put("why", why).put("says", (exit.description ?: "").take(120)).put("memoryMB", if (exit.rss > 0) exit.rss / 1024 else JSONObject.NULL).put("at", exit.timestamp).toString())
+      file.writeText(JSONObject().put("why", why).put("says", (exit.description ?: "").take(120)).put("memoryMB", if (exit.rss > 0) exit.rss / 1024 else JSONObject.NULL).put("at", exit.timestamp).put("stuck", if (exit.reason == ApplicationExitInfo.REASON_ANR) stuckAt(exit) else JSONObject.NULL).toString())
     } catch (e: Exception) {
       android.util.Log.e("Partsong", "last exit: $e")
+    }
+  }
+
+  // Where the main thread was when Android found the app not responding: the
+  // functions it was in, from the trace Android keeps.
+  private fun stuckAt(exit: ApplicationExitInfo): Any {
+    if (Build.VERSION.SDK_INT < 30) return JSONObject.NULL
+    return try {
+      val main = exit.traceInputStream?.bufferedReader()?.useLines { lines ->
+        lines.dropWhile { !it.startsWith("\"main\"") }.drop(1).takeWhile { it.isNotBlank() }
+          .map { it.trim() }.filter { it.startsWith("at ") || it.startsWith("native: #") }
+          .map { it.removePrefix("native: ").replace(Regex("""^#\d+ pc \S+\s+|\(BuildId.*"""), "").removePrefix("at ").trim().take(110) }.take(16).toList()
+      }
+      if (main.isNullOrEmpty()) JSONObject.NULL else main.joinToString(" < ").take(1200)
+    } catch (e: Exception) {
+      JSONObject.NULL
     }
   }
 
@@ -188,9 +207,9 @@ class MainActivity : TauriActivity() {
     // (five in version 133, one by 159: Chromium's kDefaultDelayForBackgroundTabFreezing),
     // whatever the app is doing; the page then never asks for the next page of a
     // read, and the read ends there (problem log, 29 Dec 2026). So while it reads
-    // (ReadingService), the webview is told for a moment that it can be seen,
+    // (src/lib.rs, keep_page_going), the webview is told for a moment that it can be seen,
     // which starts that minute again. The page takes no notice of a moment
-    // (web/native-reader.js, page_hidden).
+    // (web/native-reader.js, page_hidden), and nothing is drawn for it (onCreate).
     fun stir() {
       val activity = current?.get() ?: return
       val inView = { activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }

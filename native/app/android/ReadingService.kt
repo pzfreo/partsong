@@ -21,12 +21,10 @@ class ReadingService : Service() {
     private var awake: PowerManager.WakeLock? = null
     private var reading = false
 
-    // While it reads, every 20 s: the page is kept from being frozen out of
-    // sight (MainActivity.stir), and the processor from sleeping.
+    // While it reads, the processor is kept from sleeping.
     private val main = Handler(Looper.getMainLooper())
-    private val stir = object : Runnable {
+    private val stayAwake = object : Runnable {
         override fun run() {
-            MainActivity.stir()
             awake?.acquire(AWAKE)
             main.postDelayed(this, 20_000)
         }
@@ -54,13 +52,15 @@ class ReadingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Two things the app passes through here, not reading itself: the
-        // singer's wish to be told (Android asks them to allow notices), and
-        // the notice that a score is ready.
-        if (intent?.action in listOf("ask", "ready", "landscape", "portrait")) {
+        // Things the app passes through here, not reading itself: the singer's
+        // wish to be told (Android asks them to allow notices), the notice that a
+        // score is ready, the page's Landscape view, and the page to be kept from
+        // being frozen (src/lib.rs, keep_page_going).
+        if (intent?.action in listOf("ask", "ready", "landscape", "portrait", "stir")) {
             when (intent?.action) {
                 "ask" -> MainActivity.askToNotify()
                 "ready" -> ready(intent.getStringExtra("title") ?: "")
+                "stir" -> MainActivity.stir()
                 else -> MainActivity.sideways(intent?.action == "landscape") // (the page's Landscape view)
             }
             if (!reading) stopSelf()
@@ -99,8 +99,8 @@ class ReadingService : Service() {
         if (awake == null) {
             awake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partsong:reading").apply { setReferenceCounted(false) }
         }
-        main.removeCallbacks(stir)
-        main.post(stir)
+        main.removeCallbacks(stayAwake)
+        main.post(stayAwake)
         return START_NOT_STICKY
     }
 
@@ -108,7 +108,7 @@ class ReadingService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
     override fun onDestroy() {
-        main.removeCallbacks(stir)
+        main.removeCallbacks(stayAwake)
         awake?.let { if (it.isHeld) it.release() }
         awake = null
         reading = false

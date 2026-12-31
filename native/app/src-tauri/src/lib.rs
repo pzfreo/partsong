@@ -202,6 +202,10 @@ impl KeptGoing {
         let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         if !*kept {
             *kept = keep_reading(true);
+            #[cfg(target_os = "android")]
+            if *kept {
+                keep_page_going();
+            }
         }
         KeptGoing
     }
@@ -221,6 +225,44 @@ impl Drop for KeptGoing {
             }
         });
     }
+}
+
+/// Android's webview freezes a page a minute out of sight, and the read with it: while
+/// the service is on, the page is shown to its webview for a moment every 20 s
+/// (MainActivity.kt, stir). Only with nothing on its GPU: showing it makes the app's main
+/// thread wait for the GPU, a piece of work or several, and Android closes an app whose
+/// main thread doesn't answer (likely one read lost: problem log, 31 Dec 2026).
+#[cfg(target_os = "android")]
+fn keep_page_going() {
+    static GOING: AtomicBool = AtomicBool::new(false);
+    if GOING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        {
+            let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+            if !*kept {
+                GOING.store(false, Ordering::SeqCst); // (with KEPT held: the next read starts another)
+                return;
+            }
+        }
+        if !HIDDEN.load(Ordering::Relaxed) {
+            continue;
+        }
+        let _nothing_on_the_gpu = ON_GPU.write().unwrap_or_else(|e| e.into_inner());
+        // (work given up on is still there for a while)
+        let gave_up = *GAVE_UP_AT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(rest) = gave_up.and_then(|t| std::time::Duration::from_secs(15).checked_sub(t.elapsed())) {
+            std::thread::sleep(rest);
+        }
+        let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if *kept {
+            service_told("stir", ""); // (not once the service has been stopped: this would start it)
+        }
+        drop(kept);
+        std::thread::sleep(std::time::Duration::from_millis(600)); // (it's 300 ms, once the service has been told)
+    });
 }
 
 /// The page's own hold, for a whole read (native-reader.js, hold).
@@ -425,6 +467,11 @@ const TILE: usize = 320 * 320;
 /// there, so the app's own models read till the page is back.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 static HIDDEN_OFF: AtomicBool = AtomicBool::new(false);
+/// Held to read while the page's GPU has work of the app's, to write while the page is
+/// shown to its webview (keep_page_going): new work waits for that.
+static ON_GPU: std::sync::RwLock<()> = std::sync::RwLock::new(());
+/// When the app last stopped waiting for the GPU's answer.
+static GAVE_UP_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 /// For the log: what the page's GPU answered while out of sight, and the times it didn't.
 static HIDDEN_ANSWERED: AtomicU64 = AtomicU64::new(0);
 static HIDDEN_GAVE_UP: AtomicU64 = AtomicU64::new(0);
@@ -442,6 +489,33 @@ fn page_hidden(hidden: bool) {
     }
 }
 
+/// A piece of work's turn on the page's GPU: two there at once keep it busy, one out of
+/// sight. All of a page's staves were handed over together, half a minute of work on
+/// some phones, and Android's own drawing, for which the app's main thread waits, had to
+/// find its place among them as the singer left the app.
+struct GpuTurn;
+static GPU_TURNS: Mutex<usize> = Mutex::new(0);
+static GPU_TURN_OVER: std::sync::Condvar = std::sync::Condvar::new();
+
+impl GpuTurn {
+    fn wait() -> GpuTurn {
+        let mut taken = GPU_TURNS.lock().unwrap_or_else(|e| e.into_inner());
+        while *taken >= if HIDDEN.load(Ordering::Relaxed) { 1 } else { 2 } {
+            // (asked again now and then: coming back into sight makes room too)
+            taken = GPU_TURN_OVER.wait_timeout(taken, std::time::Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        *taken += 1;
+        GpuTurn
+    }
+}
+
+impl Drop for GpuTurn {
+    fn drop(&mut self) {
+        *GPU_TURNS.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        GPU_TURN_OVER.notify_all();
+    }
+}
+
 /// Values to the page's GPU and its answer's bytes; None when the page fails
 /// or doesn't answer (one that has gone, or reloaded, never does), and `ready`
 /// is cleared: the app's own model reads on. A page out of sight is given 5 s
@@ -450,6 +524,11 @@ fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: impl FnOnc
     use base64::Engine;
     if !ready.load(Ordering::Relaxed) || HIDDEN_OFF.load(Ordering::Relaxed) {
         return None;
+    }
+    let _turn = GpuTurn::wait();
+    let _at_work = ON_GPU.read().unwrap_or_else(|e| e.into_inner());
+    if !ready.load(Ordering::Relaxed) || HIDDEN_OFF.load(Ordering::Relaxed) {
+        return None; // (stopped answering meanwhile)
     }
     let id = NEXT_ASKED.fetch_add(1, Ordering::Relaxed);
     let (to, from) = std::sync::mpsc::channel();
@@ -461,6 +540,9 @@ fn ask_page(app: &AppHandle, ready: &AtomicBool, event: &str, values: impl FnOnc
         answer = from.recv_timeout(std::time::Duration::from_millis(250)).ok();
     }
     ASKED.lock().unwrap().retain(|e| e.0 != id);
+    if answer.is_none() {
+        *GAVE_UP_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+    }
     let hidden = HIDDEN.load(Ordering::Relaxed);
     match answer {
         Some(Some(bytes)) => {
