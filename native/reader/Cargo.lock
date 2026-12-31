@@ -52,7 +52,7 @@ dependencies = [
 [[package]]
 name = "homr-rs"
 version = "0.2.1"
-source = "git+https://github.com/pzfreo/homr-rs?rev=b060b7596280a9baa06de8457391db0a98b4fc18#b060b7596280a9baa06de8457391db0a98b4fc18"
+source = "git+https://github.com/pzfreo/homr-rs?rev=9c7463675661ffee8b0ce7602ef861fe443d7ae9#9c7463675661ffee8b0ce7602ef861fe443d7ae9"
 dependencies = [
  "libm",
  "serde_json",
